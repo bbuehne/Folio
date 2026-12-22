@@ -56,7 +56,9 @@ the bridge. Every failure goes to the debug log. One status line; a transcript l
   change on one side fails on the other.
 - CI has no `claude` command: the engine tests (`claude plugin test`) run by hand.
 - The types copied from CC-Docket must follow by hand when it changes version 1.
-- Not verified when written: the mod in a real session, with the real CC-Docket and a real policy refusal.
+- Verified in real `claude -p` sessions with the real CC-Docket (2026-12-22): items, status, answers, a task, a correction, `/clear`,
+  session end, Folio closing. Not verified: the Claude app and the terminal, a plugin reload, a real policy refusal, and the mod
+  starting Folio.
 
 ## Platforms
 

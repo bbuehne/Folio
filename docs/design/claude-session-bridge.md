@@ -147,7 +147,7 @@ without a click). All text into a session is only what the person typed or chose
    the endpoint into the running app (waits for q3/q4; until then `folio bridge` against a real Folio reports
    `inboxUnavailable`). Not verified: anything with a real Claude session (folio-ltg.2).
 3. **Mirror CC-Docket.** *Status 2026-12-22 (folio-ltg.7, [ADR 0867](../decisions/0867-folio-link-relays-the-docket-queue.md)):* built
-   as shape c of section 11 (`$.docket`), not by observing tool calls. Tested with stand-ins; not yet in a real session.
+   as shape c of section 11 (`$.docket`), not by observing tool calls. Tested with stand-ins and in real sessions (section 9).
 4. **Polish:** grouping by session, notifications, history, accessibility, screenshots; decision records for the protocol and
    the trust rules.
 
@@ -206,11 +206,11 @@ where it is absent or shut, say so rather than fall back to observing.
 
 ### Still not verified
 
-- Everything above in the terminal. (The mod's connection rules ran against the real `folio bridge` and a Debug Folio on
-  2026-12-22, driven by a script, not by a Claude session.)
-- `$.docket.changes`, `answer` and `finish` from the real `folio-link` with the real CC-Docket (tested with a stand-in).
+- Everything above in the terminal, and `folio-link` in a session of the Claude app. (On 2026-12-22 the real mod ran in real
+  `claude -p` stream-json sessions, Claude Code 2.1.356, with CC-Docket 0.7.8 and a Debug Folio: items, status, an answer, a task, a
+  correction, `/clear`, session end and Folio closing all worked.)
 - `$.prompt.submit` while the person is typing in the Claude app, or while a permission prompt is open.
-- Reload, `/clear`, `bye` at session end, a relay crash, and questions asked by a subagent.
+- Reload, a relay crash, and questions asked by a subagent.
 - How CC-Docket reacts to an item answered only by a message from another mod (here q1 had already left the queue, and t1 was
   closed with `resolve`).
 

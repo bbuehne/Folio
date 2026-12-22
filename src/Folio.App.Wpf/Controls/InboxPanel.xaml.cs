@@ -9,8 +9,9 @@ namespace Folio.App.Wpf.Controls;
 
 /// <summary>
 /// The Inbox panel of a window (folio-ltg.9, ADR 0844): a thin view over the app's <see cref="InboxViewModel"/>. Ctrl+Enter in an
-/// answer box sends that item's answer; Escape closes the panel (a typed draft stays in the model). Nothing here activates a window,
-/// opens a path or follows a link: session text sits in read-only text boxes.
+/// answer box sends that item's answer; Escape closes the panel (a typed draft stays in the model). Nothing here activates a window
+/// or opens a path: session text sits in read-only text boxes. A web address in an item is also a link of its own, and an address or
+/// a snippet has a Copy button (folio-zsd); an address opens only from the person's click or Enter.
 /// </summary>
 public partial class InboxPanel : UserControl
 {
@@ -22,6 +23,10 @@ public partial class InboxPanel : UserControl
         "AccentFillColorDefaultBrush",
         "TextOnAccentFillColorPrimaryBrush",
         "SolidBackgroundFillColorBaseBrush",
+        "SolidBackgroundFillColorSecondaryBrush",
+        "AccentTextFillColorPrimaryBrush",
+        "SubtleFillColorSecondaryBrush",
+        "FocusStrokeColorOuterBrush",
     ];
 
     public InboxPanel()

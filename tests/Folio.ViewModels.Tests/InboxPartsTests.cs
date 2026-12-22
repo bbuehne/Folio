@@ -225,6 +225,25 @@ public sealed class InboxPartsTests
     }
 
     [Fact]
+    public async Task AnUpdateThatDoesNotChangeTheItemsPlace_LeavesTheSessionsListAlone_AndAPriorityChangeMovesItOnce()
+    {
+        InboxItemViewModel item = await StartAsync("Title", "Body https://a.example/");
+        _sink.Receive(new SessionItemAdd("s-1", "q2", InboxItemKind.Question, "Other", null, [], null, null, InboxPriority.Low, false));
+        InboxSessionViewModel session = _inbox.Sessions.Single();
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedEventArgs>();
+        ((System.Collections.Specialized.INotifyCollectionChanged)session.Items).CollectionChanged += (_, e) => changes.Add(e);
+
+        _sink.Receive(new SessionItemUpdate("s-1", "q1", Body: "Longer body https://a.example/ https://b.example/"));
+        _sink.Receive(new SessionItemUpdate("s-1", "q2", Title: "Renamed"));
+        Assert.Empty(changes); // the panel keeps every item's controls, and the keyboard in them
+
+        _sink.Receive(new SessionItemUpdate("s-1", "q2", Priority: InboxPriority.High));
+        Assert.Equal(["q2", "q1"], session.Items.Select(i => i.Id));
+        Assert.Equal([System.Collections.Specialized.NotifyCollectionChangedAction.Move], changes.Select(c => c.Action));
+        Assert.Same(item, session.Items[1]);
+    }
+
+    [Fact]
     public async Task AnUpdateOfTheOptions_UpdatesTheParts()
     {
         InboxItemViewModel item = await StartAsync("Title", options: ["Plain"]);

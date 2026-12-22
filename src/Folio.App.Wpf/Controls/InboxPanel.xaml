@@ -9,8 +9,9 @@
              AutomationProperties.Name="Inbox">
     <!-- The Inbox of Claude sessions (folio-ltg.9, ADR 0844): what connected sessions ask of the person, grouped by session, most
          urgent first, and the answers given. DataContext: the AppViewModel (its Inbox, InboxNotifications and Connections are the same
-         for every window). Every text from a session is shown as plain text in read-only boxes: no Markdown is rendered and no link
-         or path is followed (the sanitized renderer lives in the web layer, which a native panel cannot reach). The answer box is the
+         for every window). Every text from a session is shown as plain text in read-only boxes: no Markdown is rendered and no path
+         is followed (the sanitized renderer lives in the web layer, which a native panel cannot reach). The web addresses and the
+         text to paste that the texts hold are listed below them as links and Copy buttons (folio-zsd, ADR 0844 decision 2). The answer box is the
          only place answer text comes from (ADR 0840 decision 6). Every colour is a Fluent theme brush. -->
     <UserControl.Resources>
         <local:VisibleWhenConverter x:Key="VisibleWhen" />
@@ -20,7 +21,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
-        <!-- Session text: selectable, never interpreted, never a link. -->
+        <!-- Session text: selectable, never interpreted. A web address in it is also listed as its own link below the text (folio-zsd). -->
         <Style x:Key="SessionText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="IsReadOnlyCaretVisible" Value="False" />
@@ -36,6 +37,36 @@
             <Setter Property="Margin" Value="0,0,6,0" />
             <Setter Property="MinHeight" Value="26" />
             <Setter Property="FontSize" Value="12" />
+        </Style>
+        <!-- A web address of an item (folio-zsd): a text button in the accent colour, underlined, with a visible keyboard focus ring.
+             It opens only from the person's click, Enter or Space. -->
+        <Style x:Key="AddressLink" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="2,1" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="3"
+                                BorderThickness="2" BorderBrush="Transparent">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </UserControl.Resources>
 
@@ -194,6 +225,61 @@
                                                              FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                              AutomationProperties.AutomationId="InboxItemBecause" AutomationProperties.Name="Reason"
                                                              Visibility="{Binding Because, Converter={StaticResource VisibleWhen}}" />
+
+                                                    <!-- folio-zsd (ADR 0844 decision 2, amended): the web addresses and the text meant to be pasted that the item's
+                                                         texts hold, one row each, below the texts, which stay as they are. An address is shown whole, as it opens;
+                                                         it opens only from the person's click or Enter, with no prompt and no look-ahead. A snippet is shown as it is
+                                                         copied. Copy confirms in a live region; a failure says so. Rows that did not change keep the keyboard. -->
+                                                    <ItemsControl ItemsSource="{Binding Parts}" Focusable="False" Margin="0,4,0,0"
+                                                                  AutomationProperties.AutomationId="InboxItemParts"
+                                                                  AutomationProperties.Name="Addresses and text to copy"
+                                                                  Visibility="{Binding Parts.Count, Converter={StaticResource VisibleWhen}}">
+                                                        <ItemsControl.Resources>
+                                                            <DataTemplate DataType="{x:Type inbox:InboxAddressViewModel}">
+                                                                <StackPanel Margin="0,3,0,0">
+                                                                    <DockPanel>
+                                                                        <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Margin="6,0,0,0" VerticalAlignment="Top"
+                                                                                Content="Copy" Command="{Binding CopyCommand}"
+                                                                                AutomationProperties.AutomationId="InboxPartCopy"
+                                                                                AutomationProperties.Name="{Binding CopyName}" />
+                                                                        <Button Style="{StaticResource AddressLink}" Command="{Binding OpenCommand}"
+                                                                                AutomationProperties.AutomationId="InboxAddress"
+                                                                                AutomationProperties.Name="{Binding OpenName}">
+                                                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextDecorations="Underline" />
+                                                                        </Button>
+                                                                    </DockPanel>
+                                                                    <TextBlock Style="{StaticResource SmallText}" Text="{Binding StatusText}"
+                                                                               AutomationProperties.AutomationId="InboxPartStatus" controls:LiveAnnounce.Setting="Polite"
+                                                                               Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                            <DataTemplate DataType="{x:Type inbox:InboxSnippetViewModel}">
+                                                                <StackPanel Margin="0,3,0,0">
+                                                                    <DockPanel>
+                                                                        <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Margin="6,0,0,0" VerticalAlignment="Top"
+                                                                                Content="Copy" Command="{Binding CopyCommand}"
+                                                                                AutomationProperties.AutomationId="InboxPartCopy"
+                                                                                AutomationProperties.Name="{Binding CopyName}" />
+                                                                        <Border BorderThickness="1" CornerRadius="3" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                                                                Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}">
+                                                                            <TextBox Style="{StaticResource SessionText}" Text="{Binding Text, Mode=OneWay}"
+                                                                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12" Padding="6,3"
+                                                                                     MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                                                     IsTabStop="True"
+                                                                                     AutomationProperties.AutomationId="InboxSnippet"
+                                                                                     AutomationProperties.Name="Text to copy" />
+                                                                        </Border>
+                                                                    </DockPanel>
+                                                                    <TextBlock Style="{StaticResource SmallText}" Text="{Binding StatusText}"
+                                                                               AutomationProperties.AutomationId="InboxPartStatus" controls:LiveAnnounce.Setting="Polite"
+                                                                               Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.Resources>
+                                                    </ItemsControl>
+                                                    <TextBlock Style="{StaticResource SmallText}" Margin="0,2,0,0" Text="{Binding MorePartsText}"
+                                                               AutomationProperties.AutomationId="InboxItemMoreParts"
+                                                               Visibility="{Binding HasMoreParts, Converter={StaticResource VisibleWhen}}" />
 
                                                     <!-- Options: toggles; one at a time unless the item allows several (the model clears the others). -->
                                                     <TextBlock x:Name="ChoiceHint" Style="{StaticResource SmallText}" Margin="0,4,0,0" Text="Choose one, or type an answer."

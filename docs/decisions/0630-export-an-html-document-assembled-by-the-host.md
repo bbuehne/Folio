@@ -120,3 +120,13 @@ images as one file) and can be made entirely in the host.
 - SPEC 5.6, 5.8; ADR 0400, 0401, 0402, 0404, 0405, 0407, 0600, 0601, 0602, 0611, 0612.
 - AngleSharp: https://github.com/AngleSharp/AngleSharp (`HtmlParserOptions.IsScripting`).
 - HTML: `srcset` parsing, `iframe` `sandbox` and `srcdoc`; CSS Syntax 3 (`url()` tokens, escapes).
+
+## Addendum 2026-12-21 (folio-yzu.5): the type must fit the element
+
+An embedded file must have a type that fits what names it: images for `img`, `picture`, `poster`, `background`, icons, `input type=image`
+and SVG images; audio or video for `audio`, `video` and their `source`; `text/vtt` for `track`; an image or a font for `url()` in CSS;
+as before, a stylesheet or a script for those. Any other file is left out and listed in the message about omissions. The type of a local file is its
+extension's, as in the view and in the Markdown export (which also goes by the extension, not by the content). A remote file goes by the server's
+type, or by its name when the server sends none. The view's table gained the missing media and text-track types.
+
+**Platforms:** Core only; the same everywhere.

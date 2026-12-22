@@ -61,6 +61,18 @@ public static class UserContentFiles
         [".wav"] = "audio/wav",
         [".ogg"] = "audio/ogg",
         [".pdf"] = "application/pdf",
+        [".jfif"] = "image/jpeg",
+        [".apng"] = "image/apng",
+        [".cur"] = "image/x-icon",
+        [".m4v"] = "video/mp4",
+        [".mov"] = "video/quicktime",
+        [".ogv"] = "video/ogg",
+        [".m4a"] = "audio/mp4",
+        [".aac"] = "audio/aac",
+        [".flac"] = "audio/flac",
+        [".oga"] = "audio/ogg",
+        [".opus"] = "audio/ogg",
+        [".vtt"] = "text/vtt; charset=utf-8",
     };
 
     /// <summary>

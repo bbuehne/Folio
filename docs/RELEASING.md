@@ -62,6 +62,22 @@ and you want a delta).
 
 ## 3. Versioning
 
+**Which number comes next** follows from the headings in [CHANGELOG.md](../CHANGELOG.md) since the latest published release:
+
+| The changelog lists | Raise | Example |
+|---|---|---|
+| Only Fixed, Changed or Security | the last number | 0.9.17 to 0.9.18 |
+| Anything Added, Removed or Deprecated | the middle number | 0.9.17 to 0.10.0 |
+| (from 1.0.0 on) anything Removed | the first number | 1.4.2 to 2.0.0 |
+
+1.0.0 itself is the owner's decision: Folio is then no longer a beta. After 0.9 comes 0.10.
+
+`node tools/release/next-version.mjs --previous <latest release>` says which number it is and why. The release workflow runs the
+same check and stops at another number; its input `version-reason` accepts another, higher one and shows the reason in the log.
+The check trusts the headings: something new that a person can see or use belongs under **Added**, not under Changed.
+
+Before 0.10.0 this was not checked, and several 0.9.x releases that added something raised only the last number.
+
 - SemVer 2: `MAJOR.MINOR.PATCH` with an optional `-prerelease` (`1.1.0-beta.1`). At least `0.0.1` (Velopack rule).
 - The version exists only as the release workflow's input; it is passed to the build (`-p:Version`), so
   `Folio --version`, the build id (ADR 0133) and the package agree. No version number is committed.
@@ -73,12 +89,14 @@ and you want a delta).
 Publishing is a public action; only the owner does it.
 
 1. Make sure `main` is green in CI (its `package` job also proves the package builds).
-2. Optional: write `docs/release-notes/<version>.md` (Markdown; shown in the release and stored in the package). Once
+2. Move the entries under `[Unreleased]` in CHANGELOG.md to a section `[<version>] - <date>`, with the version that section 3
+   gives.
+   Optional: write `docs/release-notes/<version>.md` (Markdown; shown in the release and stored in the package). Once
    releases are signed through SignPath, the notes must end with the "Code signing policy" link and the SignPath
    attribution line ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
 3. GitHub > Actions > **Release** > Run workflow, on `main`, enter the version (no leading `v`). Tick "prerelease" only
    for a test release: copies on the stable feed ignore pre-releases.
-4. The workflow checks the version is new, builds, runs the Core, ViewModels and Architecture tests, downloads the
+4. The workflow checks that the version is new and fits the changelog (section 3), builds, runs the Core, ViewModels and Architecture tests, downloads the
    previous release (for a delta), packs, keeps the files as a workflow artifact, and uploads a **draft** release
    `Folio <version>` with tag `v<version>`.
 5. Review the draft on the Releases page (files present, sizes plausible, notes right). Optionally install the draft's

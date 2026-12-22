@@ -21,6 +21,11 @@ least 0.0.1. The repo had no app version (`$(Version)` defaulted to 1.0.0).
 - *(2026-12-22, folio-9qg)* The base of the delta is the release GitHub marks as latest (`tools/packaging/Get-PreviousRelease.ps1`).
   `vpk download github` with the workflow's token also sees drafts, so 0.9.16's delta was built from the 0.9.15 draft. A delta that does
   not match what is installed makes Velopack download the full package: a larger download, not a failed update.
+- *(2026-12-22, folio-dum, owner decision)* The version follows from the changelog: Added, Removed or Deprecated raise the middle
+  number, Changed, Fixed or Security the last one; from 1.0.0 on Removed raises the first. 1.0.0 itself is the owner's word.
+  `tools/release/next-version.mjs` works it out and the workflow refuses another number before it builds, unless the input
+  `version-reason` says why. An agent skill or a written rule alone was not enough: the changelog named SemVer all along and the last
+  number was raised regardless.
 - `ci.yml` gains a `package` job (pushes to main and manual runs, after the tests): version `0.0.1-ci.<run>`, artifact
   only, no release, no `contents: write`.
 - The version comes only from the workflow input (`-p:Version=` in the publish); no version is stored in the repo.

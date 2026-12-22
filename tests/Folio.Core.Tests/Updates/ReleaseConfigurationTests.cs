@@ -66,6 +66,17 @@ public sealed class ReleaseConfigurationTests
     }
 
     [Fact]
+    public void The_version_is_checked_against_the_changelog_before_anything_is_built()
+    {
+        string workflow = Read(".github", "workflows", "release.yml");
+
+        int check = workflow.IndexOf("'tools/release/next-version.mjs', '--previous', $previous, '--check', $env:VERSION", StringComparison.Ordinal);
+        int build = workflow.IndexOf("dotnet build Folio.slnx", StringComparison.Ordinal);
+        Assert.True(check > 0, "the release workflow no longer checks the version (folio-dum)");
+        Assert.True(check < build, "the check must come before the build");
+    }
+
+    [Fact]
     public void Continuous_integration_never_uploads_a_release()
     {
         string ci = Read(".github", "workflows", "ci.yml");

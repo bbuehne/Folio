@@ -18,6 +18,11 @@ on:
         description: "SemVer 2 version without a leading v, e.g. 1.0.0 or 1.1.0-beta.1"
         required: true
         type: string
+      version-reason:
+        description: "Only when the version is not the one the changelog gives (docs/RELEASING.md section 3): why"
+        required: false
+        type: string
+        default: ""
       prerelease:
         description: "Mark the GitHub release as a pre-release (installed copies on the stable feed ignore it)"
         required: false
@@ -90,6 +95,21 @@ jobs:
           node-version: 24.x
           cache: pnpm
           cache-dependency-path: src/Folio.Web/pnpm-lock.yaml
+
+      # The number follows from the changelog, so that it says what kind of release this is (ADR 0705, docs/RELEASING.md section 3).
+      - name: Check the version against the changelog
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          REASON: ${{ inputs.version-reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $previous = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          if ($LASTEXITCODE -ne 0) { throw "The latest published release could not be read (exit $LASTEXITCODE)." }
+          $check = @('tools/release/next-version.mjs', '--previous', $previous, '--check', $env:VERSION)
+          if (-not [string]::IsNullOrWhiteSpace($env:REASON)) { $check += @('--reason', $env:REASON) }
+          node @check
+          if ($LASTEXITCODE -ne 0) { throw "Version $env:VERSION does not fit the changelog." }
 
       - name: Web - install (frozen lockfile)
         working-directory: src/Folio.Web

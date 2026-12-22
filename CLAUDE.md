@@ -47,6 +47,7 @@ The owner works on this PC while agents run; on 2026-12-18 five parallel agents 
 - Stop and wait for the owner ONLY when: a credential, payment or account is required; an action affects anything outside this repo folder and app data (system-wide installs, registry beyond per-user HKCU test keys, other repos); the only workable dependency has a disallowed license; or the same blocker has defeated three genuinely different approaches. When stopping: write it in `docs/PROGRESS.md` and a Beads issue, then do any other unblocked work before idling.
 - Never cut scope silently. If something is much harder, try another approach. If truly impossible, finish the rest of the milestone and mark the item Deferred with a written reason in PROGRESS.md. No stubs presented as done.
 - Never weaken, skip or delete a test to pass a gate. If a test is wrong, fix it and say why in the commit message.
+- Release versions follow from the changelog's headings (`docs/RELEASING.md` section 3): ask `node tools/release/next-version.mjs --previous <latest release>`, never pick a number. New things a person can see or use go under **Added**.
 - Small commits after each completed task. Never force-push, never rewrite published history. Keep `main` green; never end a session with a failing build.
 - Owner's standing rule: a "temporary" remove/replace/change is allowed only with a documented plan for the real fix: a Beads issue (`bd create ... --deps discovered-from:<id>`) plus a note in `docs/PROGRESS.md`. Do not mask problems.
 - Honesty: do not claim "done/works" without running the tests; state what is unverified, mocked or assumed.
@@ -95,7 +96,7 @@ dotnet test --solution Folio.slnx -c Debug --no-build # xUnit v3 on Microsoft.Te
 pnpm --dir src/Folio.Web install --frozen-lockfile
 pnpm --dir src/Folio.Web run ci          # typecheck + lint + Vitest + build
 pnpm --dir src/Folio.Web run test:e2e    # Playwright (msedge channel) against dist/; run after build
-node --test "tools/**/*.test.mjs"        # agent simulator + large file generator
+node --test "tools/**/*.test.mjs" "connectors/**/*.test.mjs"  # tools, release version, folio-link
 ```
 MTP fails a test run that discovers zero tests (exit 8): never add an empty test project, and never mask it with `--ignore-exit-code`.
 Use `uv` for any Python (never pip/venv directly).

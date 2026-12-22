@@ -1,6 +1,7 @@
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
+using Folio.Core.Logging;
 using Folio.Core.Net;
 using Microsoft.Extensions.Logging;
 
@@ -74,7 +75,7 @@ public sealed partial class BridgeSession
             .ConfigureAwait(true);
         foreach (string problem in images.Problems)
         {
-            _log.LogInformation("HTML export of {Title}: image not embedded: {Problem}", _tab.Title, problem);
+            _log.LogInformation("HTML export of {Title}: image not embedded: {Problem}", _tab.Title, LogPrivacy.ReasonOf(problem));
         }
 
         return new HtmlExportAttempt(

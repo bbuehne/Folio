@@ -1,4 +1,5 @@
 using Folio.App.Wpf.Interop;
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Session;
 using Folio.Core.Settings;
@@ -59,7 +60,7 @@ internal sealed class ShellSession : IDisposable
         }
         _persistence.WriteCompleted += OnWriteCompleted;
         settings.Changed += OnSettingsChanged;
-        _log.LogInformation("Session store at {Path}; hot exit {HotExit}", _persistence.Store.SessionFilePath, hotExit);
+        _log.LogInformation("Session store at {Path}; hot exit {HotExit}", LogPrivacy.OwnPath(_persistence.Store.SessionFilePath), hotExit);
 
         // Reading starts now, on the thread pool, while the WPF application is being built.
         _restore = _persistence.RestoreAsync();

@@ -81,3 +81,15 @@ Serilog (or an OpenTelemetry exporter) can replace the file sink later without t
   formatting. Not verified: behavior on a genuinely full disk (the unwritable-folder test covers the same code
   path through `Degrade`) and across real separate processes (two in-process writers share the same file naming
   rules; only the process id differs).
+
+## Addendum 2026-12-21 (folio-yzu.5): addresses, Folio's own folders, and a check
+
+- A web address is logged at Information and above only as scheme and host (`LogPrivacy.SiteOf`). The rest can hold text of a document.
+- Folio's own folders are logged with the user's folder replaced by its variable (`LogPrivacy.OwnPath`), else hashed.
+- A problem line of an export or a copy (`<address>: <reason>`) is logged as its reason only. The user still sees all of it in the message.
+- Rule 4 changes: `LogTemplatePrivacyTests` scans every log call in `src/` at Information and above, and fails when a placeholder or
+  argument that names a path or an address does not go through `LogPrivacy`. It cannot see text inside an exception or a message that
+  code builds itself; those stay a matter of review.
+- Crash reports (ADR 0800) copy the last log lines as logged, so the rules hold there too. The exception text itself is still whole (rule 3).
+
+**Platforms:** Core. The variables are Windows'; other systems get the hash until a port names its folders.

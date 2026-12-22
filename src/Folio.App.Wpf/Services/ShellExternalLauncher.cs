@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Folio.Core.Logging;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +19,7 @@ internal sealed class ShellExternalLauncher(ILogger log) : IExternalLauncher
         ArgumentNullException.ThrowIfNull(uri);
         if (!IsLaunchable(uri))
         {
-            log.LogWarning("Refused to open {Uri}: only http, https and mailto links are opened", uri);
+            log.LogWarning("Refused to open {Uri}: only http, https and mailto links are opened", LogPrivacy.SiteOf(uri));
             return false;
         }
 
@@ -29,7 +30,8 @@ internal sealed class ShellExternalLauncher(ILogger log) : IExternalLauncher
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or PlatformNotSupportedException)
         {
-            log.LogWarning("Opening {Uri} failed: {Message}", uri, e.Message);
+            // Not the message: it repeats the whole address.
+            log.LogWarning("Opening {Uri} failed: {Type} {Code}", LogPrivacy.SiteOf(uri), e.GetType().Name, (e as Win32Exception)?.NativeErrorCode);
             return false;
         }
     }

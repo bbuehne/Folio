@@ -98,8 +98,8 @@ internal static class Program
 
             NativeMethods.CoResumeClassObjects();
             log.LogInformation("Preview handler {Version} serving {Clsid} (web {Web}, pid {Pid}, integrity {Integrity}, data {Data})",
-                typeof(Program).Assembly.GetName().Version, clsid, options.WebRoot, Environment.ProcessId,
-                ProcessIntegrity.Describe(ProcessIntegrity.CurrentRid()), paths.PreviewHandlerDirectory);
+                typeof(Program).Assembly.GetName().Version, clsid, LogPrivacy.OwnPath(options.WebRoot), Environment.ProcessId,
+                ProcessIntegrity.Describe(ProcessIntegrity.CurrentRid()), LogPrivacy.OwnPath(paths.PreviewHandlerDirectory));
 
             using IDisposable idleCheck = loop.Every(TimeSpan.FromSeconds(Math.Max(1, options.Idle.TotalSeconds / 4)), () =>
             {

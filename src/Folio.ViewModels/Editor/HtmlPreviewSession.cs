@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Preview;
 using Folio.Core.Settings;
 
@@ -300,7 +301,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _blockedRemote++;
         if (_blockedRemote == 1)
         {
-            _log.LogInformation("HTML view of {Title}: remote content blocked ({Uri})", _tab.Title, uri);
+            _log.LogInformation("HTML view of {Title}: remote content blocked ({Uri})", _tab.Title, LogPrivacy.SiteOf(uri));
         }
 
         OnPropertyChanged(nameof(BlockedRemoteCount));
@@ -325,7 +326,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
         if (verdict != ExternalLinkVerdict.Open)
         {
-            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, target, verdict);
+            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, LogPrivacy.SiteOf(target), verdict);
             return HtmlLinkOutcome.Refused;
         }
 
@@ -349,7 +350,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         DocumentFileResult file = UserContentFiles.Resolve(folder, host, target.GetLeftPart(UriPartial.Path));
         if (!file.IsServed)
         {
-            _log.LogInformation("HTML view of {Title}: local link {Uri} refused: {Reason}", _tab.Title, target, file.Reason);
+            _log.LogInformation("HTML view of {Title}: local link refused: {Reason}", _tab.Title, file.Problem);
             return HtmlLinkOutcome.Refused;
         }
 

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
+using Folio.Core.Logging;
 using Folio.Core.Preview;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
@@ -145,7 +146,7 @@ public sealed partial class HtmlPreviewSession
 
         foreach (string problem in content.Problems)
         {
-            _log.LogInformation("Copy as rich text of {Title}: {Problem}", _tab.Title, problem);
+            _log.LogInformation("Copy as rich text of {Title}: {Problem}", _tab.Title, LogPrivacy.ReasonOf(problem));
         }
 
         return await PlaceAsync(() => clipboard.SetRichTextAsync(new ClipboardRichText(content.CfHtml, content.Rtf, content.Text)), content).ConfigureAwait(true);

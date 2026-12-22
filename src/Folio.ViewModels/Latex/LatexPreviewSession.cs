@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Latex;
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Search;
@@ -780,7 +781,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         DocumentTabViewModel? target = await opener.OpenDocumentTabAsync(_tab, path).ConfigureAwait(true);
         if (target is null)
         {
-            _log.LogInformation("PDF view of {Title}: could not open {Path} to show a source line", _tab.Title, path);
+            _log.LogInformation("PDF view of {Title}: could not open {Path} to show a source line", _tab.Title, LogPrivacy.HashPath(path));
             return false;
         }
 
@@ -881,10 +882,10 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         _build = build;
         build.Progress += OnBuildProgress;
         build.Completed += OnBuildCompleted;
-        _log.LogInformation("PDF view of {Title}: building root {Root} ({Why})", _tab.Title, build.Root.RootPath, why);
-        if (build.Root.Problem is { } problem)
+        _log.LogInformation("PDF view of {Title}: building root {Root} ({Why})", _tab.Title, LogPrivacy.HashPath(build.Root.RootPath), why);
+        if (build.Root.Problem is not null)
         {
-            _log.LogInformation("PDF view of {Title}: {Problem}", _tab.Title, problem);
+            _log.LogInformation("PDF view of {Title}: its root comment could not be followed", _tab.Title);
         }
 
         if (build.LastResult is { } last)

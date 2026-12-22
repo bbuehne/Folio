@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Text;
 using System.Text.Json;
+using Folio.Core.Logging;
 using Folio.Core.Preview;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -176,7 +177,7 @@ internal sealed class PreviewWebView : IDisposable
             if (!string.Equals(e.Uri, PageUrl, StringComparison.Ordinal))
             {
                 e.Cancel = true;
-                _log.LogInformation("Navigation refused: {Uri}", e.Uri);
+                _log.LogInformation("Navigation refused: {Uri}", LogPrivacy.SiteOf(e.Uri));
             }
         };
         core.FrameNavigationStarting += (_, e) => e.Cancel = true;

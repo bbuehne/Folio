@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Folio.Core.Logging;
 using Folio.Core.Settings;
 using Folio.PreviewHandler.Interop;
 using Microsoft.Extensions.Logging;
@@ -280,7 +281,7 @@ internal sealed class PreviewSession : IWindowMessages
         }
         catch (Exception e) when (e is TimeoutException or COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException or InvalidOperationException or UnauthorizedAccessException or IOException)
         {
-            _log.LogWarning(e, "WebView2 is not available for the preview (user data {Folder})", _services.UserDataFolder);
+            _log.LogWarning(e, "WebView2 is not available for the preview (user data {Folder})", LogPrivacy.OwnPath(_services.UserDataFolder));
             ShowFallback(WebViewFailureMessage(e, _services.LogsDirectory));
             return null;
         }

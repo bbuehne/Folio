@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Preview;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Shell;
@@ -632,7 +633,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
                 bool opened = launcher.TryOpen(target.Uri!);
                 if (!opened)
                 {
-                    _log.LogWarning("The system could not open a link from {Title}: {Uri}", _tab.Title, target.Uri);
+                    _log.LogWarning("The system could not open a link from {Title}: {Uri}", _tab.Title, LogPrivacy.SiteOf(target.Uri));
                 }
 
                 return new LinkOpenResult { Opened = opened, Outcome = opened ? LinkOpenOutcome.External : LinkOpenOutcome.Refused };
@@ -693,7 +694,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return new ContentReadDataResult { Text = result.Text! };
         }
 
-        _log.LogInformation("Chart data for {Title} not read ({Url}): {Reason}", title, url.Length > 300 ? url[..300] : url, result.Reason);
+        _log.LogInformation("Chart data for {Title} not read ({Url}): {Reason}", title, LogPrivacy.SiteOf(url), result.Reason);
         throw new BridgeException(
             result.Problem switch
             {
@@ -1255,7 +1256,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         try
         {
             SavedAsset saved = await Task.Run(() => ImageAssets.SaveNew(documentPath, image.Bytes, image.Extension, DateTimeOffset.Now), cancellationToken).ConfigureAwait(false);
-            _log.LogInformation("Saved a pasted image for {Title} as {Path}", title, saved.FullPath);
+            _log.LogInformation("Saved a pasted image for {Title} as {Path}", title, LogPrivacy.HashPath(saved.FullPath));
             return new ClipboardPasteImageResult { RelativePath = saved.RelativePath };
         }
         catch (ArgumentOutOfRangeException)

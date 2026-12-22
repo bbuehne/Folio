@@ -731,10 +731,10 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
             return;
         }
 
-        _ui.Post(() =>
+        _ui.Post(async () =>
         {
             if (_disposed) return;
-            bool followed = _session.FollowLink(target, isUserInitiated);
+            bool followed = await _session.FollowLinkAsync(target, isUserInitiated).ConfigureAwait(true);
             Report(new PdfViewActivity(PdfViewActivityKind.LinkFollowed, uri, followed ? "opened" : "refused"));
         });
     }

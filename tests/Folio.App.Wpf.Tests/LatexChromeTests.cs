@@ -39,6 +39,7 @@ public class LatexChromeTests
     [InlineData("LatexEngineFailedBar")]
     [InlineData("LatexDeclinedBar")]
     [InlineData("LatexStatusBar")]
+    [InlineData("LatexLinkNoticeBar")]
     public void Each_named_bar_is_in_the_automation_tree(string automationId)
     {
         _ = System.IO.Packaging.PackUriHelper.UriSchemePack;

@@ -3966,5 +3966,11 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 
 - Built (owner decision): a link in an HTML document shows its site and full address and asks (Open, Always for this site, Cancel); the list is in Settings > Privacy and security. ADR addenda 0055, 0202, 0233, 0401, 0403, 0404, 0630, 0715.
 - Built: LaTeX roots are found and hashed off the UI thread; a document that names a file on another network share is not compiled and says so; HTML export embeds only types that fit; `LogTemplatePrivacyTests` scans every log call at Information or above.
-- Open: links in the PDF view open without the prompt; the screenshot answer covers all files (per-file consent needs a protocol change); LaTeX names built by macros are not seen.
+- Open: links in the PDF view opened without the prompt (since done, folio-1e7); the screenshot answer covers all files (per-file consent needs a protocol change); LaTeX names built by macros are not seen.
 - Not verified: a real network share or mapped drive for LaTeX, and a volume without short names (tested through seams).
+
+### M9: links in the LaTeX PDF view ask first (folio-1e7, ADR 0857 addendum)
+
+- Built (owner decision q71): the PDF view uses the prompt, the site list and the quiet time of the HTML view, through one shared `ExternalLinkFollower`.
+- Tests: ViewModels session tests; the HTML view's tests are unchanged.
+- Not verified: a click on a link in a real compiled PDF, and the look of the notice row.

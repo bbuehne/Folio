@@ -38,6 +38,8 @@ public sealed class PdfViewTests : IDisposable
     private readonly EventLog<PdfViewActivity> _activity = new();
     private readonly FakeTectonic _tectonic = new();
     private readonly FakeBuilds _builds = new();
+    private readonly RecordingLauncher _launcher = new();
+    private readonly AgreeingPrompt _prompt = new();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "folio-pdf-view-tests", Guid.NewGuid().ToString("N"));
     private readonly string _docs;
     private LatexEngineViewModel? _engine;
@@ -88,6 +90,8 @@ public sealed class PdfViewTests : IDisposable
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _app.App.Commands, "en-US")
         {
             LinkOpener = _app.App,
+            ExternalLauncher = _launcher,
+            LinkConsent = new ExternalLinkConsent(_prompt, _ => true),
             Latex = new LatexServices(_engine, _builds),
         };
         var service = new EditorHostService(
@@ -242,6 +246,66 @@ public sealed class PdfViewTests : IDisposable
         // A valid wish does reach the tab.
         await EvalAsync(pdf, "window.chrome.webview.postMessage({ v: 1, type: 'zoomRequest', zoom: 1.5 })");
         await UntilAsync(() => Math.Abs(tab.EffectiveZoom - 1.5) < 0.01, "the zoom request to reach the tab");
+    });
+
+    /// <summary>One page that is all one link to <paramref name="url"/>.</summary>
+    private string WriteLinkPdf(string url)
+    {
+        string[] objects =
+        [
+            "<</Type /Catalog /Pages 2 0 R>>",
+            "<</Type /Pages /Kids [3 0 R] /Count 1>>",
+            "<</Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [4 0 R]>>",
+            $"<</Type /Annot /Subtype /Link /Rect [0 0 400 400] /Border [0 0 0] /A <</S /URI /URI ({url})>>>>",
+        ];
+        var pdf = new System.Text.StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (int i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+
+        int xref = pdf.Length;
+        pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (int offset in offsets) pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+        pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"trailer\n<</Size {objects.Length + 1} /Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        string path = Path.Combine(_root, "link.pdf");
+        File.WriteAllBytes(path, System.Text.Encoding.Latin1.GetBytes(pdf.ToString()));
+        return path;
+    }
+
+    [Fact]
+    public Task A_click_on_a_web_link_in_the_pdf_asks_and_then_opens_the_browser() => _ui.RunAsync(async () =>
+    {
+        const string Url = "https://example.com/paper?id=1";
+        _tectonic.Installed = true;
+        _builds.Pdf = WriteLinkPdf(Url);
+        await using Shell shell = await StartAsync();
+        (_, _, PdfPreviewView pdf) = await OpenAsync(shell, WriteTex());
+        await WaitPdfAsync(pdf);
+        await UntilPageAsync(pdf, "document.querySelector('.annotationLayer a[href]')", "the link to be drawn");
+        string at = await EvalStringAsync(pdf, "(() => { const r = document.querySelector('.annotationLayer a[href]').getBoundingClientRect(); "
+            + "return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(40, r.height / 2) }); })()") ?? "{}";
+        using JsonDocument point = JsonDocument.Parse(at);
+        double x = point.RootElement.GetProperty("x").GetDouble();
+        double y = point.RootElement.GetProperty("y").GetDouble();
+
+        // As HtmlPreviewTests does: the window is never activated, so emulate focus for the page; move before pressing.
+        await pdf.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", "{\"enabled\":true}"));
+        string move = JsonSerializer.Serialize(new { type = "mouseMoved", x, y });
+        await pdf.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", move));
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+        {
+            string parameters = JsonSerializer.Serialize(new { type, x, y, button = "left", clickCount = 1 });
+            await pdf.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", parameters));
+        }
+
+        PdfViewActivity followed = await _activity.WaitForAsync(a => a.Kind == PdfViewActivityKind.LinkFollowed, Timeout, "the link to be followed");
+        Assert.Equal("opened", followed.Detail);
+        Assert.Equal(Url, Assert.Single(_prompt.Asked).Address);
+        Assert.Equal(Url, Assert.Single(_launcher.Opened).AbsoluteUri);
+        Assert.Equal(PdfViewHosting.PageUrl, await pdf.InvokeAsync(core => Task.FromResult(core.Source)));
     });
 
     // ---- Rebuilds -------------------------------------------------------------------------------------------------------------------

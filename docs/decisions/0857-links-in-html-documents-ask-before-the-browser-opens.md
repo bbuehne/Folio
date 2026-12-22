@@ -30,6 +30,12 @@ and does not cover links. The user should see where a link goes and decide.
   fragment is dropped, and only the path of an existing file is used, so they stay on this computer.
 - Markdown links are unchanged (ADR 0232): a rendered Markdown document runs no scripts of its own.
 
+### Addendum: the PDF view of LaTeX documents (folio-1e7, owner decision q71, 2026-12-21)
+
+Web and mail links in a LaTeX document's PDF follow the same rules: the same prompt, the same list of sites, and the same 30 quiet
+seconds after a Cancel. `ExternalLinkFollower` (ViewModels) holds the rules for both views, so they cannot drift apart. The PDF view
+says why a link did nothing in a row of its own above the PDF. Links to files and other schemes stay refused there.
+
 ## Consequences
 
 - Reading an HTML document with many web links takes one more click per link, until its site is on the list.
@@ -39,7 +45,7 @@ and does not cover links. The user should see where a link goes and decide.
 
 ## Platforms
 
-- **Logic:** Core (`ExternalLink`, `ExternalLinkGate`) and ViewModels (`HtmlPreviewSession`, `ExternalLinkConsent`, the texts). The
+- **Logic:** Core (`ExternalLink`, `ExternalLinkGate`) and ViewModels (`ExternalLinkFollower`, `ExternalLinkConsent`, the texts). The
   shell only draws the dialog.
 - **Platform services:** `IExternalLinkPrompt` (WPF: `ShellDialog`) and `IExternalLauncher` (Windows: ShellExecute).
 - **macOS:** same rules; a native sheet and `NSWorkspace.open`. The 32,000 limit is Windows', and is kept so all shells agree.

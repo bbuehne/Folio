@@ -313,7 +313,7 @@ internal sealed class PrimaryShell
             Latex = new Folio.ViewModels.Latex.LatexServices(latexEngine, latexBuilds),
             // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
             ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
-            // A link of an HTML document leaves Folio only after the user agreed (ADR 0857).
+            // A link of an HTML document or LaTeX PDF leaves Folio only after the user agreed (ADR 0857).
             LinkConsent = new ExternalLinkConsent(
                 new Services.ExternalLinkPrompt(() => windowManager.MostRecentWindow),
                 site => ExternalLinkSites.Remember(settings, site)),

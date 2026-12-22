@@ -8,6 +8,8 @@ using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Latex;
 using Folio.ViewModels.Search;
+using Folio.ViewModels.Shell;
+using Folio.ViewModels.Tests.Editor;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using ThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
@@ -29,6 +31,10 @@ public sealed class LatexPreviewSessionTests : IDisposable
     private readonly FakeTectonic _tectonic = new();
     private readonly FakeBuilds _builds = new();
     private readonly TabOpener _opener = new();
+    private readonly FakeLinkPrompt _prompt = new();
+    private readonly RecordingLauncher _launcher = new();
+    private readonly List<string> _remembered = [];
+    private readonly FakeTimeProvider _time = new();
     private readonly Dictionary<string, byte[]> _pdfs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<LatexPdfState> _pdfChanges = [];
     private readonly List<LatexPreviewSession> _sessions = [];
@@ -73,16 +79,91 @@ public sealed class LatexPreviewSessionTests : IDisposable
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, new CommandRegistry(), "en-US")
         {
             LinkOpener = _opener,
+            ExternalLauncher = _launcher,
+            LinkConsent = new ExternalLinkConsent(_prompt, site => { _remembered.Add(site); return true; }),
             Latex = withServices ? new LatexServices(_engine, _builds) : null,
         };
         var session = new LatexPreviewSession(tab, _context, _dispatcher, NullLogger.Instance, new LatexPreviewSessionOptions
         {
             ReadPdf = (path, _) => Task.FromResult(_pdfs[path]),
             OpenBuild = _openBuild,
+            TimeProvider = _time,
         });
         session.PdfChanged += (_, state) => _pdfChanges.Add(state);
         _sessions.Add(session);
         return session;
+    }
+
+    [Fact]
+    public async Task A_link_in_the_pdf_opens_only_after_the_user_agreed_to_the_address_shown()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync();
+        LatexPreviewSession session = Start(tab);
+        _prompt.Answer = ExternalLinkChoice.Open;
+        Assert.True(await session.FollowLinkAsync(new Uri("https://example.com/paper?id=1"), isUserInitiated: true));
+        ExternalLinkRequest asked = Assert.Single(_prompt.Asked);
+        Assert.Equal("https://example.com/paper?id=1", asked.Address);
+        Assert.Contains(tab.Title, asked.Message, StringComparison.Ordinal);
+        Assert.Equal("https://example.com/paper?id=1", Assert.Single(_launcher.Opened).AbsoluteUri);
+
+        Assert.False(await session.FollowLinkAsync(new Uri("https://example.com/2"), isUserInitiated: true)); // at most one a second
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(await session.FollowLinkAsync(new Uri("https://example.com/2"), isUserInitiated: false));
+        Assert.False(await session.FollowLinkAsync(new Uri("file:///C:/Windows/notepad.exe"), isUserInitiated: true));
+        Assert.Single(_prompt.Asked);
+        Assert.Single(_launcher.Opened);
+    }
+
+    [Fact]
+    public async Task After_a_cancelled_pdf_link_the_view_is_quiet_for_a_while_and_says_so()
+    {
+        LatexPreviewSession session = Start(await OpenTabAsync());
+        var changed = new List<string?>();
+        session.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        _prompt.Answer = ExternalLinkChoice.Cancel;
+        Assert.False(await session.FollowLinkAsync(new Uri("https://example.com/"), isUserInitiated: true));
+        Assert.False(session.HasLinkNotice);
+
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Assert.False(await session.FollowLinkAsync(new Uri("https://other.example/"), isUserInitiated: true));
+        Assert.Single(_prompt.Asked);
+        Assert.Empty(_launcher.Opened);
+        Assert.True(session.HasLinkNotice);
+        Assert.Contains("ignored", session.LinkNotice, StringComparison.Ordinal);
+        Assert.Contains(nameof(LatexPreviewSession.HasLinkNotice), changed);
+
+        _time.Advance(Folio.Core.Preview.ExternalLinkGate.QuietAfterCancel);
+        Assert.False(session.HasLinkNotice);
+        _prompt.Answer = ExternalLinkChoice.Open;
+        Assert.True(await session.FollowLinkAsync(new Uri("https://other.example/"), isUserInitiated: true));
+    }
+
+    [Fact]
+    public async Task Pdf_links_use_the_same_list_of_sites_as_html_documents()
+    {
+        LatexPreviewSession session = Start(await OpenTabAsync());
+        _prompt.Answer = ExternalLinkChoice.AlwaysOpenSite;
+        Assert.True(await session.FollowLinkAsync(new Uri("https://example.com/a"), isUserInitiated: true));
+        Assert.Equal(["https://example.com"], _remembered);
+
+        _context!.UpdateSettings(FolioSettings.Defaults with { Html = FolioSettings.Defaults.Html with { OpenLinksWithoutAsking = [.. _remembered] } });
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(await session.FollowLinkAsync(new Uri("https://example.com/b"), isUserInitiated: true));
+        Assert.Single(_prompt.Asked);
+        Assert.Equal(2, _launcher.Opened.Count);
+    }
+
+    [Fact]
+    public async Task A_pdf_link_answered_after_the_view_closed_opens_nothing()
+    {
+        LatexPreviewSession session = Start(await OpenTabAsync());
+        var answer = new TaskCompletionSource<ExternalLinkChoice>();
+        _prompt.Pending = answer.Task;
+        Task<bool> click = session.FollowLinkAsync(new Uri("https://example.com/"), isUserInitiated: true);
+        session.Dispose();
+        answer.SetResult(ExternalLinkChoice.Open);
+        Assert.False(await click);
+        Assert.Empty(_launcher.Opened);
     }
 
     /// <summary>A successful compile whose PDF is <paramref name="bytes"/>, written where the result says.</summary>

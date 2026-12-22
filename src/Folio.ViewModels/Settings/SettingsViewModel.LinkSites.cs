@@ -5,7 +5,7 @@ namespace Folio.ViewModels.Settings;
 
 /// <summary>
 /// The "Sites opened without asking" list of the Privacy and security page (<c>html.openLinksWithoutAsking</c>, ADR 0857): the
-/// sites whose links HTML documents open in the browser without the link prompt. Filled by the prompt's "Always" button or here,
+/// sites whose links HTML documents and LaTeX PDFs open in the browser without the link prompt. Filled by the prompt's "Always" button or here,
 /// backed by the shared <see cref="StringListEditorViewModel"/>. Reset to default (the row's own button) empties it.
 /// </summary>
 public sealed partial class SettingsViewModel
@@ -24,7 +24,7 @@ public sealed partial class SettingsViewModel
                 MaxLength: ExternalLink.MaxSiteLength,
                 Singular: "site",
                 Plural: "sites",
-                EmptySummary: "No sites: Folio asks before every link of an HTML document.",
+                EmptySummary: "No sites: Folio asks before every link of an HTML document or a LaTeX PDF.",
                 SummarySuffix: string.Empty,
                 EditNamePrefix: "Site opened without asking ",
                 RemoveNameSuffix: " from the sites opened without asking",

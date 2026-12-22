@@ -125,5 +125,16 @@
                            AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
         </controls:Region>
+
+        <!-- Why a link in the PDF did nothing (ADR 0857). Its own row: the status bar is not shown in every state. -->
+        <controls:Region Padding="12,8" BorderThickness="0,0,0,1"
+                Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                Visibility="{Binding HasLinkNotice, Converter={StaticResource VisibleWhen}}"
+                AutomationProperties.AutomationId="LatexLinkNoticeBar">
+            <TextBlock Text="{Binding LinkNotice}" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="LatexLinkNotice"
+                       AutomationProperties.LiveSetting="Polite" />
+        </controls:Region>
     </StackPanel>
 </UserControl>

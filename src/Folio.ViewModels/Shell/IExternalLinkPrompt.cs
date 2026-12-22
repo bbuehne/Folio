@@ -11,7 +11,7 @@ public enum ExternalLinkChoice
     /// <summary>Open it this time.</summary>
     Open,
 
-    /// <summary>Open it, and every later link of an HTML document to this exact site.</summary>
+    /// <summary>Open it, and every later link of an HTML document or LaTeX PDF to this exact site.</summary>
     AlwaysOpenSite,
 }
 
@@ -51,7 +51,7 @@ public sealed record ExternalLinkRequest(ExternalLink Link, string DocumentTitle
 }
 
 /// <summary>
-/// Asks the user before a link of an HTML document leaves Folio (ADR 0857). The implementation shows native UI that the page can
+/// Asks the user before a link of an HTML document or LaTeX PDF leaves Folio (ADR 0857). The implementation shows native UI that the page can
 /// neither draw over nor answer; Cancel is the default. Completes when the user has answered.
 /// </summary>
 public interface IExternalLinkPrompt

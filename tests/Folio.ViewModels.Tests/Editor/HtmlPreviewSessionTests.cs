@@ -599,32 +599,6 @@ public sealed class HtmlPreviewSessionTests : IDisposable
         Assert.Null(tab.ContentZoom);
     }
 
-    private sealed class FakeLinkPrompt : IExternalLinkPrompt
-    {
-        public List<ExternalLinkRequest> Asked { get; } = [];
-
-        public ExternalLinkChoice Answer { get; set; }
-
-        public Task<ExternalLinkChoice>? Pending { get; set; }
-
-        public Task<ExternalLinkChoice> AskAsync(ExternalLinkRequest request)
-        {
-            Asked.Add(request);
-            return Pending ?? Task.FromResult(Answer);
-        }
-    }
-
-    private sealed class RecordingLauncher : IExternalLauncher
-    {
-        public List<Uri> Opened { get; } = [];
-
-        public bool TryOpen(Uri uri)
-        {
-            Opened.Add(uri);
-            return true;
-        }
-    }
-
     private sealed class RecordingOpener : IDocumentLinkOpener
     {
         public List<(DocumentTabViewModel From, string Path)> Opened { get; } = [];

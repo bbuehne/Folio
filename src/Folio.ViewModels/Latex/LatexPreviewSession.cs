@@ -149,7 +149,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private readonly ILogger _log;
     private readonly LatexPreviewSessionOptions _options;
     private readonly Lock _pdfGate = new();
-    private readonly Folio.Core.Preview.ExternalLinkGate _links;
+    private readonly ExternalLinkFollower _links;
     private ILatexBuild? _build;
     private string? _buildPath;     // set as soon as its build is being opened
     private int _buildOpening;      // the newest opening; an older one that finishes is dropped
@@ -182,7 +182,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _options = options ?? new LatexPreviewSessionOptions();
-        _links = new Folio.Core.Preview.ExternalLinkGate(_options.TimeProvider);
+        _links = new ExternalLinkFollower("PDF view", () => _tab.Title, _context, _dispatcher, _options.TimeProvider, _log, () =>
+        {
+            OnPropertyChanged(nameof(LinkNotice));
+            OnPropertyChanged(nameof(HasLinkNotice));
+        });
         _latex = context.Latex;
         _zoom = tab.EffectiveZoom;
         _dark = context.Theme.Mode != ThemeMode.Light;
@@ -531,11 +535,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     /// <summary>
     /// A link in the PDF the reader clicked (the view cancelled the page's navigation): web and mail links go to the system browser
-    /// or mail client, through the same gate as the HTML view (a user gesture, at most one a second; ADR 0407). Every other link
-    /// (files, other schemes) is refused: a PDF is not a way to open things on this computer. Returns true when it was handed on.
-    /// UI thread.
+    /// or mail client by the same rules as the HTML view (a user gesture, at most one a second, ADR 0407; the link prompt and its
+    /// sites that always open, ADR 0857). Every other link (files, other schemes) is refused: a PDF is not a way to open things on
+    /// this computer. True when it was handed on. UI thread.
     /// </summary>
-    public bool FollowLink(Uri target, bool isUserInitiated)
+    public async Task<bool> FollowLinkAsync(Uri target, bool isUserInitiated)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (_disposed || !target.IsAbsoluteUri || target.Scheme is not ("http" or "https" or "mailto"))
@@ -544,17 +548,14 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             return false;
         }
 
-        Folio.Core.Preview.ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
-        if (verdict != Folio.Core.Preview.ExternalLinkVerdict.Open)
-        {
-            _log.LogInformation("PDF view of {Title}: link not followed ({Verdict})", _tab.Title, verdict);
-            return false;
-        }
-
-        bool opened = _context.ExternalLauncher?.TryOpen(target) ?? false;
-        _log.LogInformation("PDF view of {Title}: external link opened {Opened}", _tab.Title, opened);
-        return opened;
+        return _links.Admit(target, isUserInitiated) && await _links.OpenAsync(target).ConfigureAwait(true);
     }
+
+    /// <summary>What the view says about a link that did nothing (one was cancelled a moment ago), or null.</summary>
+    public string? LinkNotice => _links.Notice;
+
+    /// <summary>True while <see cref="LinkNotice"/> has something to say.</summary>
+    public bool HasLinkNotice => LinkNotice is not null;
 
     // ---- SyncTeX (folio-7kw.5, ADR 0848) ----------------------------------------------------------------------------------------
 
@@ -1178,6 +1179,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _links.Dispose();
         DropBuild();
         _tab.DetachLatexSession(this);
         _tab.PropertyChanged -= OnTabPropertyChanged;

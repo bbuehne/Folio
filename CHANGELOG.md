@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Changed
+- **Links in the PDF of a LaTeX document ask first**, like links in HTML documents: you see the site and the full address, and can always allow a site. Both use the same list, in Settings > Privacy and security. (folio-1e7, ADR 0857)
+
 ## [0.9.14] - 2026-12-21
 
 A safety release: saves, unsaved text and file watching no longer fail silently, and links in HTML documents ask first.

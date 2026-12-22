@@ -323,7 +323,7 @@ public static class SettingsCatalog
             "Pages can then reach the network. Off: a bar lets you allow it for one document.",
             "network internet remote", s => s.Html.AllowRemoteContent) with { Glyph = "", Tag = SettingTag.UsesInternet },
         Value("html.openLinksWithoutAsking", "privacy", "privacy.html", "Links that open without asking",
-            "Folio asks before a link in an HTML document opens your browser. Links to these exact sites open at once. Email links are always asked about.",
+            "Folio asks before a link in an HTML document or a LaTeX PDF opens your browser. Links to these exact sites open at once. Email links are always asked about.",
             "link links site sites browser open ask always prompt website mailto email",
             s => s.Html.OpenLinksWithoutAsking.Count == 0 ? "None" : Quantity(s.Html.OpenLinksWithoutAsking.Count, "site", "sites")),
 

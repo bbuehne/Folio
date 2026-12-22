@@ -114,7 +114,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger _log;
     private readonly HtmlPreviewSessionOptions _options;
-    private readonly ExternalLinkGate _links;
+    private readonly ExternalLinkFollower _links;
     private readonly Lock _contentGate = new();
     private HtmlViewState _state = HtmlViewState.Empty;
     private TextDocument _served;
@@ -138,7 +138,8 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _options = options ?? new HtmlPreviewSessionOptions();
-        _links = new ExternalLinkGate(_options.TimeProvider);
+        _links = new ExternalLinkFollower(
+            "HTML view", () => _tab.Title, _context, _dispatcher, _options.TimeProvider, _log, () => OnPropertyChanged(nameof(Notice)));
         _served = tab.Document;
         _zoom = tab.EffectiveZoom;
         _lastViewMode = tab.ViewMode;
@@ -252,7 +253,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         get
         {
             HtmlViewState state = State;
-            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null) ?? _staleNotice ?? _linkNotice;
+            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null) ?? _staleNotice ?? _links.Notice;
         }
     }
 
@@ -323,22 +324,14 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
             return HtmlLinkOutcome.Refused;
         }
 
-        ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
-        if (verdict != ExternalLinkVerdict.Open)
+        if (!_links.Admit(target, isUserInitiated))
         {
-            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, LogPrivacy.SiteOf(target), verdict);
-            return HtmlLinkOutcome.Refused;
-        }
-
-        if (_context.LinkConsent is { IsAsking: true })
-        {
-            _log.LogInformation("HTML view of {Title}: link not followed (a link prompt is open)", _tab.Title);
             return HtmlLinkOutcome.Refused;
         }
 
         if (action == UserNavigationAction.OpenExternal)
         {
-            return await OpenExternalAsync(target).ConfigureAwait(true);
+            return await _links.OpenAsync(target).ConfigureAwait(true) ? HtmlLinkOutcome.OpenedExternally : HtmlLinkOutcome.Refused;
         }
 
         HtmlViewState state = State;
@@ -378,7 +371,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _editTimer?.Dispose();
         _editTimer = null;
         DisposeServedFiles();
-        ClearLinkNotice();
+        _links.Dispose();
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;

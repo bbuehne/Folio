@@ -54,7 +54,7 @@ public sealed record HtmlSettings
     public bool AllowRemoteContent { get; init; }
 
     /// <summary>
-    /// The sites whose links HTML documents open in the browser without asking (<c>html.openLinksWithoutAsking</c>, ADR 0857).
+    /// The sites whose links HTML documents and LaTeX PDFs open in the browser without asking (<c>html.openLinksWithoutAsking</c>, ADR 0857).
     /// Default empty: Folio asks for every link. Each entry is one exact site: scheme, host and port. See
     /// <c>ExternalLink.ValidateSite</c> for the rules.
     /// </summary>

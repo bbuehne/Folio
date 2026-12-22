@@ -199,20 +199,22 @@ public sealed class PanelLayoutTests(WpfUiThread ui) : IDisposable
             MainWindow window = Show(app, model, 1400);
             try
             {
-                window.SidebarColumn.Width = new GridLength(400); // what the splitter does, by mouse or arrow keys
+                // 300 fits beside the Activity panel on every screen: Windows keeps a window no wider than its screen, and a CI
+                // runner's is 1024 wide (there a tree of 400 rightly gives way to the document).
+                window.SidebarColumn.Width = new GridLength(300); // what the splitter does, by mouse or arrow keys
                 window.UpdateLayout();
-                Assert.Equal(400, window.SidebarColumn.ActualWidth);
+                Assert.Equal(300, window.SidebarColumn.ActualWidth);
 
                 model.IsActivityPanelOpen = true;
                 window.UpdateLayout();
-                Assert.Equal(400, window.SidebarColumn.ActualWidth);
+                Assert.Equal(300, window.SidebarColumn.ActualWidth);
 
                 window.Width = 760;
                 window.UpdateLayout();
-                Assert.True(window.SidebarColumn.ActualWidth < 400);
+                Assert.True(window.SidebarColumn.ActualWidth < 300);
                 window.Width = 1400;
                 window.UpdateLayout();
-                Assert.Equal(400, window.SidebarColumn.ActualWidth);
+                Assert.Equal(300, window.SidebarColumn.ActualWidth);
 
                 window.SidebarColumn.Width = new GridLength(5000); // never past what the document can spare
                 window.UpdateLayout();

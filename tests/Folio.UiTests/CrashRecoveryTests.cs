@@ -107,7 +107,7 @@ public class CrashRecoveryTests
         // No-activate mode shows Folio's own non-activating message (ADR 0114) instead of a MessageBox.
         // MainWindow is ruled out before the descendant search: its subtree holds the WebView2s (folio-eqx).
         Window message = Retry.WhileNull(
-            () => app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId != "MainWindow" && w.FindFirstDescendant(cf => cf.ByAutomationId("OkButton")) is not null),
+            () => app.FindTopLevelWindow(w => w.AutomationId != "MainWindow" && w.FindFirstDescendant(cf => cf.ByAutomationId("OkButton")) is not null),
             FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The error message did not appear.");
         Assert.Contains("Folio is still running and your unsaved changes are kept", DescendantText(message), StringComparison.Ordinal);

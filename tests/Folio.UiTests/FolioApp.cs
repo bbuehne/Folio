@@ -216,11 +216,30 @@ internal sealed class FolioApp : IDisposable
         return new ProcessResult(process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
 
+    private const int UiaTimeout = unchecked((int)0x80131505); // UIA_E_TIMEOUT
+
+    /// <summary>
+    /// The first top-level window of the app that matches, or null: one look, for use inside a polling wait. The query goes over
+    /// the whole desktop and fails with UIA_E_TIMEOUT when a busy process does not answer it in time (seen on a CI runner); that
+    /// one look then found nothing, and the caller's own deadline still decides (folio-5xd.6). Any other error is thrown.
+    /// </summary>
+    public Window? FindTopLevelWindow(Func<Window, bool> match)
+    {
+        try
+        {
+            return Application.GetAllTopLevelWindows(Automation).FirstOrDefault(match);
+        }
+        catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == UiaTimeout)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Waits (polling, no fixed sleep) for the top-level window with the given AutomationId.</summary>
     public Window WaitForWindow(string automationId = "MainWindow")
     {
         Window? window = Retry.WhileNull(
-            () => Application.GetAllTopLevelWindows(Automation).FirstOrDefault(w => w.AutomationId == automationId),
+            () => FindTopLevelWindow(w => w.AutomationId == automationId),
             timeout: Timeout,
             interval: TimeSpan.FromMilliseconds(100)).Result;
 

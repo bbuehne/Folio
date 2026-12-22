@@ -118,6 +118,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeInfo> ThemeChanged { get; } = new(
         "theme.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeInfo);
 
+    /// <summary><c>shortcuts.changed</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ShortcutsChangedPayload> ShortcutsChanged { get; } = new(
+        "shortcuts.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ShortcutsChangedPayload);
+
     /// <summary><c>theme.customCss</c>: event, hostToPage, M2.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeCustomCssPayload> ThemeCustomCss { get; } = new(
         "theme.customCss", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeCustomCssPayload);
@@ -237,6 +241,7 @@ public static class BridgeMessages
         LinkOpen,
         ContentReadData,
         ThemeChanged,
+        ShortcutsChanged,
         ThemeCustomCss,
         SettingsChanged,
         CommandInvoke,

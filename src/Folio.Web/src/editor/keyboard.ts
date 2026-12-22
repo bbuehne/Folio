@@ -2,10 +2,10 @@
  * Keyboard routing in front of Monaco (ADR 0025, ADR 0123).
  *
  * A capture-phase `keydown` listener on the window sees every key before Monaco's textarea does.
- * Chords the host listed in `bridge.hello` `forwardedShortcuts` are swallowed and sent as
+ * Chords the host listed in `bridge.hello` or `shortcuts.changed` `forwardedShortcuts` are swallowed and sent as
  * `command.invoke`; the page's own view zoom keys (Ctrl+=, Ctrl+-, Ctrl+0, SPEC 5.2) come next;
  * everything else reaches Monaco unchanged. The forwarded table wins over both, so the host can
- * take any key, including zoom.
+ * take any key, including zoom; an entry without a command id gives a zoom key back to the editor (ADR 0866).
  */
 import type { ForwardedShortcut } from '../bridge/protocol';
 
@@ -49,12 +49,12 @@ export function normalizeChord(chord: string): string | undefined {
   return `${mods.has('ctrl') ? 'Ctrl+' : ''}${mods.has('alt') ? 'Alt+' : ''}${mods.has('shift') ? 'Shift+' : ''}${code}`;
 }
 
-/** Chord to command id; later entries for the same chord win. */
+/** Chord to command id; later entries for the same chord win. An empty id means the editor has the chord, not the page's zoom keys. */
 export function buildShortcutTable(shortcuts: readonly ForwardedShortcut[]): Map<string, string> {
   const table = new Map<string, string>();
   for (const s of shortcuts) {
     const chord = normalizeChord(s.chord);
-    if (chord !== undefined && s.commandId !== '') table.set(chord, s.commandId);
+    if (chord !== undefined) table.set(chord, s.commandId);
   }
 
   return table;
@@ -128,7 +128,7 @@ export interface KeyboardRouterOptions {
 
 /**
  * Installs the capture-phase key and wheel listeners on `target` (the window). Returns a handle
- * to replace the forwarded table (`bridge.hello`, later `settings.changed`) and to uninstall.
+ * to replace the forwarded table (`bridge.hello`, later `shortcuts.changed`) and to uninstall.
  */
 export function installKeyboardRouter(target: Window, options: KeyboardRouterOptions): { setShortcuts(shortcuts: readonly ForwardedShortcut[]): void; dispose(): void } {
   let table = new Map<string, string>();
@@ -138,6 +138,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     const chord = chordOf(e);
     if (chord === undefined) return;
     const commandId = table.get(chord);
+    if (commandId === '') return;
     if (commandId !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();

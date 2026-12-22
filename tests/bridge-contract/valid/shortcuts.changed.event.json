@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "h-61",
+  "kind": "event",
+  "type": "shortcuts.changed",
+  "payload": {
+    "forwardedShortcuts": [
+      { "chord": "Ctrl+Alt+KeyK", "commandId": "file.save" },
+      { "chord": "Ctrl+Digit0", "commandId": "" }
+    ]
+  }
+}

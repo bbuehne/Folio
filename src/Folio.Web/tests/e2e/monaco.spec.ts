@@ -242,6 +242,37 @@ test.describe('editor page with a host', () => {
     await expect(page.locator('.find-widget.visible')).toBeVisible();
   });
 
+  test('shortcuts.changed takes effect in an open page, and the old chord is the editor\'s again (ADR 0866)', async ({ page }) => {
+    const env = await openEditorPage(page);
+    await open(page, docOpen({ content: 'one\ntwo\nthree\n' }), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+Home');
+    const commands = (): Promise<unknown[]> => page.evaluate(() => window.__folioHost.events('command.invoke'));
+    const text = async (): Promise<unknown> => (await request(page, 'doc.getText', { docId: 'd1' })).payload;
+    const use = async (table: { chord: string; commandId: string }[]): Promise<void> => {
+      await page.evaluate((forwardedShortcuts) => window.__folioHost.emit('shortcuts.changed', { forwardedShortcuts }), table);
+      await text(); // the page takes messages in order: once it has answered, it has the table
+    };
+
+    // Ctrl+Shift+K deletes the line in Monaco; a command takes it.
+    await use([{ chord: 'Ctrl+Shift+KeyK', commandId: 'file.save' }]);
+    await page.keyboard.press('Control+Shift+K');
+    await expect.poll(commands).toEqual([{ commandId: 'file.save' }]);
+    expect(await text()).toMatchObject({ content: 'one\ntwo\nthree\n' });
+
+    // The command moves: its new chord runs it, the old one deletes the line, and Ctrl+= no longer zooms.
+    await use([{ chord: 'Ctrl+KeyJ', commandId: 'file.save' }, { chord: 'Ctrl+Equal', commandId: '' }]);
+    await page.keyboard.press('Control+J');
+    await expect.poll(commands).toHaveLength(2);
+    await page.keyboard.press('Control+Shift+K');
+    await expect.poll(text).toMatchObject({ content: 'two\nthree\n' });
+    await page.keyboard.press('Control+Equal');
+    await page.keyboard.press('Control+J'); // after it, in order
+    await expect.poll(commands).toHaveLength(3);
+    expect(await page.locator('#app').getAttribute('data-folio-zoom')).not.toBe('1.1');
+    expect(env.errors).toEqual([]);
+  });
+
   test('view.state: one is sent as soon as a document opens (1:1), and the restored view is reported (folio-72m.26)', async ({ page }) => {
     await openEditorPage(page);
     const states = (): Promise<ViewStatePayload[]> => page.evaluate(() => window.__folioHost.events('view.state')) as Promise<ViewStatePayload[]>;

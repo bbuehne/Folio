@@ -210,6 +210,7 @@ export type ChangeMarksMode = 'untilNextWrite' | 'untilCleared' | 'fade';
 /**
  * A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025).
  * `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`.
+ * An empty `commandId` leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866).
  */
 export interface ForwardedShortcut {
   chord: string;
@@ -243,6 +244,14 @@ export interface HelloResult {
 /** `theme.customCss` (H->W event, M2): the user's preview stylesheet changed. An empty string removes it. */
 export interface ThemeCustomCssPayload {
   css: string;
+}
+
+/**
+ * `shortcuts.changed` (H->W event, M9): the user changed keyboard shortcuts (ADR 0866). Carries the whole table and replaces the one
+ * from `bridge.hello`, so it can be applied twice or after a newer hello without harm.
+ */
+export interface ShortcutsChangedPayload {
+  forwardedShortcuts: ForwardedShortcut[];
 }
 
 // ---- M1: document ----------------------------------------------------------------------------
@@ -1192,6 +1201,12 @@ export interface ProtocolMap {
     milestone: 'M1';
     /** `theme.changed` (H->W event, M1). */
     payload: ThemeInfo;
+  };
+  'shortcuts.changed': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: ShortcutsChangedPayload;
   };
   'theme.customCss': {
     kind: 'event';

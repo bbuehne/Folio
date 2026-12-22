@@ -172,6 +172,27 @@ describe('page host', () => {
     expect(css.slice(1)).toEqual(['h1 { color: red }', '']);
   });
 
+  it('hands the shortcuts from bridge.hello to the page, then every whole table of shortcuts.changed (ADR 0866)', async () => {
+    const { transport, shortcuts } = await connected();
+    expect(shortcuts).toEqual(helloResult.forwardedShortcuts);
+    const changed = [{ chord: 'Ctrl+Alt+KeyK', commandId: 'file.save' }];
+    transport.deliver({ v: 1, id: 'h-9', kind: 'event', type: 'shortcuts.changed', payload: { forwardedShortcuts: changed } });
+    expect(shortcuts.slice(helloResult.forwardedShortcuts.length)).toEqual(changed);
+  });
+
+  it('does not put the table of bridge.hello over a newer one that arrived right behind it', async () => {
+    const transport = new TestTransport();
+    const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
+    const session = new EditorSession(new FakeEditor(), { emit: bridgeEmitter(client), setRenderState: () => undefined });
+    const tables: unknown[] = [];
+    const started = startPageHost(client, session, { onShortcuts: (s) => tables.push(s) });
+    const hello = await transport.next((m) => m['type'] === 'bridge.hello');
+    transport.deliver({ v: 1, id: 'h-1', kind: 'response', type: 'bridge.hello', correlationId: hello['id'], payload: helloResult });
+    transport.deliver({ v: 1, id: 'h-2', kind: 'event', type: 'shortcuts.changed', payload: { forwardedShortcuts: [] } });
+    await started;
+    expect(tables).toEqual([[]]);
+  });
+
   it('a later doc.open replaces the model (reload or crash recovery)', async () => {
     const { transport, editor } = await connected();
     await request(transport, 'h-3', 'doc.open', { ...openPayload, content: 'new', version: 9 });

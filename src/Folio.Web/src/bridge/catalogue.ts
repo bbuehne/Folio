@@ -49,6 +49,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'link.open': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'content.readData': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'shortcuts.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'theme.customCss': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },

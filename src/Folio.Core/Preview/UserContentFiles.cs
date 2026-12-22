@@ -12,8 +12,8 @@ namespace Folio.Core.Preview;
 /// <para>The containment rules are <see cref="DocumentFolderFiles"/>'s (ADR 0233): https on the default port, the exact host, no
 /// user name; no encoded separator or NUL; every decoded segment a plain name (no <c>.</c>/<c>..</c>, no drive or stream colon,
 /// no device name); the result inside the folder; no symbolic link or junction on the way; at most <see cref="MaxFileBytes"/>.
-/// Two rules are added for pages that can run script: a segment that starts with a dot (<c>.git</c>, <c>.env</c>) is refused,
-/// and only <c>GET</c>/<c>HEAD</c> are answered (the caller checks the method).</para>
+/// Two rules are added for pages that can run script: a segment that starts with a dot (<c>.git</c>, <c>.env</c>) is refused
+/// (the shared rules make sure that the segment is the name on disk), and only <c>GET</c>/<c>HEAD</c> are answered (the caller checks the method).</para>
 /// <para>Every type is served, but with a content type from the extension and <c>nosniff</c>, so a file of an unknown
 /// type is <c>application/octet-stream</c> and can never run as a script or render as a page.</para>
 /// </remarks>

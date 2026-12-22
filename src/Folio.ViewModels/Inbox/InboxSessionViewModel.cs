@@ -160,6 +160,8 @@ public sealed class InboxSessionViewModel : ObservableObject
     /// <summary>The way back to this session while it is connected; null once ended. Never exposed outside the Inbox model.</summary>
     internal IInboxSessionPeer? Peer => IsEnded ? null : _peer;
 
+    internal InboxViewModel Owner => _owner;
+
     internal object Connect(SessionHello hello, IInboxSessionPeer peer)
     {
         _connection = new object();

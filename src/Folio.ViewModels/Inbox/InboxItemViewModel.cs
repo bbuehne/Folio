@@ -44,6 +44,8 @@ public sealed class InboxItemViewModel : ObservableObject
 
     private readonly InboxSessionViewModel _session;
     private readonly ObservableCollection<InboxOptionViewModel> _options = [];
+    private readonly ObservableCollection<InboxItemPartViewModel> _parts = [];
+    private bool _hasMoreParts;
     private InboxItemKind _kind;
     private string _title;
     private string? _body;
@@ -76,6 +78,8 @@ public sealed class InboxItemViewModel : ObservableObject
         _assumption = add.Status is InboxItemStatus.Assumed ? add.Assumption : null;
         SetOptions(add.Options);
         Options = new ReadOnlyObservableCollection<InboxOptionViewModel>(_options);
+        Parts = new ReadOnlyObservableCollection<InboxItemPartViewModel>(_parts);
+        RefreshParts();
         SendAnswerCommand = new AsyncRelayCommand(SendOrAskAsync, () => CanAnswer);
         SendAsCorrectionCommand = new AsyncRelayCommand(SendAsCorrectionAsync, () => CanSendAsCorrection);
         NotYetCommand = new RelayCommand(NotYet, () => IsConfirmingCorrection);
@@ -83,6 +87,21 @@ public sealed class InboxItemViewModel : ObservableObject
 
     /// <summary>The item's id within its session.</summary>
     public string Id { get; }
+
+    /// <summary>The web addresses and snippets in the item's texts (ADR 0844 decision 2, amended): at most
+    /// <see cref="InboxTextParts.MaxParts"/>, in the order written, each once. They are Copy buttons and links the person may click;
+    /// they change nothing about the answer.</summary>
+    public ReadOnlyObservableCollection<InboxItemPartViewModel> Parts { get; }
+
+    /// <summary>True when the texts hold more addresses or snippets than <see cref="Parts"/> lists.</summary>
+    public bool HasMoreParts
+    {
+        get => _hasMoreParts;
+        private set => SetProperty(ref _hasMoreParts, value);
+    }
+
+    /// <summary>Said below the parts when <see cref="HasMoreParts"/>.</summary>
+    public string MorePartsText => "More addresses or text in this item are not listed here. Select the text above to copy them.";
 
     /// <summary>Question, task or note.</summary>
     public InboxItemKind Kind
@@ -286,6 +305,8 @@ public sealed class InboxItemViewModel : ObservableObject
 
     internal long Sequence { get; }
 
+    internal InboxViewModel? Inbox => _session.Owner;
+
     internal void Update(SessionItemUpdate update)
     {
         if (update.Status is { } status)
@@ -322,6 +343,7 @@ public sealed class InboxItemViewModel : ObservableObject
             SetOptions(options);
         }
 
+        RefreshParts();
         AnswerInputChanged();
     }
 
@@ -470,6 +492,43 @@ public sealed class InboxItemViewModel : ObservableObject
         {
             return false;
         }
+    }
+
+    // The addresses and snippets of the current texts. A part that is still there keeps its row (and the keyboard focus in it); only
+    // rows that appear, go or move change.
+    private void RefreshParts()
+    {
+        InboxTextPartsResult found = InboxTextParts.Find([_title, _body, _recommend, _because, .. _options.Select(o => o.Label)]);
+        for (int i = 0; i < found.Parts.Count; i++)
+        {
+            InboxTextPart part = found.Parts[i];
+            if (i < _parts.Count && _parts[i].Kind == part.Kind && _parts[i].Text == part.Text)
+            {
+                continue;
+            }
+
+            int existing = -1;
+            for (int k = i + 1; k < _parts.Count && existing < 0; k++)
+            {
+                existing = _parts[k].Kind == part.Kind && _parts[k].Text == part.Text ? k : -1;
+            }
+
+            if (existing >= 0)
+            {
+                _parts.Move(existing, i);
+            }
+            else
+            {
+                _parts.Insert(i, part.Kind == InboxTextPartKind.Address ? new InboxAddressViewModel(this, part) : new InboxSnippetViewModel(this, part));
+            }
+        }
+
+        while (_parts.Count > found.Parts.Count)
+        {
+            _parts.RemoveAt(_parts.Count - 1);
+        }
+
+        HasMoreParts = found.HasMore;
     }
 
     private void SetOptions(IReadOnlyList<string> labels)

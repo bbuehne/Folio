@@ -612,19 +612,22 @@ public sealed class InboxViewModelTests
     }
 
     [Fact]
-    public void TheOnlyActions_AreSendingAnAnswer_DismissingAnEndedSession_AndClearingTheAnswerHistory()
+    public void TheOnlyActions_AreSendingAnAnswer_DismissingAnEndedSession_ClearingTheAnswerHistory_AndOpeningOrCopyingAnAddressOrSnippet()
     {
         var commands = InboxTypes
             .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             .Where(p => typeof(ICommand).IsAssignableFrom(p.PropertyType))
             .Select(p => $"{p.DeclaringType!.Name}.{p.Name}")
+            .Distinct() // a command of a base class is found on each subclass too
             .Order(StringComparer.Ordinal);
 
         // The answer history's three commands (ADR 0844) only remove Folio's own record; none sends anything to a session. The
-        // confirm step's two (folio-ltg.14) send the same answer as a correction, or nothing.
+        // confirm step's two (folio-ltg.14) send the same answer as a correction, or nothing. An address's Open and a part's Copy
+        // (folio-zsd, ADR 0844 decision 2 amended) hand the shown address to the browser or the shown text to the clipboard on the
+        // person's click; they reach no session (InboxPartsTests).
         Assert.Equal(
-            ["InboxHistoryViewModel.CancelClearCommand", "InboxHistoryViewModel.ClearCommand", "InboxHistoryViewModel.ConfirmClearCommand",
-             "InboxItemViewModel.NotYetCommand", "InboxItemViewModel.SendAnswerCommand", "InboxItemViewModel.SendAsCorrectionCommand",
+            ["InboxAddressViewModel.OpenCommand", "InboxHistoryViewModel.CancelClearCommand", "InboxHistoryViewModel.ClearCommand",
+             "InboxHistoryViewModel.ConfirmClearCommand", "InboxItemPartViewModel.CopyCommand", "InboxItemViewModel.NotYetCommand", "InboxItemViewModel.SendAnswerCommand", "InboxItemViewModel.SendAsCorrectionCommand",
              "InboxSessionViewModel.DismissCommand"],
             commands);
     }
@@ -643,7 +646,15 @@ public sealed class InboxViewModelTests
             .Select(f => f.FieldType)
             .Where(t => t.Namespace == typeof(IUiDispatcher).Namespace && t != typeof(IUiDispatcher))
             .Select(t => t.Name);
-        Assert.Empty(shellSeams);
+        // The Open and Copy buttons of an item's addresses and snippets (folio-zsd) are the only reach to the browser and clipboard.
+        Assert.Equal(["IClipboard", "IExternalLauncher"], shellSeams.Distinct().Order(StringComparer.Ordinal));
+        var seamHolders = allInboxTypes
+            .SelectMany(t => t.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            .Where(f => f.FieldType.Namespace == typeof(IUiDispatcher).Namespace && f.FieldType != typeof(IUiDispatcher))
+            .Select(f => f.DeclaringType!.Name)
+            .Where(name => !name.StartsWith('<')) // an async method's local state
+            .Distinct();
+        Assert.Equal(["InboxViewModel"], seamHolders); // set by AttachShell, never passed to the constructor
 
         // Nothing raises an event other than property or collection changes (no "show me" or "activate" request).
         var events = InboxTypes.SelectMany(t => t.GetEvents()).Select(e => e.Name).Distinct().Order(StringComparer.Ordinal);

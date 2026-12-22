@@ -53,6 +53,21 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
         History = new InboxHistoryViewModel(_dispatcher, history, _time);
     }
 
+    /// <summary>
+    /// Gives the panel's Open and Copy buttons (ADR 0844 decision 2, amended) the system's browser and clipboard. Both are used only
+    /// when the person presses one of those buttons on an address or snippet of an item; null leaves that button reporting that it
+    /// cannot. Call once at startup.
+    /// </summary>
+    public void AttachShell(IExternalLauncher? launcher, IClipboard? clipboard)
+    {
+        Launcher = launcher;
+        Clipboard = clipboard;
+    }
+
+    internal IExternalLauncher? Launcher { get; private set; }
+
+    internal IClipboard? Clipboard { get; private set; }
+
     /// <summary>The answers the person gave, kept 30 days (ADR 0844).</summary>
     public InboxHistoryViewModel History { get; }
 

@@ -38,7 +38,7 @@ the monitor (closing Folio) waited for the call.
 
 - Local files and other shares are watched while a share is gone, and Folio's monitors close in time.
 - An idle place costs a waiting thread.
-- The tab can say "Not watching" for such a file only when `ExternalChangeService` (ViewModels) handles `FilesWatchingChanged`; it ignores the event today.
+- The tab of such a file says "Not watching" (`ExternalChangeService`, ViewModels). When a change must be compared with the disk before it is handled (ADR 0853), only later changes of that file wait for the read.
 - Limits: a link made or changed after the watch began is not followed to another lane; `Normalize` may still ask the disk for a path with `~` on a mapped
   drive; a drive letter that is gone still counts as "not found", so its files are reported as deleted, as before.
 - Not verified on a real unreachable share: the tests block a fake file system on a gate. Whether Windows lets the process exit

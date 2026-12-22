@@ -218,7 +218,7 @@ What is checked and what is not:
 - The folder is read the way the tree shows it: 
 ode_modules, .git, in, obj and anything your .gitignore excludes are not read, but a link to a file in them is fine when the file exists.
 - The check reads files as saved on disk, not unsaved text in a tab. Nothing is read until you first open the panel; it reads each file with a short shared read, never keeping it open.
-- Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file, 5,000 problems shown.
+- Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file (fewer when links are nested or repeated far beyond what people write), 5,000 problems shown.
 
 Escape closes the panel. F6 includes it after the Activity panel.
 

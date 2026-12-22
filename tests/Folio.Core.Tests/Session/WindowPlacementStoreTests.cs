@@ -45,6 +45,31 @@ public sealed class WindowPlacementStoreTests : IDisposable
     }
 
     [Fact]
+    public void AFileThatCannotBeRead_IsNotReplacedByOneWithoutTheOtherWindows()
+    {
+        var a = new WindowPlacement(new PlacementRect(1, 2, 300, 400), false, Primary);
+        var b = new WindowPlacement(new PlacementRect(5, 6, 700, 800), false, null);
+        Assert.True(Create().Set("other", a));
+        string path = _dir.Paths.WindowPlacementsFile;
+
+        // Another program reads it without sharing reads, but lets it be replaced (FileShare.Delete): only the read fails.
+        FileStream hold = new(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        using (hold)
+        {
+            Assert.False(new WindowPlacementStore(_dir.Paths, _ => { }).Set(WindowPlacementStore.Settings, b));
+        }
+
+        Assert.Equal(a, Create().Get("other"));
+        Assert.Null(Create().Get(WindowPlacementStore.Settings));
+
+        // A short hold is waited out.
+        FileStream brief = new(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        Assert.True(new WindowPlacementStore(_dir.Paths, _ => brief.Dispose()).Set(WindowPlacementStore.Settings, b));
+        Assert.Equal(a, Create().Get("other"));
+        Assert.Equal(b, Create().Get(WindowPlacementStore.Settings));
+    }
+
+    [Fact]
     public void InvalidPlacement_IsNotStored()
     {
         WindowPlacementStore store = Create();

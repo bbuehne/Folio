@@ -201,7 +201,7 @@ public sealed class InboxHistoryStore
     }
 
     /// <summary>Reads the file format; null when <paramref name="utf8"/> is not a history file this build reads. Entries with
-    /// a missing or wrongly typed field are skipped.</summary>
+    /// a missing, wrongly typed or damaged field are skipped.</summary>
     public static IReadOnlyList<InboxHistoryEntry>? Parse(ReadOnlySpan<byte> utf8)
     {
         try
@@ -221,15 +221,22 @@ public sealed class InboxHistoryStore
             List<InboxHistoryEntry> result = [];
             foreach (JsonElement e in entries.EnumerateArray())
             {
-                if (ParseEntry(e) is { } entry)
+                try
                 {
-                    result.Add(entry);
+                    if (ParseEntry(e) is { } entry)
+                    {
+                        result.Add(entry);
+                    }
+                }
+                catch (Exception ex) when (TolerantJson.IsMalformed(ex))
+                {
+                    // Text that is not Unicode: this entry is skipped, the others are kept.
                 }
             }
 
             return result;
         }
-        catch (JsonException)
+        catch (Exception ex) when (TolerantJson.IsMalformed(ex))
         {
             return null;
         }

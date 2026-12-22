@@ -1,0 +1,25 @@
+{
+  "name": "folio-link",
+  "version": "0.1.0",
+  "description": "Shows the questions and tasks that CC-Docket queues in Folio's Inbox, and brings your answers back to the session",
+  "author": {
+    "name": "Folio contributors"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/bbuehne/Folio",
+  "keywords": ["folio", "cc-docket", "questions", "inbox"],
+  "userConfig": {
+    "folioPath": {
+      "type": "string",
+      "title": "Path of folio.exe",
+      "description": "The full path of folio.exe. Empty: the installed Folio, else the folio command on PATH.",
+      "required": false
+    },
+    "startsFolio": {
+      "type": "boolean",
+      "title": "Start Folio when a question waits",
+      "description": "Starts Folio in the background, without a window coming to the front, when a question waits and Folio is not running.",
+      "default": true
+    }
+  }
+}

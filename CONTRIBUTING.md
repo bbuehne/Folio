@@ -40,7 +40,7 @@ dotnet test --solution Folio.slnx -c Debug --no-build
 pnpm --dir src/Folio.Web install --frozen-lockfile
 pnpm --dir src/Folio.Web run ci
 pnpm --dir src/Folio.Web run test:e2e
-node --test "tools/**/*.test.mjs"
+node --test "tools/**/*.test.mjs" "connectors/**/*.test.mjs"
 ```
 
 What CI runs, in order: web install and typecheck, lint, Vitest and build; bridge codegen drift check; Playwright; the tools tests; a Release .NET build with warnings as errors; the unit and architecture test projects; the FlaUI UI tests. Your pull request should pass all of them. CI is the final judge.

@@ -26,8 +26,9 @@ the panel, notifications, the answer history, and the switch, and turns the capa
    title, body, the session's recommendation and reason, option toggles (single choice clears the others; multi-select as the
    item says), an answer box, Send and the delivery state; ended sessions stay, marked, with Dismiss. **Session text is plain
    text** in read-only text boxes: the sanitized Markdown renderer lives in the web layer, which a native WPF panel cannot use,
-   so bodies are not rendered as Markdown, and nothing is a link or opened. Rendering bodies through the sanitizer would need a
-   WebView in the panel; not done (revisit if bodies need formatting).
+   so bodies are not rendered as Markdown. The texts themselves stay plain text; since 2026-12-22 the web addresses and the text to
+   paste in them are also listed below the texts as links and Copy buttons (see the amendment folio-zsd at the end). Rendering
+   bodies through the sanitizer would need a WebView in the panel; not done (revisit if bodies need formatting).
 3. **Status and last report (q5): a labelled gap.** Protocol v1 carries neither, so each session shows "Status and last report:
    not sent by sessions yet (session bridge protocol 1)". No value is invented. Follow-up: folio-ltg.11.
    **Superseded 2026-12-18 (folio-ltg.11):** protocol 2 has `session.status`; the panel shows the state and the last report (ADR
@@ -111,6 +112,12 @@ the panel, notifications, the answer history, and the switch, and turns the capa
   codes; a v1 client treats an unknown code as a refusal).
 - **Web layer:** not used by this panel (native, plain text). A WKWebView rendering of bodies would come with the sanitizer if
   decision 2 is revisited.
+- **Addresses and snippets (folio-zsd):** the extractor (`InboxTextParts`) is Core and has no platform dependency: the same rules on
+  every platform. The shell supplies the two seams the buttons use: the system's handler for a web address (`IExternalLauncher`:
+  `ShellExecute` on Windows, `NSWorkspace.open` on macOS, `UIApplication.open` on iOS, `xdg-open` on Linux) and the clipboard
+  (`IClipboard`: `NSPasteboard`, `UIPasteboard`). A link row is a button with the whole address as its accessible name on every
+  platform; on iOS the address opens with a tap and the Copy button copies, with no preview of the page (no iOS link-preview
+  fetch). Nothing about them is stored.
 - **Linux (later):** badge via the desktop's launcher API (Unity `LauncherEntry` or none); otherwise as macOS.
 
 ## Alternatives considered
@@ -289,3 +296,50 @@ as plain read-only text above its answer box. Send (button or Ctrl+Enter) on suc
 the item, a named Region announced as it appears (assertive live region): "Send as a correction" sends the answer marked
 `asCorrection: true`; "Not yet" closes the step and keeps the draft and choices. Nothing else sets the flag (decision 6's trust rule,
 extended; structure tests). The badge and toasts count an assumed item like any other waiting item. Platforms: see the iOS line above.
+
+## Amendment (folio-zsd, 2026-12-22, owner answer q74): web addresses and text to copy
+
+Accepted (owner). Decision 2 said that nothing in an item is a link or opened. The Inbox is where a person reads what a session asks,
+and the questions and tasks often name a page to look at or a command to run, so the panel now offers both. The texts themselves do
+not change: they stay plain, selectable, read-only text.
+
+1. **What is listed.** Below an item's texts (title, details, recommendation, reason and option labels, in that order), one row per
+   web address and per snippet, in the order written, each once, at most 20 (`InboxTextParts.MaxParts`; when there are more the item
+   says so and the text above can be selected). The session's last report and the answer history are unchanged: plain text.
+2. **An address** starts with `http://` or `https://` and runs over printable ASCII; it ends at a quote, backtick, angle bracket,
+   backslash, caret, brace or bar, and sentence punctuation and a closing bracket that was not opened inside it are not part of it
+   (`https://en.wikipedia.org/wiki/Foo_(bar)` keeps its bracket; `(see https://example.com/a).` does not). It is **not** a link when:
+   the host has user information before `@` (`https://a.example@evil.example`); it was cut short (an ellipsis follows, `…` or
+   `...`); a character that is not plain ASCII follows it without being white space or a closing quote or bracket (which means the
+   address was cut where a letter of another script, an invisible or a direction-changing character stands); it is longer than 2,048
+   characters; `ExternalLink.From` (ADR 0857) refuses it; or what is written differs from the address that would open in any way
+   other than the case of the scheme and host, a default port and a trailing slash (a host such as `127.1`, a path with `..`, an
+   escaped host). The row shows and opens `ExternalLink.Address`, so what is shown is what is opened. A Markdown link
+   `[words](address)` gives the address of its target (and the words, if they are an address, as their own row): nothing hides where a
+   link goes.
+3. **A snippet** is the text between a pair of backticks or in a fenced block, exactly as written (nothing trimmed or changed; the
+   language of a fence and the one line break before the closing fence are left out), shown in the editor's monospace font in a box of
+   at most 120 pixels that scrolls, with a Copy button that copies all of it. A snippet that is only an address gives only the address
+   row. Blank and unclosed ones are not snippets.
+4. **Opening happens only from the person.** A click, Enter or Space on the address, through the existing `IExternalLauncher`, with
+   no prompt (the whole address is already in front of the person, unlike the links of an HTML document, ADR 0857), no "always open"
+   list, no look-ahead and no title lookup. A failed launch says so in the row. Copy uses the clipboard service, says "Copied" in a
+   live region, and says why when it fails (never repeating the text). The seams are given to the model after construction
+   (`InboxViewModel.AttachShell`); the constructor still takes the dispatcher and history only, and nothing but an address row's
+   Open command and a row's Copy command reaches them.
+5. **Trust rules, extended.** Open and Copy work on ended sessions and assumed items; they never change an answer draft, the
+   choices or the confirm step, and send nothing to any session (tests). The structure tests of decision 6 now list these two
+   commands and the two seams, and still forbid every other command, a public method that takes text, a writable string other than the
+   draft and any event but property and collection changes.
+6. **Rows follow updates.** An `item.update` rebuilds only the rows whose text changed (the others keep their controls and the keyboard
+   in them); an update that does not change an item's place no longer removes and re-inserts the item in its session's list, which
+   used to rebuild the item's controls and drop the keyboard.
+7. **Accessibility.** An address is a button named `Open <whole address>`; its Copy button `Copy <whole address>`; a snippet's
+   `Copy text: <start of the text>`; each has a visible focus ring, the accent colour for links, the theme brushes (light, dark and
+   high contrast), and no row takes the focus when it appears.
+
+Tests: Core `InboxTextPartsTests` (addresses, punctuation, brackets, user information, ellipsis, bidirectional and invisible
+characters, homographs, Markdown links, snippets and fences, limits, 20,000-character hostile inputs and a scaling check),
+ViewModels `InboxPartsTests` and the amended structure tests, App.Wpf `InboxPanelPartsTests` (a real panel: names, whole addresses
+wrapped, bounded snippets, invoke and Copy through UI Automation, rows and keyboard focus kept over an update, brushes in every Fluent
+theme), one FlaUI test (written for CI, not run here), Folio.Snap shots `inbox-links` and `inbox-links-long`.

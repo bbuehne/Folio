@@ -48,7 +48,11 @@ The session side (a `folio-link` Claude Code mod) is folio-ltg.2 and is not veri
 6. **Trust rules are structural.** An answer is built only inside `InboxItemViewModel` from `DraftText` (the text box) and the
    labels of the item's own options marked by the person; no public member takes text to send or exposes the peer; the only
    commands are Send answer and Dismiss (ended session); the model depends on `IUiDispatcher` only and raises only property
-   and collection changes (no activation); incoming text is stored verbatim and never resolved, opened or followed.
+   and collection changes (no activation); incoming text is stored verbatim and never resolved, opened or followed by Folio itself.
+   **Amended 2026-12-22 (folio-zsd, ADR 0844 amendment):** the person may open a web address or copy a snippet found in an item's
+   texts, from a button, after seeing the whole address; Folio still opens nothing on its own and nothing reaches a session. The
+   model gains two commands (open an address, copy) and two shell seams that only those commands use; an item's text itself is
+   still shown as given.
 7. **Not wired into the running app yet.** The primary does not set `InstanceServerOptions.Inbox` until there is an Inbox
    panel: otherwise Folio would accept questions nobody can see. Until then `folio bridge` against a real Folio writes
    `error inboxUnavailable` and exits 4. **Superseded 2026-12-18 by [ADR 0844](0844-inbox-panel-notifications-history-and-connector-switch.md):**
@@ -179,6 +183,10 @@ Added 2026-12-18 (ADR 0842).
   platform's case rule (`PathIdentity`).
 - **Web layer:** item text is rendered by the existing sanitizer; must render the same in WKWebView.
 - **Linux (later):** same as macOS.
+- **Addresses and snippets (folio-zsd, 2026-12-22):** the protocol is unchanged: the texts are the same strings. The list of web
+  addresses and snippets in an item's texts is computed by Core's `InboxTextParts` (same result on every platform); each platform
+  shows the address in full as a button that opens it only on the person's tap or click, and a Copy button for addresses and snippets
+  (macOS and iOS through their own pasteboards). Nothing is opened by itself or fetched, on any platform.
 
 ## Alternatives considered
 

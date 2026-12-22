@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **The Inbox shows web addresses as links and has Copy buttons.** Under the text of a question or task, each web address is listed in full and opens in your browser when you click it or press Enter; nothing opens by itself. **Copy** puts an address, or text that Claude marked to be pasted (in backticks or a code block), on the clipboard exactly as shown. An address that could pass for another site, such as one with a name before an `@`, one cut short or one with look-alike letters, is not made a link. (folio-zsd, ADR 0844)
+
 ## [0.10.0] - 2026-12-22
 
 ### Added

@@ -160,6 +160,8 @@ public sealed class InboxSessionViewModel : ObservableObject
     /// <summary>The way back to this session while it is connected; null once ended. Never exposed outside the Inbox model.</summary>
     internal IInboxSessionPeer? Peer => IsEnded ? null : _peer;
 
+    internal InboxViewModel Owner => _owner;
+
     internal object Connect(SessionHello hello, IInboxSessionPeer peer)
     {
         _connection = new object();
@@ -299,12 +301,28 @@ public sealed class InboxSessionViewModel : ObservableObject
 
     private InboxItemViewModel? Find(string id) => _items.FirstOrDefault(i => i.Id == id);
 
+    // An update that does not change the item's place leaves the list alone, so the panel keeps the item's controls (and the keyboard
+    // in them); a change of priority moves the item once.
     private void Reposition(InboxItemViewModel item)
     {
         int from = _items.IndexOf(item);
-        _items.RemoveAt(from);
-        int to = IndexFor(item);
-        _items.Insert(to, item);
+        int to = 0;
+        foreach (InboxItemViewModel other in _items)
+        {
+            if (!ReferenceEquals(other, item) && Before(other, item))
+            {
+                to++;
+            }
+            else if (!ReferenceEquals(other, item))
+            {
+                break;
+            }
+        }
+
+        if (to != from)
+        {
+            _items.Move(from, to);
+        }
     }
 
     private int IndexFor(InboxItemViewModel item)

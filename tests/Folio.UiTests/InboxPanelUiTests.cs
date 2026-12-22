@@ -185,6 +185,48 @@ public class InboxPanelUiTests
         Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
     }
 
+    [Fact]
+    public async Task An_item_lists_its_web_addresses_and_snippets_and_Copy_confirms_without_opening_anything()
+    {
+        // folio-zsd (ADR 0844 decision 2, amended): the item's texts stay plain; below them each web address is a link named with the
+        // whole address, and each address and snippet has a Copy button. The address is only looked at, never invoked: no real browser
+        // may open. Copy writes the Windows clipboard (as it does for a person), so run this on CI, not on a machine whose clipboard
+        // matters; it confirms "Copied" in the row.
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "connections": { "claudeSessions": true } }""");
+        using FolioApp app = FolioApp.Launch(workspace.Args());
+        Window window = app.WaitForWindow();
+
+        var hello = new SessionHello("ui-4", "Linking session", @"C:\src\linking", "folio-ui-tests/1", SessionBridgeProtocol.Version);
+        await using InboxClient session = await InboxClient.ConnectAsync(PipeName(workspace), hello, FolioApp.Timeout, FolioApp.Timeout, Ct);
+        await session.SendAsync(
+            new SessionItemAdd("ui-4", "q1", InboxItemKind.Task, "Review https://example.com/review/42", "Then run `dotnet test --filter A&B` please.", [], null, null,
+                InboxPriority.High, false),
+            Ct);
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.inbox");
+        AutomationElement panel = FolioApp.WaitForRegion(window, "InboxPanel");
+        AutomationElement item = FolioApp.WaitForElement(panel, "InboxItem", e => e.Name == "Review https://example.com/review/42");
+
+        // The texts are still plain, read-only text.
+        Assert.Equal("Then run `dotnet test --filter A&B` please.", FolioApp.Find(item, "InboxItemBody").Patterns.Value.Pattern.Value.Value);
+
+        AutomationElement address = FolioApp.WaitForElement(item, "InboxAddress");
+        Assert.Equal("Open https://example.com/review/42", address.Name);
+        AutomationElement snippet = FolioApp.WaitForElement(item, "InboxSnippet");
+        Assert.Equal("dotnet test --filter A&B", snippet.Patterns.Value.Pattern.Value.Value);
+        Assert.True(snippet.Patterns.Value.Pattern.IsReadOnly.Value);
+
+        AutomationElement[] copies = item.FindAllDescendants(cf => cf.ByAutomationId("InboxPartCopy"));
+        Assert.Equal(["Copy https://example.com/review/42", "Copy text: dotnet test --filter A&B"], copies.Select(c => c.Name).Order(StringComparer.Ordinal));
+        copies.Single(c => c.Name.StartsWith("Copy text", StringComparison.Ordinal)).AsButton().Invoke();
+        FolioApp.WaitForElement(item, "InboxPartStatus", e => e.Name == "Copied");
+
+        // Copy answers nothing: no draft, no send.
+        Assert.Equal(string.Empty, FolioApp.Find(item, "InboxAnswer").Patterns.Value.Pattern.Value.Value);
+        Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
+    }
+
     private static void WaitUntil(Func<bool> condition, Func<string> failure)
     {
         if (!Retry.WhileFalse(condition, FolioApp.Timeout, Poll).Success)

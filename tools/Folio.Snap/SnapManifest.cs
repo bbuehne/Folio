@@ -93,6 +93,28 @@ internal sealed class SnapStepSpec
     public int? TimeoutSeconds { get; init; }
 }
 
+/// <summary>One item of a <see cref="SnapShotSpec.InboxItems"/> session (Inbox shots, folio-zsd).</summary>
+internal sealed class SnapInboxItemSpec
+{
+    public required string Id { get; init; }
+
+    /// <summary><c>question</c> (the default), <c>task</c> or <c>note</c>.</summary>
+    public string? Kind { get; init; }
+
+    public required string Title { get; init; }
+
+    public string? Body { get; init; }
+
+    public string[]? Options { get; init; }
+
+    public string? Recommend { get; init; }
+
+    public string? Because { get; init; }
+
+    /// <summary><c>low</c>, <c>medium</c> (the default) or <c>high</c>.</summary>
+    public string? Priority { get; init; }
+}
+
 internal sealed class SnapShotSpec
 {
     public required string Name { get; init; }
@@ -113,6 +135,14 @@ internal sealed class SnapShotSpec
     public SnapFileSpec[]? SupportFiles { get; init; }
 
     public SnapRestoreNoticeSpec? RestoreNotice { get; init; }
+
+    /// <summary>
+    /// A Claude session that connects to the shot's Folio over its instance pipe after the first render and adds these items (what
+    /// <c>folio bridge</c> does), so the Inbox panel has something to show: follow it with <c>command view.inbox</c> and a
+    /// <c>waitElement</c> for the panel. The shot's settings must switch <c>connections.claudeSessions</c> on. The session stays
+    /// connected until the capture is taken. Folio runs with a temporary data directory, so nothing here reaches a real session.
+    /// </summary>
+    public SnapInboxItemSpec[]? InboxItems { get; init; }
 
     /// <summary>Start after a crashed run (ADR 0800); see <see cref="SnapCrashedRunSpec"/>.</summary>
     public SnapCrashedRunSpec? CrashedRun { get; init; }
@@ -347,11 +377,19 @@ internal sealed record SnapShot(
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
 
     /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
-    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null || LatexEngine;
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null || LatexEngine || InboxItems.Count > 0;
 
     /// <summary>Install the LaTeX engine for the run (see <see cref="SnapShotSpec.LatexEngine"/>).</summary>
     public bool LatexEngine { get; init; }
+
+    /// <summary>The items a fake Claude session adds to the Inbox after the first render (empty: no session).</summary>
+    public IReadOnlyList<SnapInboxItem> InboxItems { get; init; } = [];
 }
+
+/// <summary>A validated Inbox item of a shot.</summary>
+internal sealed record SnapInboxItem(
+    string Id, Folio.Core.SessionBridge.InboxItemKind Kind, string Title, string? Body, IReadOnlyList<string> Options, string? Recommend, string? Because,
+    Folio.Core.SessionBridge.InboxPriority Priority);
 
 /// <summary>
 /// The shot list for one Folio.Snap run (ADR 0113). JSON, comments allowed, unknown properties rejected:
@@ -629,7 +667,8 @@ internal sealed partial class SnapManifest
                 }
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
+            IReadOnlyList<SnapInboxItem> inboxItems = ResolveInboxItems(shot, settings, where);
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, InboxItems = inboxItems, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedFirstRun == true, spec.SimulatedDefaultApps, simulatedUpdate);
@@ -695,7 +734,54 @@ internal sealed partial class SnapManifest
         ["fileAssociations.html"] = "bool",
         ["fileAssociations.askToMakeDefault"] = "bool",
         ["keyboard.shortcuts"] = "object", // changed shortcuts (folio-cb6)
+        ["connections.claudeSessions"] = "bool", // Claude sessions may connect (ADR 0844); needed by a shot with inboxItems
     };
+
+    private static IReadOnlyList<SnapInboxItem> ResolveInboxItems(SnapShotSpec shot, IReadOnlyList<KeyValuePair<string, JsonElement>> settings, string where)
+    {
+        if (shot.InboxItems is null)
+        {
+            return [];
+        }
+
+        if (shot.InboxItems.Length is 0 or > 10)
+        {
+            throw new SnapException($"{where}: inboxItems needs 1 to 10 items (leave it out for no session).");
+        }
+
+        if (!settings.Any(p => p.Key == "connections.claudeSessions" && p.Value.ValueKind == JsonValueKind.True))
+        {
+            throw new SnapException($"{where}: inboxItems needs the setting \"connections.claudeSessions\": true, or Folio refuses the session.");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<SnapInboxItem>();
+        foreach (SnapInboxItemSpec item in shot.InboxItems)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Title) || !ids.Add(item.Id))
+            {
+                throw new SnapException($"{where}: every inbox item needs a title and its own id ('{item.Id}').");
+            }
+
+            Folio.Core.SessionBridge.InboxItemKind kind = (item.Kind ?? "question") switch
+            {
+                "question" => Folio.Core.SessionBridge.InboxItemKind.Question,
+                "task" => Folio.Core.SessionBridge.InboxItemKind.Task,
+                "note" => Folio.Core.SessionBridge.InboxItemKind.Note,
+                _ => throw new SnapException($"{where}: inbox item '{item.Id}': kind '{item.Kind}' is not question, task or note."),
+            };
+            Folio.Core.SessionBridge.InboxPriority priority = (item.Priority ?? "medium") switch
+            {
+                "low" => Folio.Core.SessionBridge.InboxPriority.Low,
+                "medium" => Folio.Core.SessionBridge.InboxPriority.Medium,
+                "high" => Folio.Core.SessionBridge.InboxPriority.High,
+                _ => throw new SnapException($"{where}: inbox item '{item.Id}': priority '{item.Priority}' is not low, medium or high."),
+            };
+            items.Add(new SnapInboxItem(item.Id, kind, item.Title, item.Body, item.Options ?? [], item.Recommend, item.Because, priority));
+        }
+
+        return items;
+    }
 
     private static readonly string[] WatchModeNames = ["live", "monitored", "static"];
 

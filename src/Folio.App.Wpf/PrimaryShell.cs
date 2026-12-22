@@ -316,12 +316,14 @@ internal sealed class PrimaryShell
         // Files a rendered HTML page loaded (folio-7kw.9, ADR 0402 addendum): their folders watched by stamps, apart from the documents' monitor.
         var htmlServedFiles = new Folio.Core.Preview.FolderEntryWatcher(log: _logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
         using var htmlServedFilesLifetime = new DisposeAtExit(htmlServedFiles);
+        // The one launcher of web links: the editor's preview links and the Inbox's address buttons (ADR 0232, 0844).
+        var externalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links"));
         var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
         {
             HtmlServedFiles = htmlServedFiles,
             Latex = new Folio.ViewModels.Latex.LatexServices(latexEngine, latexBuilds),
             // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
-            ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
+            ExternalLauncher = externalLauncher,
             // A link of an HTML document or LaTeX PDF leaves Folio only after the user agreed (ADR 0857).
             LinkConsent = new ExternalLinkConsent(
                 new Services.ExternalLinkPrompt(() => windowManager.MostRecentWindow),
@@ -431,6 +433,8 @@ internal sealed class PrimaryShell
             // in the data folder. AttachInbox decides the pipe's gate from connections.claudeSessions (off by default) and follows it;
             // hellos that arrived meanwhile were waiting for both.
             var inboxModel = new Folio.ViewModels.Inbox.InboxViewModel(_dispatcher, Folio.Core.SessionBridge.InboxHistoryStore.For(_paths));
+            // The Open and Copy buttons of the addresses and snippets in an item (ADR 0844 decision 2): only a click of the person's runs them.
+            inboxModel.AttachShell(externalLauncher, clipboard);
             // No toast while a Folio window is the foreground window: the person is in Folio, where the badge shows the item.
             appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, sharedAttention.CreateOwner(), isFolioForeground: IsFolioForeground);
             inbox.Attach(inboxModel);

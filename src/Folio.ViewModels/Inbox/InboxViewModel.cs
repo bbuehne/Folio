@@ -20,11 +20,13 @@ namespace Folio.ViewModels.Inbox;
 /// <item>Messages, never approvals: the protocol's only outgoing message is <c>answer</c>.</item>
 /// <item>No cross-talk: an item's answer goes to the peer of the session that added it, named with that session's id; the pipe
 /// endpoint refuses an answer for another session as well.</item>
-/// <item>Nothing here activates or shows a window: the model depends on <see cref="IUiDispatcher"/> only, and raises nothing
+/// <item>Nothing here activates or shows a window: the model depends on <see cref="IUiDispatcher"/> only (the browser and clipboard
+/// seams of <see cref="AttachShell"/> are used by the Open and Copy commands of an address or snippet alone), and raises nothing
 /// but property and collection changes (a badge can bind to <see cref="OpenItemCount"/>).</item>
 /// <item>Incoming text is never interpreted: titles, bodies, options, names, folders and status reports are kept and shown as
-/// given (plain text in the panel, ADR 0844 decision 2); nothing opens a path or follows a link, and no session's text is sent
-/// to any session.</item>
+/// given (plain text in the panel, ADR 0844 decision 2); nothing opens a path, and Folio opens or copies nothing on its own: the web
+/// addresses and snippets found in an item (<see cref="InboxItemViewModel.Parts"/>) act only on the person's command (ADR 0844
+/// amendment folio-zsd), and no session's text is sent to any session.</item>
 /// </list>
 /// <para>Threading: <see cref="IInboxHost.AttachAsync"/> and the sinks are called on pipe threads and marshal through the
 /// dispatcher, in order; everything else runs on the UI thread.</para>
@@ -52,6 +54,21 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
         Sessions = new ReadOnlyObservableCollection<InboxSessionViewModel>(_sessions);
         History = new InboxHistoryViewModel(_dispatcher, history, _time);
     }
+
+    /// <summary>
+    /// Gives the panel's Open and Copy buttons (ADR 0844 decision 2, amended) the system's browser and clipboard. Both are used only
+    /// when the person presses one of those buttons on an address or snippet of an item; null leaves that button reporting that it
+    /// cannot. Call once at startup.
+    /// </summary>
+    public void AttachShell(IExternalLauncher? launcher, IClipboard? clipboard)
+    {
+        Launcher = launcher;
+        Clipboard = clipboard;
+    }
+
+    internal IExternalLauncher? Launcher { get; private set; }
+
+    internal IClipboard? Clipboard { get; private set; }
 
     /// <summary>The answers the person gave, kept 30 days (ADR 0844).</summary>
     public InboxHistoryViewModel History { get; }

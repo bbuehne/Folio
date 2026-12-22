@@ -500,6 +500,32 @@ public sealed class CommandLineParserTests
     }
 
     [Theory]
+    [InlineData("bridge", "--no-start")]
+    [InlineData("bridge", "--no-start", "--data-dir", @"D:\folio-data")]
+    [InlineData("bridge", @"--data-dir=D:\folio-data", "--no-start")]
+    public void Bridge_NoStart_ConnectsToARunningFolioOnly(params string[] args)
+    {
+        LaunchOptions options = Ok(args);
+
+        Assert.True(options.SessionBridge);
+        Assert.True(options.NoStart);
+        Assert.Equal(args.Length > 2 ? @"D:\folio-data" : null, options.DataDir);
+        Assert.False(Ok("bridge").NoStart);
+        Assert.Contains("--no-start", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--no-start")]
+    [InlineData("--no-start", "notes.md")]
+    [InlineData("mcp", "--no-start")]
+    [InlineData("bridge", "--no-start=true")]
+    [InlineData("bridge", "--NO-START")]
+    public void NoStart_BelongsToBridgeOnly(params string[] args)
+    {
+        Fails(args);
+    }
+
+    [Theory]
     [InlineData("bridge", "notes.md")]
     [InlineData("bridge", "--wait")]
     [InlineData("bridge", "--new-window")]

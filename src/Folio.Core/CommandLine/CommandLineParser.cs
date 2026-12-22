@@ -31,7 +31,7 @@ public static class CommandLineParser
         """
         Usage: folio [options] [--] [path ...]
                folio mcp [--data-dir PATH]
-               folio bridge [--data-dir PATH]
+               folio bridge [--data-dir PATH] [--no-start]
 
         Opens files and folders in Folio. If Folio is already running for this user,
         the paths are sent to the running instance and open as tabs there.
@@ -58,7 +58,9 @@ public static class CommandLineParser
 
         folio bridge relays one Claude session's questions and to-dos to Folio's
         Inbox as JSON lines on standard input and output, and the answers back
-        (started by the folio-link plugin; it shows no window of its own).
+        (started by the folio-link plugin; it shows no window of its own). It starts
+        Folio in the background when none runs; with --no-start it only connects to a
+        running Folio and otherwise exits with 3.
 
         Exit codes:
           0  success
@@ -89,6 +91,11 @@ public static class CommandLineParser
 
     /// <summary>The <c>folio bridge</c> subcommand (ADR 0840): only as the first argument, exactly this word.</summary>
     public const string BridgeCommand = "bridge";
+
+    /// <summary>Only after <c>folio bridge</c>: connect to a running Folio, never start one (ADR 0840 amendment, folio-ltg.7).
+    /// See <see cref="LaunchOptions.NoStart"/>.</summary>
+    public const string NoStartOption = "--no-start";
+
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -285,18 +292,26 @@ public static class CommandLineParser
         });
     }
 
-    // folio mcp|bridge [--data-dir PATH]: nothing else, so a typo never turns into "open a file called --wait" or similar.
+    // folio mcp [--data-dir PATH], folio bridge [--data-dir PATH] [--no-start]: nothing else, so a typo never turns into "open a file called --wait" or similar.
     private static CommandLineParseResult ParseSubcommand(IReadOnlyList<string> args, string workingDirectory)
     {
         string command = args[0];
         string? dataDir = null;
+        bool noStart = false;
         for (int i = 1; i < args.Count; i++)
         {
             string arg = args[i] ?? string.Empty;
+            if (command == BridgeCommand && arg == NoStartOption)
+            {
+                noStart = true;
+                continue;
+            }
+
             (string name, string? inlineValue) = SplitOption(arg);
             if (name != DataDirOption)
             {
-                return CommandLineParseResult.Fail($"folio {command} takes no paths and no options other than --data-dir, but got '{arg}'.");
+                string allowed = command == BridgeCommand ? $"{NoStartOption} and {DataDirOption}" : DataDirOption;
+                return CommandLineParseResult.Fail($"folio {command} takes no paths and no options other than {allowed}, but got '{arg}'.");
             }
 
             if (dataDir is not null)
@@ -317,7 +332,7 @@ public static class CommandLineParser
 
         return CommandLineParseResult.Run(command == McpCommand
             ? new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, mcp: true)
-            : new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, sessionBridge: true));
+            : new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, sessionBridge: true) { NoStart = noStart });
     }
 
     private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)

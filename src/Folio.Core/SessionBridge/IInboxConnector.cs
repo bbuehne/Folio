@@ -47,6 +47,12 @@ public sealed class PipeInboxConnector(InstanceIdentity identity, Func<IStartedP
     private readonly Func<IStartedPrimary> _startPrimary = startPrimary ?? throw new ArgumentNullException(nameof(startPrimary));
     private readonly SingleInstanceOptions _options = options ?? new SingleInstanceOptions();
 
+    /// <summary>A connector that never starts Folio (<c>folio bridge --no-start</c>, ADR 0840 amendment, folio-ltg.7): without a
+    /// running primary, <see cref="ConnectAsync"/> fails at once with <see cref="InstanceUnavailableException"/>. A primary that is
+    /// still starting is waited for, as always.</summary>
+    public static PipeInboxConnector ToRunningFolioOnly(InstanceIdentity identity, SingleInstanceOptions? options = null) =>
+        new(identity, static () => throw new InstanceUnavailableException("Folio is not running, and this bridge does not start it (--no-start)."), options);
+
     public async Task<IInboxConnection> ConnectAsync(SessionHello hello, Func<SessionWaiting, CancellationToken, Task>? onWaiting, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(hello);

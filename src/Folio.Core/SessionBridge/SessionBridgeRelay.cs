@@ -11,7 +11,8 @@ namespace Folio.Core.SessionBridge;
 /// <list type="number">
 /// <item>Lines before a valid <c>hello</c> are answered with an <c>error</c> line (<c>helloFirst</c>, or why the line is invalid).
 /// End of input before a hello exits 0 without touching Folio.</item>
-/// <item>On <c>hello</c> it connects (<see cref="IInboxConnector"/>, which starts Folio quietly if none runs) and writes Folio's
+/// <item>On <c>hello</c> it connects (<see cref="IInboxConnector"/>, which starts Folio quietly if none runs, or with
+/// <c>--no-start</c> connects to a running one only) and writes Folio's
 /// <c>welcome</c>. If Folio cannot be reached it writes <c>error folioUnavailable</c> and exits 3; if Folio does not accept
 /// sessions or refuses this one, the error and exit 4.</item>
 /// <item>Then each input line is validated (<see cref="SessionBridgeCodec"/>, direction to Folio) and must name the hello's

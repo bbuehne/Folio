@@ -1,6 +1,7 @@
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
+using Folio.Core.Logging;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 
@@ -114,7 +115,7 @@ public sealed partial class BridgeSession
 
         foreach (string problem in content.Problems)
         {
-            _log.LogInformation("Copy as rich text of {Title}: {Problem}", _tab.Title, problem);
+            _log.LogInformation("Copy as rich text of {Title}: {Problem}", _tab.Title, LogPrivacy.ReasonOf(problem));
         }
 
         try

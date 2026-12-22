@@ -37,7 +37,8 @@ public interface ILatexBuildService : IAsyncDisposable
     /// <summary>
     /// Starts tracking the build of <paramref name="texPath"/>'s root document (found with <see cref="LatexSources.ResolveRoot"/>)
     /// and watching the files it reads. Nothing is compiled until <see cref="ILatexBuild.RequestBuild"/> is called or a
-    /// dependency changes. Dispose the handle when the document closes.
+    /// dependency changes. Dispose the handle when the document closes. Reads and hashes the document's files (up to hundreds), so
+    /// call it off the UI thread; the members of the returned handle never read a file on the caller's thread.
     /// </summary>
     ILatexBuild Open(string texPath);
 }
@@ -66,7 +67,8 @@ public interface ILatexBuild : IDisposable
     /// <summary>
     /// Asks for a build. <see cref="LatexBuildTrigger.Opened"/> and <see cref="LatexBuildTrigger.Manual"/> start one now; the others
     /// after <see cref="LatexBuildOptions.Debounce"/>. Either way a compile already running is stale and is cancelled (its process
-    /// tree killed). <see cref="LatexBuildTrigger.Saved"/> also re-detects the root, so an edited <c>% !TEX root</c> comment applies.
+    /// tree killed). <see cref="LatexBuildTrigger.Saved"/> also re-detects the root when that build starts, on a pool thread, so an
+    /// edited <c>% !TEX root</c> comment applies.
     /// </summary>
     void RequestBuild(LatexBuildTrigger trigger);
 }
@@ -158,20 +160,29 @@ public sealed class LatexBuildService : ILatexBuildService
         }
     }
 
+    /// <summary>The build of <paramref name="root"/>. The first handle also starts watching its files, outside the lock: that reads them all.</summary>
     private RootBuild Acquire(LatexRoot root, Handle handle)
     {
+        RootBuild? build;
+        bool created;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_roots.TryGetValue(root.RootPath, out RootBuild? build))
+            created = !_roots.TryGetValue(root.RootPath, out build);
+            if (created)
             {
                 _roots[root.RootPath] = build = new RootBuild(this, root.RootPath);
-                build.WatchDependencies(LatexSources.FindDependencies(root.RootPath));
             }
 
-            build.Handles.Add(handle);
-            return build;
+            build!.Handles.Add(handle);
         }
+
+        if (created)
+        {
+            build.WatchDependencies(LatexSources.FindDependencies(root.RootPath), beforeAnyCompile: true);
+        }
+
+        return build;
     }
 
     private void Release(RootBuild build, Handle handle)
@@ -198,6 +209,8 @@ public sealed class LatexBuildService : ILatexBuildService
     {
         private readonly LatexBuildService _owner;
         private readonly object _gate = new();
+        private readonly object _watchGate = new(); // held while files are hashed; never taken on a caller's (UI) thread
+        private bool _watchedOnce;                  // guarded by _watchGate
         private readonly ITimer _timer;
         private readonly Dictionary<string, IDisposable> _watches = new(PathIdentity.Comparer);
         private DateTimeOffset? _firstPendingRequest;
@@ -258,28 +271,54 @@ public sealed class LatexBuildService : ILatexBuildService
             }
         }
 
-        public void WatchDependencies(IEnumerable<string> paths)
+        /// <summary>
+        /// Watches exactly <paramref name="paths"/> and the root. Starting a watch hashes the file, so that happens outside
+        /// <see cref="_gate"/>, which <see cref="Request"/> takes on the UI thread. Pool threads only.
+        /// </summary>
+        /// <param name="paths">The files the document reads.</param>
+        /// <param name="beforeAnyCompile">The scan made when the root was opened: ignored once a compile reported its files.</param>
+        public void WatchDependencies(IEnumerable<string> paths, bool beforeAnyCompile = false)
         {
             var wanted = new HashSet<string>(paths, PathIdentity.Comparer) { RootPath };
-            lock (_gate)
+            lock (_watchGate)
             {
-                if (_shutdown)
+                if (beforeAnyCompile && _watchedOnce)
                 {
                     return;
                 }
 
-                foreach (string gone in _watches.Keys.Where(k => !wanted.Contains(k)).ToList())
+                _watchedOnce = true;
+                List<string> missing;
+                lock (_gate)
                 {
-                    _watches[gone].Dispose();
-                    _watches.Remove(gone);
+                    if (_shutdown)
+                    {
+                        return;
+                    }
+
+                    foreach (string gone in _watches.Keys.Where(k => !wanted.Contains(k)).ToList())
+                    {
+                        _watches[gone].Dispose();
+                        _watches.Remove(gone);
+                    }
+
+                    missing = [.. wanted.Where(p => !_watches.ContainsKey(p))];
                 }
 
-                foreach (string path in wanted)
+                foreach (string path in missing)
                 {
-                    if (!_watches.ContainsKey(path))
+                    IDisposable watch = _owner._watcher.Watch(path, () => Request(LatexBuildTrigger.DependencyChanged));
+                    lock (_gate)
                     {
-                        _watches[path] = _owner._watcher.Watch(path, () => Request(LatexBuildTrigger.DependencyChanged));
+                        if (!_shutdown)
+                        {
+                            _watches[path] = watch;
+                            continue;
+                        }
                     }
+
+                    watch.Dispose(); // closed meanwhile
+                    return;
                 }
             }
         }
@@ -358,6 +397,17 @@ public sealed class LatexBuildService : ILatexBuildService
                     return;
                 }
 
+                // A saved document may name another root now. Its handle then moves to that root's build and starts it.
+                foreach (Handle handle in SnapshotHandles())
+                {
+                    handle.RecheckRoot();
+                }
+
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 IsBuilding = true;
                 var progress = new HandlerProgress(this);
                 LatexCompileResult result;
@@ -431,6 +481,7 @@ public sealed class LatexBuildService : ILatexBuildService
         private readonly object _gate = new();
         private RootBuild? _build;
         private bool _disposed;
+        private int _recheckRoot;
 
         public string SourcePath { get; } = sourcePath;
 
@@ -444,18 +495,64 @@ public sealed class LatexBuildService : ILatexBuildService
 
         public event EventHandler<LatexCompileResult>? Completed;
 
-        public void Attach(LatexRoot root)
+        /// <summary>Joins the build of <paramref name="root"/> and leaves the one before; null when the handle was disposed meanwhile. Reads files.</summary>
+        public RootBuild? Attach(LatexRoot root)
         {
+            RootBuild build = owner.Acquire(root, this);
+            RootBuild? leave;
+            bool joined;
             lock (_gate)
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                RootBuild? old = _build;
-                Root = root;
-                _build = owner.Acquire(root, this);
-                if (old is not null)
+                joined = !_disposed;
+                leave = joined ? _build : build;
+                if (joined)
                 {
-                    owner.Release(old, this);
+                    Root = root;
+                    _build = build;
                 }
+            }
+
+            if (leave is not null)
+            {
+                owner.Release(leave, this);
+            }
+
+            return joined ? build : null;
+        }
+
+        /// <summary>
+        /// After a save: finds the root again and, when it is another one, moves there and builds it. Called by the build that is about
+        /// to start, on a pool thread, one at a time per build.
+        /// </summary>
+        public void RecheckRoot()
+        {
+            if (Interlocked.Exchange(ref _recheckRoot, 0) == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                LatexRoot root = LatexSources.ResolveRoot(SourcePath);
+                lock (_gate)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    if (string.Equals(root.RootPath, Root.RootPath, PathIdentity.Comparison))
+                    {
+                        Root = root;
+                        return;
+                    }
+                }
+
+                Attach(root)?.Request(LatexBuildTrigger.Opened);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The service is closing.
             }
         }
 
@@ -471,15 +568,7 @@ public sealed class LatexBuildService : ILatexBuildService
 
                 if (trigger == LatexBuildTrigger.Saved)
                 {
-                    LatexRoot root = LatexSources.ResolveRoot(SourcePath);
-                    if (!string.Equals(root.RootPath, Root.RootPath, PathIdentity.Comparison))
-                    {
-                        Attach(root);
-                    }
-                    else
-                    {
-                        Root = root;
-                    }
+                    Volatile.Write(ref _recheckRoot, 1);
                 }
 
                 build = _build;

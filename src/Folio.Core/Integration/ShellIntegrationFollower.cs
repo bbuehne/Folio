@@ -1,3 +1,4 @@
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Settings;
 using Folio.Core.Updates;
@@ -93,7 +94,7 @@ public sealed class ShellIntegrationFollower : IDisposable
                 _log.LogInformation(
                     "Shell integration applied (markdown {Markdown}, html {Html}, latex {Latex}, text {Text}, folders {Folders}, changed {Changed}; folio on PATH {OnPath}: {Path}; explorer preview {Preview}: registered {Registered}, left to another handler {Blocked}) for {Exe}",
                     run.Associations.Markdown, run.Associations.Html, run.Associations.Latex, run.Associations.Text, run.Associations.Folders, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path,
-                    run.ExplorerPreview, string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []), _integration.ExePath);
+                    run.ExplorerPreview, string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []), LogPrivacy.OwnPath(_integration.ExePath));
                 if (!run.ExplorerPreview)
                 {
                     RemovePreviewHandlerData();
@@ -120,18 +121,18 @@ public sealed class ShellIntegrationFollower : IDisposable
 
         if (_isPreviewHandlerRunning())
         {
-            _log.LogInformation("Explorer preview is off; its folder {Path} is kept while a preview handler process still runs", _paths.PreviewHandlerDirectory);
+            _log.LogInformation("Explorer preview is off; its folder {Path} is kept while a preview handler process still runs", LogPrivacy.OwnPath(_paths.PreviewHandlerDirectory));
             return;
         }
 
         UninstallCleanupResult result = UninstallCleanup.DeletePreviewHandlerData(_paths, null, TimeSpan.Zero);
         if (result.Deleted)
         {
-            _log.LogInformation("Explorer preview is off; its folder {Path} was removed", _paths.PreviewHandlerDirectory);
+            _log.LogInformation("Explorer preview is off; its folder {Path} was removed", LogPrivacy.OwnPath(_paths.PreviewHandlerDirectory));
         }
         else
         {
-            _log.LogWarning("Explorer preview is off; its folder {Path} could not be removed: {Error}", _paths.PreviewHandlerDirectory, result.Error);
+            _log.LogWarning("Explorer preview is off; its folder {Path} could not be removed: {Error}", LogPrivacy.OwnPath(_paths.PreviewHandlerDirectory), result.Error);
         }
     }
 }

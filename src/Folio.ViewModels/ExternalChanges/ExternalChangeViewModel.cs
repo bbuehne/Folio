@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Watching;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
@@ -322,7 +323,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             TimeSpan pause = WatchRetryDelay(_failedWatches);
             if (_failedWatches == 1)
             {
-                service.Log.LogWarning(e, "Could not watch {Path} for changes; trying again in {Pause}", path, pause); // once per episode
+                service.Log.LogWarning(e, "Could not watch {Path} for changes; trying again in {Pause}", LogPrivacy.HashPath(path), pause); // once per episode
                 OnWatchProblemChanged();
             }
 
@@ -336,7 +337,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         OnPropertyChanged(nameof(IsWatching));
         if (_failedWatches > 0)
         {
-            service.Log.LogInformation("Watching {Path} for changes works now", path);
+            service.Log.LogInformation("Watching {Path} for changes works now", LogPrivacy.HashPath(path));
             EndWatchRetry();
         }
     }

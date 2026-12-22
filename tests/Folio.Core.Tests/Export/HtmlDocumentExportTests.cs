@@ -299,6 +299,83 @@ public sealed class HtmlDocumentExportTests : IDisposable
         Assert.Contains(result.Problems, p => p.EndsWith("/code.txt: not a script file", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("<img src='notes.txt'>")]
+    [InlineData("<img srcset='notes.txt 2x'>")]
+    [InlineData("<img src='data.json'>")]
+    [InlineData("<img src='unknown.key'>")]
+    [InlineData("<img src='noextension'>")]
+    [InlineData("<img src='clip.mp4'>")]
+    [InlineData("<picture><source src='notes.txt' srcset='notes.txt'><img></picture>")]
+    [InlineData("<video src='notes.txt' poster='notes.txt'></video>")]
+    [InlineData("<video poster='clip.mp4'></video>")]
+    [InlineData("<video><source src='notes.txt'></video>")]
+    [InlineData("<video><track src='notes.txt'></video>")]
+    [InlineData("<audio src='notes.txt'></audio>")]
+    [InlineData("<audio src='images/a.png'></audio>")]
+    [InlineData("<input type=image src='notes.txt'>")]
+    [InlineData("<table background='notes.txt'><tr background='notes.txt'><td background='notes.txt'>x</table>")]
+    [InlineData("<link rel=icon href='notes.txt'>")]
+    [InlineData("<svg><image href='notes.txt'/></svg>")]
+    [InlineData("<svg><image xlink:href='notes.txt'/></svg>")]
+    [InlineData("<p style='background:url(notes.txt)'>x</p>")]
+    [InlineData("<style>@font-face{font-family:f;src:url(notes.txt)} p{background:url(clip.mp4)}</style>")]
+    public async Task A_file_whose_type_does_not_fit_the_element_is_left_out_and_reported(string html)
+    {
+        const string marker = "text that is not a picture";
+        foreach (string name in new[] { "notes.txt", "data.json", "unknown.key", "noextension", "clip.mp4" })
+        {
+            File.WriteAllText(Path.Combine(_folder, name), marker);
+        }
+
+        HtmlDocumentExportResult result = await ExportAsync(html);
+
+        Assert.Equal(0, result.Embedded);
+        Assert.True(result.Missing > 0);
+        Assert.All(result.Problems, p => Assert.Contains(": not a", p, StringComparison.Ordinal));
+        Assert.DoesNotContain(B64(System.Text.Encoding.UTF8.GetBytes(marker))[..20], result.Html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<img src='f.svg'>", "image/svg+xml")]
+    [InlineData("<img src='f.jfif'>", "image/jpeg")]
+    [InlineData("<picture><source srcset='f.avif'><img></picture>", "image/avif")]
+    [InlineData("<video src='f.mp4'></video>", "video/mp4")]
+    [InlineData("<video src='f.MOV'></video>", "video/quicktime")]
+    [InlineData("<video src='f.ogg'></video>", "audio/ogg")]
+    [InlineData("<audio src='f.webm'></audio>", "video/webm")]
+    [InlineData("<audio><source src='f.m4a'></audio>", "audio/mp4")]
+    [InlineData("<audio><source src='f.flac'></audio>", "audio/flac")]
+    [InlineData("<video><track src='f.vtt'></video>", "text/vtt")]
+    [InlineData("<link rel=icon href='f.ico'>", "image/x-icon")]
+    [InlineData("<style>@font-face{font-family:f;src:url(f.woff2)}</style>", "font/woff2")]
+    [InlineData("<style>p{cursor:url(f.cur),auto}</style>", "image/x-icon")]
+    public async Task A_file_whose_type_fits_the_element_is_embedded(string html, string type)
+    {
+        string name = System.Text.RegularExpressions.Regex.Match(html, @"f\.\w+").Value;
+        File.WriteAllBytes(Path.Combine(_folder, name), Png);
+
+        HtmlDocumentExportResult result = await ExportAsync(html);
+
+        Assert.Empty(result.Problems);
+        Assert.Equal(1, result.Embedded);
+        Assert.Contains($"data:{type};base64,{B64(Png)}", result.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_remote_file_must_fit_too_and_a_font_sent_without_a_type_goes_by_its_name()
+    {
+        HtmlDocumentExportResult result = await ExportAsync(
+            "<img src='https://example.com/a.png'><img src='https://example.com/page'><style>@font-face{font-family:f;src:url(https://example.com/f.woff2)}</style>",
+            Options(remote: true, answer: url => url.EndsWith("page", StringComparison.Ordinal) ? Answer(200, "text/html", Png)
+                : url.EndsWith("woff2", StringComparison.Ordinal) ? Answer(200, "application/octet-stream", Png)
+                : Answer(200, "image/png", Png)));
+
+        Assert.Equal(2, result.Embedded);
+        Assert.Contains("data:font/woff2;base64,", result.Html, StringComparison.Ordinal);
+        Assert.Contains("text/html", Assert.Single(result.Problems), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_base_on_the_documents_own_host_is_followed_and_any_other_is_ignored()
     {

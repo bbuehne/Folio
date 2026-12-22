@@ -39,3 +39,8 @@ and a virtual host mapping (`SetVirtualHostNameToFolderMapping`) follows links a
 
 - SPEC 5.6; ADR 0233 (document-folder host of the Markdown preview), ADR 0375.
 - https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2.addwebresourcerequestedfilter
+
+## Addendum 2026-12-21 (folio-yzu.5)
+
+The rule about names that start with a dot now applies to the name on disk: the shared resolver serves a segment only when it is
+that name (ADR 0233, addendum 2026-12-21).

@@ -54,7 +54,7 @@ public sealed class ScreenshotPermissionPromptViewModel : ObservableObject, IDis
 
     /// <summary>What an answer means and what leaves the machine.</summary>
     public string DetailText => HasRequest
-        ? "Screenshots show only the page of a Folio tab, as it is shown, and are sent to the Claude session, which may send them to its model service. Folio never brings a window forward or restores it for a screenshot."
+        ? "This covers every file shown in Folio until the session disconnects, including files the session opens itself later. Screenshots show only the page of a Folio tab, as it is shown, and are sent to the Claude session, which may send them to its model service. Folio never brings a window forward or restores it for a screenshot."
         : string.Empty;
 
     /// <summary>"Request 1 of 3" when more than one session waits; empty otherwise.</summary>
@@ -72,7 +72,7 @@ public sealed class ScreenshotPermissionPromptViewModel : ObservableObject, IDis
 
     /// <summary>The bar's accessible name and live-region announcement.</summary>
     public string AnnouncementText => Current is { } r
-        ? $"Claude session {r.Client} asks to see screenshots of Folio's pages. Allow screenshots for this session, or Deny."
+        ? $"Claude session {r.Client} asks to see screenshots of Folio's pages. The answer covers every file shown in Folio, including files the session opens later. Allow screenshots for this session, or Deny."
           + (PendingCount > 1 ? string.Format(CultureInfo.CurrentCulture, " {0} more waiting.", PendingCount - 1) : string.Empty)
         : string.Empty;
 

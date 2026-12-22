@@ -1,3 +1,4 @@
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Settings;
 using Microsoft.Extensions.Logging;
@@ -106,7 +107,7 @@ internal sealed class PreviewServices
             AreBrowserExtensionsEnabled = false,
         };
         CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, UserDataFolder, options).ConfigureAwait(true);
-        Log.LogInformation("WebView2 {Version} ready (user data {Folder})", environment.BrowserVersionString, UserDataFolder);
+        Log.LogInformation("WebView2 {Version} ready (user data {Folder})", environment.BrowserVersionString, LogPrivacy.OwnPath(UserDataFolder));
         return environment;
     }
 }

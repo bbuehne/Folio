@@ -60,7 +60,7 @@ public enum DocumentFileProblem
 /// reserved device name (<c>CON</c>, <c>NUL</c>, <c>COM1</c>...), characters a file name cannot have;</item>
 /// <item>a result outside the folder (checked again on the full path), a missing file, a file or folder on the way that
 /// is a reparse point (symbolic link, junction: it could point outside), a file larger than
-/// <see cref="MaxFileBytes"/>, and any extension that is not an image.</item>
+/// <see cref="MaxFileBytes"/>, any extension that is not an image, and a name that is not the one on disk (a short 8.3 name).</item>
 /// </list>
 /// </summary>
 public static class DocumentFolderFiles
@@ -87,6 +87,8 @@ public static class DocumentFolderFiles
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
         "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        // Windows reads the superscript digits 1 to 3 as digits here.
+        "COM\u00B9", "COM\u00B2", "COM\u00B3", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3",
     };
 
     /// <summary>
@@ -166,10 +168,13 @@ public static class DocumentFolderFiles
     /// percent-encoded, <c>/</c>-separated <paramref name="encoded"/> path below the normalized folder <paramref name="root"/>.
     /// Every segment must decode to a plain name; the result must stay inside the folder, exist, have one of the
     /// extensions of <paramref name="types"/>, be at most <paramref name="maxBytes"/> long and have no reparse point
-    /// (symbolic link, junction) on the way. Reads the file system; never opens the file.
+    /// (symbolic link, junction) on the way, and every segment must be the name on disk, whatever its case (not a short 8.3 name).
+    /// Reads the file system; never opens the file.
     /// </summary>
+    /// <param name="nameOnDisk">Test seam for <see cref="NameOnDisk.Of"/>; null uses the file system.</param>
     internal static DocumentFileResult ResolveEncodedPath(
-        string root, string encoded, IReadOnlyDictionary<string, string> types, long maxBytes, string wrongTypeReason)
+        string root, string encoded, IReadOnlyDictionary<string, string> types, long maxBytes, string wrongTypeReason,
+        Func<string, string?>? nameOnDisk = null)
     {
         if (encoded.Contains("%2f", StringComparison.OrdinalIgnoreCase) || encoded.Contains("%5c", StringComparison.OrdinalIgnoreCase)
             || encoded.Contains("%00", StringComparison.Ordinal) || encoded.Contains('\\'))
@@ -238,6 +243,18 @@ public static class DocumentFolderFiles
                 if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 {
                     return DocumentFileResult.Refuse("a symbolic link or junction on the way");
+                }
+            }
+
+            // Every rule above looked at the names in the request. Windows also opens an entry under its short (8.3) name, so each
+            // name must be the one on disk; only its case may differ.
+            string at = root;
+            foreach (string part in parts)
+            {
+                at = Path.Combine(at, part);
+                if (!string.Equals((nameOnDisk ?? NameOnDisk.Of)(at), part, StringComparison.OrdinalIgnoreCase))
+                {
+                    return DocumentFileResult.Refuse("not the name the file or folder has on disk");
                 }
             }
         }

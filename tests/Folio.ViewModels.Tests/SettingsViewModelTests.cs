@@ -279,6 +279,33 @@ public sealed class SettingsViewModelTests
         Assert.Null(h.ReadFile());
     }
 
+    // ---- sites whose links open without asking (html.openLinksWithoutAsking, ADR 0857) ----
+
+    [Fact]
+    public void Sites_opened_without_asking_are_listed_added_in_one_form_removed_and_reset()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        Assert.Equal("privacy", vm.Rows["html.openLinksWithoutAsking"].Info.PageId);
+        Assert.Empty(vm.LinkSites.Rows);
+
+        vm.LinkSites.NewText = "https://Example.com/";
+        vm.LinkSites.AddCommand.Execute(null);
+        vm.LinkSites.NewText = "http://localhost:3000";
+        vm.LinkSites.AddCommand.Execute(null);
+        Assert.Equal(["https://example.com", "http://localhost:3000"], h.Store.Current.Html.OpenLinksWithoutAsking);
+        Assert.Equal(["https://example.com", "http://localhost:3000"], vm.LinkSites.Rows.Select(r => r.Text));
+
+        vm.LinkSites.NewText = "example.com";
+        vm.LinkSites.AddCommand.Execute(null);
+        Assert.Contains("https://", vm.LinkSites.NewError, StringComparison.Ordinal);
+
+        vm.LinkSites.Rows[0].RemoveCommand.Execute(null);
+        Assert.Equal(["http://localhost:3000"], h.Store.Current.Html.OpenLinksWithoutAsking);
+        Assert.True(h.Store.ResetToDefault("html.openLinksWithoutAsking").Success);
+        Assert.Empty(vm.LinkSites.Rows);
+    }
+
     // ---- the user's excluded names (history.exclude, folio-a0n.4) ----
 
     private static string[] StoredExclusions(SettingsHarness h) => [.. h.Store.Current.History.Exclude];

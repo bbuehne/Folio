@@ -305,6 +305,25 @@ public sealed class UserContentTests : IDisposable
     // ---- External link gate ----------------------------------------------------------------------------
 
     [Fact]
+    public void Link_gate_is_quiet_for_a_while_after_a_cancel_and_restarts_its_second_at_the_answer()
+    {
+        var time = new FakeTimeProvider();
+        var gate = new ExternalLinkGate(time);
+        Assert.Equal(ExternalLinkVerdict.Open, gate.TryAsk());
+        Assert.Equal(ExternalLinkVerdict.Open, gate.TryPass(isUserInitiated: true));
+        time.Advance(TimeSpan.FromSeconds(20)); // the prompt was open this long
+        gate.NoteAnswer(cancelled: false);
+        Assert.Equal(ExternalLinkVerdict.TooSoon, gate.TryPass(isUserInitiated: true));
+        Assert.Equal(ExternalLinkVerdict.Open, gate.TryAsk());
+
+        gate.NoteAnswer(cancelled: true);
+        time.Advance(ExternalLinkGate.QuietAfterCancel - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(ExternalLinkVerdict.Quiet, gate.TryAsk());
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(ExternalLinkVerdict.Open, gate.TryAsk());
+    }
+
+    [Fact]
     public void Link_gate_needs_a_user_gesture_and_spaces_links_a_second_apart()
     {
         var time = new FakeTimeProvider();

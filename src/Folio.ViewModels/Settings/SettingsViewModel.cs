@@ -120,6 +120,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         InitializeHistory();
         InitializeHistoryExclusions();
         InitializeExcludedFolders();
+        InitializeLinkSites();
         InitializeConnections();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
@@ -711,6 +712,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         UserHistoryExclusions?.NotifyCanEditChanged();
         ExcludedFolders?.Sync();
         ExcludedFolders?.NotifyCanEditChanged();
+        LinkSites?.Sync();
+        LinkSites?.NotifyCanEditChanged();
         RefreshRows();
         OnPropertyChanged(string.Empty);
     }

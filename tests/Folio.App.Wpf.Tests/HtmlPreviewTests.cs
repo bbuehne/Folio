@@ -36,6 +36,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
     private readonly TestAppViewModel _app = new();
     private readonly UserContentWebEnvironment _userContent;
     private readonly RecordingLauncher _launcher = new();
+    private readonly AgreeingPrompt _prompt = new();
     private readonly RecordingOpener _opener = new();
     private readonly EventLog<HtmlViewActivity> _activity = new();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "folio-html-view-tests", Guid.NewGuid().ToString("N"));
@@ -90,6 +91,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, _app.App.Commands, "en-US")
         {
             ExternalLauncher = _launcher,
+            LinkConsent = new ExternalLinkConsent(_prompt, _ => true),
             LinkOpener = _opener,
             HtmlServedFiles = servedFiles,
         };
@@ -459,6 +461,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
         // None of these were user gestures: nothing reached the system browser or Folio.
         await _ui.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
         Assert.Empty(_launcher.Opened);
+        Assert.Empty(_prompt.Asked);
         Assert.Empty(_opener.Opened);
         Assert.Equal(document, await SourceAsync(html));
         Assert.Equal("true", await EvalStringAsync(html, "document.documentElement.getAttribute('data-ready')"));
@@ -475,6 +478,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
         await ClickAsync(html, "external");
         await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.LinkFollowed && a.Uri == "https://example.com/folio-external-link", "the external link to be followed");
         Assert.Equal([new Uri("https://example.com/folio-external-link")], _launcher.Opened);
+        Assert.Equal("https://example.com/folio-external-link", Assert.Single(_prompt.Asked).Address); // only after the prompt (ADR 0857)
 
         // A second link within a second is dropped (a page cannot open links in a loop).
         await ClickAsync(html, "mail");
@@ -908,6 +912,18 @@ public sealed partial class HtmlPreviewTests : IDisposable
         catch (System.ComponentModel.Win32Exception)
         {
             return false;
+        }
+    }
+
+    /// <summary>The link prompt answered with Open; the real dialog has its own tests (ExternalLinkPromptTests).</summary>
+    private sealed class AgreeingPrompt : IExternalLinkPrompt
+    {
+        public List<ExternalLinkRequest> Asked { get; } = [];
+
+        public Task<ExternalLinkChoice> AskAsync(ExternalLinkRequest request)
+        {
+            Asked.Add(request);
+            return Task.FromResult(ExternalLinkChoice.Open);
         }
     }
 

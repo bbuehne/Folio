@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Preview;
 using Folio.Core.Settings;
 
@@ -251,7 +252,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         get
         {
             HtmlViewState state = State;
-            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null) ?? _staleNotice;
+            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null) ?? _staleNotice ?? _linkNotice;
         }
     }
 
@@ -300,7 +301,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _blockedRemote++;
         if (_blockedRemote == 1)
         {
-            _log.LogInformation("HTML view of {Title}: remote content blocked ({Uri})", _tab.Title, uri);
+            _log.LogInformation("HTML view of {Title}: remote content blocked ({Uri})", _tab.Title, LogPrivacy.SiteOf(uri));
         }
 
         OnPropertyChanged(nameof(BlockedRemoteCount));
@@ -311,7 +312,8 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     /// <summary>
     /// A navigation the view cancelled that may be a link to follow (<see cref="UserNavigationAction.OpenExternal"/> or
     /// <see cref="UserNavigationAction.OpenInFolio"/>). Follows it only for a user gesture, and at most once per second
-    /// (<see cref="ExternalLinkGate"/>), so a page can never open things on its own or in a loop. UI thread.
+    /// (<see cref="ExternalLinkGate"/>), so a page can never open things on its own or in a loop. A web or mail link opens only when
+    /// the user says so in the link prompt, or always opens links to that exact site (ADR 0857). UI thread.
     /// </summary>
     public async Task<HtmlLinkOutcome> FollowLinkAsync(Uri target, UserNavigationAction action, bool isUserInitiated)
     {
@@ -324,15 +326,19 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
         if (verdict != ExternalLinkVerdict.Open)
         {
-            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, target, verdict);
+            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, LogPrivacy.SiteOf(target), verdict);
+            return HtmlLinkOutcome.Refused;
+        }
+
+        if (_context.LinkConsent is { IsAsking: true })
+        {
+            _log.LogInformation("HTML view of {Title}: link not followed (a link prompt is open)", _tab.Title);
             return HtmlLinkOutcome.Refused;
         }
 
         if (action == UserNavigationAction.OpenExternal)
         {
-            bool opened = _context.ExternalLauncher?.TryOpen(target) ?? false;
-            _log.LogInformation("HTML view of {Title}: external link {Uri} opened {Opened}", _tab.Title, target, opened);
-            return opened ? HtmlLinkOutcome.OpenedExternally : HtmlLinkOutcome.Refused;
+            return await OpenExternalAsync(target).ConfigureAwait(true);
         }
 
         HtmlViewState state = State;
@@ -344,7 +350,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         DocumentFileResult file = UserContentFiles.Resolve(folder, host, target.GetLeftPart(UriPartial.Path));
         if (!file.IsServed)
         {
-            _log.LogInformation("HTML view of {Title}: local link {Uri} refused: {Reason}", _tab.Title, target, file.Reason);
+            _log.LogInformation("HTML view of {Title}: local link refused: {Reason}", _tab.Title, file.Problem);
             return HtmlLinkOutcome.Refused;
         }
 
@@ -372,6 +378,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _editTimer?.Dispose();
         _editTimer = null;
         DisposeServedFiles();
+        ClearLinkNotice();
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;

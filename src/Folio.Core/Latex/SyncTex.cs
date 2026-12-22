@@ -600,17 +600,8 @@ public static class SyncTexReader
 
         foreach (string candidate in Candidates(name))
         {
-            string full;
-            try
-            {
-                full = Path.GetFullPath(Path.IsPathRooted(candidate) ? candidate : Path.Combine(root, candidate));
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                continue;
-            }
-
-            if (!File.Exists(full))
+            // A name on another network place is skipped without looking at it.
+            if (LatexNamedPath.Resolve(candidate, root, out _) is not { } full || !File.Exists(full))
             {
                 continue;
             }

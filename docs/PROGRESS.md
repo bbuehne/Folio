@@ -3946,3 +3946,25 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built (owner decision q68): undo is unchanged; `OutsideChangeUndo` follows the page's undo positions (`altVersionId`), so text from before a reload is saved only after asking, autosave waits, and the state survives a restart (`undidOutsideChange` in the session). No bridge change; a line-ending switch in the page now keeps the name of its undo position.
 - Tests: Core `SaveGuardTests`, state machine, session; ViewModels `SaveOverNewerVersionTests`, `OutsideChangeUndoTests`, `HistoryCaptureTests`, `WatchModeTests`; Vitest and a Playwright case with real Monaco. Corrected because they asserted the old behaviour: `Save_in_Live_does_not_read_the_file_first`, `UnreadableFile_ShowsANotice_UntilItCanBeRead`; three tests that lock a file now answer the new question first.
 - Known limits: two reads per save (file and displaced backup), noticeable for large files on slow shares; in the in-place path a few microseconds remain between the last look and the overwrite. The guard in Replace in Files on disk is tested in the writer only, not with a race through the applier. No Folio.Snap.
+
+### M9: malformed input and state files cannot stop Folio (folio-yzu.2)
+
+- Built: bounded Markdown link scanning (nesting cap, work budgets, cancellation), regex-free ignore patterns, tolerant JSON reading for settings, recent files and tab colours, PATH entries compared per entry, and an overflow-safe LaTeX log parser.
+- Tests: Core unit tests per case, plus timing-free work-budget tests.
+
+### M9: unsaved text survives failed opens, close and Windows sign-out (folio-yzu.3, ADRs 0854, 0855, 0856)
+
+- Built: a failed editor open retries, then locks the editor and keeps the text; close drains the editor first; unreadable hot-exit copies are kept 30 days; failed writes are retried and the unprotected tabs named; sign-out writes within a time limit, or holds the shutdown when Restore unsaved changes is off.
+- Not verified: a real Windows sign-out (owner check after installing 0.9.14).
+
+### M9: the watcher recovers and says when it cannot watch; History restore keeps the encoding (folio-yzu.4)
+
+- Built: errors are contained per file, the monitor restarts itself, a tab says Not watching; History restores the text its preview shows; history is also trimmed by bytes written; number settings commit on leaving the field.
+- Tests: Core engine and monitor tests, ViewModels notice and restore tests.
+
+### M9: link prompt for HTML documents, stricter document files, LaTeX paths, export types, log privacy (folio-yzu.5, ADR 0857)
+
+- Built (owner decision): a link in an HTML document shows its site and full address and asks (Open, Always for this site, Cancel); the list is in Settings > Privacy and security. ADR addenda 0055, 0202, 0233, 0401, 0403, 0404, 0630, 0715.
+- Built: LaTeX roots are found and hashed off the UI thread; a document that names a file on another network share is not compiled and says so; HTML export embeds only types that fit; `LogTemplatePrivacyTests` scans every log call at Information or above.
+- Open: links in the PDF view open without the prompt; the screenshot answer covers all files (per-file consent needs a protocol change); LaTeX names built by macros are not seen.
+- Not verified: a real network share or mapped drive for LaTeX, and a volume without short names (tested through seams).

@@ -89,7 +89,7 @@ internal static class VelopackStartup
         RunIntegrationHook(installRoot, "Uninstall", (integration, _, log, _) =>
         {
             ShellIntegrationResult result = integration.Uninstall();
-            log.LogInformation("Uninstall hook: associations changed {Changed}; explorer preview removed {Preview}; PATH {Path} ({Folder})", result.AssociationsChanged, result.ExplorerPreview?.Changed, result.Path, integration.CommandFolder);
+            log.LogInformation("Uninstall hook: associations changed {Changed}; explorer preview removed {Preview}; PATH {Path} ({Folder})", result.AssociationsChanged, result.ExplorerPreview?.Changed, result.Path, LogPrivacy.OwnPath(integration.CommandFolder));
         });
         try
         {
@@ -102,20 +102,20 @@ internal static class VelopackStartup
             ILogger log = logging.LoggerFactory.CreateLogger("Folio.Uninstall");
             if (result.Deleted)
             {
-                log.LogInformation("Uninstall: cache folder {Path} deleted ({Attempts} attempts); user data kept", paths.CacheDirectory, result.Attempts);
+                log.LogInformation("Uninstall: cache folder {Path} deleted ({Attempts} attempts); user data kept", LogPrivacy.OwnPath(paths.CacheDirectory), result.Attempts);
             }
             else
             {
-                log.LogWarning("Uninstall: cache folder {Path} not deleted after {Attempts} attempts: {Error}", paths.CacheDirectory, result.Attempts, result.Error);
+                log.LogWarning("Uninstall: cache folder {Path} not deleted after {Attempts} attempts: {Error}", LogPrivacy.OwnPath(paths.CacheDirectory), result.Attempts, result.Error);
             }
 
             if (preview.Deleted)
             {
-                log.LogInformation("Uninstall: preview handler folder {Path} deleted ({Attempts} attempts)", paths.PreviewHandlerDirectory, preview.Attempts);
+                log.LogInformation("Uninstall: preview handler folder {Path} deleted ({Attempts} attempts)", LogPrivacy.OwnPath(paths.PreviewHandlerDirectory), preview.Attempts);
             }
             else
             {
-                log.LogWarning("Uninstall: preview handler folder {Path} not deleted after {Attempts} attempts: {Error}", paths.PreviewHandlerDirectory, preview.Attempts, preview.Error);
+                log.LogWarning("Uninstall: preview handler folder {Path} not deleted after {Attempts} attempts: {Error}", LogPrivacy.OwnPath(paths.PreviewHandlerDirectory), preview.Attempts, preview.Error);
             }
 
             logging.FlushAsync().Wait(TimeSpan.FromSeconds(5));
@@ -138,7 +138,7 @@ internal static class VelopackStartup
         log.LogInformation(
             "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, folders {Folders}, exe {Exe}); PATH {Path} ({Folder}); explorer preview {Preview} (changed {PreviewChanged}, registered {Registered}, left to another handler {Blocked})",
             hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html, run.Associations.Folders,
-            integration.ExePath, run.Result.Path, integration.CommandFolder, run.ExplorerPreview, run.Result.ExplorerPreview?.Changed,
+            LogPrivacy.OwnPath(integration.ExePath), run.Result.Path, LogPrivacy.OwnPath(integration.CommandFolder), run.ExplorerPreview, run.Result.ExplorerPreview?.Changed,
             string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []));
     }
 

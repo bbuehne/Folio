@@ -69,3 +69,13 @@ the bytes and close, serve a `MemoryStream`) is folio-64r.
 Fixed by ADR 0813: the image is read whole into memory with `FileShare.ReadWrite | Delete` (`DocumentFolderFiles.Load`,
 same rules and 64 MiB cap), closed, and served from a `MemoryStream`, off the WebView2 thread with a deferral. Headers,
 types and the 404 answer are unchanged. The Explorer preview handler does the same.
+
+## Addendum 2026-12-21 (folio-yzu.5)
+
+A file is served only under the name it has on disk. After the containment checks, each segment of the request is compared with the
+name in its folder (`NameOnDisk`); only the case may differ, and a name that cannot be read is refused. So the name rules always
+look at the real name, not at a short (8.3) name of it. Volumes without short names behave the same. The device names with
+superscript digits (`COM¹`) are refused too. The rule is in the shared `DocumentFolderFiles.ResolveEncodedPath`, so it holds for Markdown
+images, chart and map data (ADR 0310), the HTML view (ADR 0401), rich copy and HTML export.
+
+**Platforms:** Core only. Windows asks `FindFirstFileW`; other systems list the folder.

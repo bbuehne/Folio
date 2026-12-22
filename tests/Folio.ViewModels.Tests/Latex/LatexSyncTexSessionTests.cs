@@ -75,6 +75,7 @@ public sealed class LatexSyncTexSessionTests : IDisposable
         var session = new LatexPreviewSession(tab, _context, _dispatcher, NullLogger.Instance, new LatexPreviewSessionOptions
         {
             ReadPdf = (_, _) => Task.FromResult(new byte[] { 0x25, 0x50, 0x44, 0x46 }),
+            OpenBuild = open => Task.FromResult(open()),
             StampFile = path => _stamps.TryGetValue(path, out (DateTime, long)? stamp) ? stamp : (new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), 10),
         });
         session.PdfChanged += (_, state) =>

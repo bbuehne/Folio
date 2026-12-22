@@ -46,6 +46,40 @@ public class HtmlPreviewUiTests
     }
 
     /// <summary>
+    /// A link to a web site shows the link prompt with its site and address (ADR 0857). The test only ever cancels it, so no browser
+    /// opens. The link and the buttons are invoked through UIA patterns; the prompt takes no focus in no-activate mode.
+    /// </summary>
+    [Fact]
+    public void A_web_link_shows_where_it_goes_and_cancel_opens_nothing()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture(Path.Combine("html", "isolation"), "navigation.html");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "navigation.html");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement page = WaitForHtmlPart(window, "HtmlRenderedView");
+        AutomationElement? link = Retry.WhileNull(
+            () => page.FindFirstDescendant(cf => cf.ByControlType(ControlType.Hyperlink).And(cf.ByName("External link (system browser)"))),
+            FolioApp.Timeout,
+            TimeSpan.FromMilliseconds(250)).Result;
+        Assert.NotNull(link);
+        link.Patterns.Invoke.Pattern.Invoke();
+
+        Window dialog = FolioApp.WaitForDialog(window, "ShellDialog");
+        Assert.Equal("Open this link?", dialog.Title);
+        FolioApp.AssertNoActivateStyle(dialog);
+        Assert.Equal("https://example.com", FolioApp.Find(dialog, "DialogAddressHeading").Name);
+        Assert.Equal("https://example.com/folio-external-link", FolioApp.Find(dialog, "DialogAddress").AsTextBox().Text);
+        Assert.Equal("Always open links to https://example.com", FolioApp.Find(dialog, "AlwaysOpenLinkButton").Name);
+        FolioApp.Find(dialog, "CancelButton").AsButton().Invoke();
+        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout).Result, "the prompt must close");
+        Assert.False(File.Exists(workspace.SettingsFile) && File.ReadAllText(workspace.SettingsFile).Contains("example.com", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A part of the selected tab's HTML view, found children-only below the EditorHost without entering any Chromium window
     /// (the editor page's Monaco tree must never be searched, folio-72m.35).
     /// </summary>

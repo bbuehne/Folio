@@ -8,8 +8,17 @@ namespace Folio.Core.Export;
 /// <summary>What a reference in an exported HTML document loads, which decides the types the file may have.</summary>
 internal enum ExportResourceKind
 {
-    /// <summary>An image, a font, media, a track: any type (the type goes into the <c>data:</c> URL).</summary>
-    Any,
+    /// <summary>A picture (<c>img</c>, <c>picture</c>, <c>poster</c>, <c>background</c>, an icon, an SVG image): <c>image/*</c> only.</summary>
+    Image,
+
+    /// <summary>Sound or video (<c>audio</c>, <c>video</c>; each plays the other's files): <c>audio/*</c> or <c>video/*</c> only.</summary>
+    Media,
+
+    /// <summary>A text track (<c>track</c>): <c>text/vtt</c> only.</summary>
+    TextTrack,
+
+    /// <summary>A <c>url()</c> in CSS: an image or a font.</summary>
+    ImageOrFont,
 
     /// <summary>A stylesheet: <c>text/css</c> only (the HTML view serves files with <c>nosniff</c>, so Chromium applies nothing else).</summary>
     Stylesheet,
@@ -28,7 +37,9 @@ internal sealed record ExportResource(Uri Url, byte[] Bytes, string ContentType,
 /// names, no traversal, no links or junctions, 64 MiB) and <see cref="UserContentFiles.Read"/>;</item>
 /// <item>a remote file only when the document's remote content is allowed, only for a public web address
 /// (<see cref="UserContentPolicy.IsRemoteWebUri"/>), only through the host's fetcher (ADR 0407), only a 200 answer;</item>
-/// <item>nothing else (<c>file:</c>, other Folio hosts, other schemes).</item>
+/// <item>nothing else (<c>file:</c>, other Folio hosts, other schemes);</item>
+/// <item>only a file whose type fits the element that names it (<see cref="ExportResourceKind"/>): the type of a local file is its
+/// extension's, as in the view.</item>
 /// </list>
 /// Every refusal or failure is recorded once per URL in <see cref="Problems"/>; references to remote files while remote content
 /// is blocked are counted in <see cref="RemoteBlocked"/> instead (the document's policy, not an omission). The bytes written
@@ -39,6 +50,13 @@ internal sealed class ExportResources
     private static readonly HashSet<string> ScriptTypes = new(StringComparer.Ordinal)
     {
         "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript",
+    };
+
+    /// <summary>Font types servers send besides <c>font/*</c>.</summary>
+    private static readonly HashSet<string> OtherFontTypes = new(StringComparer.Ordinal)
+    {
+        "application/font-woff", "application/font-woff2", "application/font-sfnt", "application/x-font-woff", "application/x-font-woff2",
+        "application/x-font-ttf", "application/x-font-truetype", "application/x-font-opentype", "application/x-font-otf", "application/vnd.ms-opentype",
     };
 
     private readonly string? _folder;
@@ -231,14 +249,18 @@ internal sealed class ExportResources
         }
 
         (string? type, string? charset) = ParseContentType(answer.Header("Content-Type"));
-        type ??= "application/octet-stream";
+        if (type is null or UserContentFiles.UnknownContentType or "binary/octet-stream")
+        {
+            type = ParseContentType(UserContentFiles.ContentTypeOf(url.AbsolutePath)).Type!; // the server does not say: its name does
+        }
+
         if (!Accepts(kind, type))
         {
-            Omit(shown, $"the server sent {type}, which is not a {Describe(kind)}");
+            Omit(shown, $"the server sent {type}, which is not {Describe(kind)}");
             return null;
         }
 
-        return new ExportResource(url, answer.Body, type, kind == ExportResourceKind.Any ? null : charset);
+        return new ExportResource(url, answer.Body, type, kind is ExportResourceKind.Stylesheet or ExportResourceKind.Script ? charset : null);
     }
 
     private ExportResource? ReadLocal(Uri url, ExportResourceKind kind, string shown)
@@ -265,7 +287,7 @@ internal sealed class ExportResources
         type ??= UserContentFiles.UnknownContentType;
         if (!Accepts(kind, type))
         {
-            Omit(shown, $"not a {Describe(kind)} file");
+            Omit(shown, $"not {Describe(kind)} file");
             return null;
         }
 
@@ -286,21 +308,30 @@ internal sealed class ExportResources
             return null;
         }
 
-        return new ExportResource(url, bytes, type, kind == ExportResourceKind.Any ? null : charset);
+        return new ExportResource(url, bytes, type, kind is ExportResourceKind.Stylesheet or ExportResourceKind.Script ? charset : null);
     }
 
     private static bool Accepts(ExportResourceKind kind, string type) => kind switch
     {
         ExportResourceKind.Stylesheet => type == "text/css",
         ExportResourceKind.Script => ScriptTypes.Contains(type),
-        _ => true,
+        ExportResourceKind.Image => IsImage(type),
+        ExportResourceKind.Media => type.StartsWith("audio/", StringComparison.Ordinal) || type.StartsWith("video/", StringComparison.Ordinal),
+        ExportResourceKind.TextTrack => type == "text/vtt",
+        ExportResourceKind.ImageOrFont => IsImage(type) || type.StartsWith("font/", StringComparison.Ordinal) || OtherFontTypes.Contains(type),
+        _ => false,
     };
+
+    private static bool IsImage(string type) => type.StartsWith("image/", StringComparison.Ordinal);
 
     private static string Describe(ExportResourceKind kind) => kind switch
     {
-        ExportResourceKind.Stylesheet => "stylesheet",
-        ExportResourceKind.Script => "script",
-        _ => "file",
+        ExportResourceKind.Stylesheet => "a stylesheet",
+        ExportResourceKind.Script => "a script",
+        ExportResourceKind.Image => "an image",
+        ExportResourceKind.Media => "an audio or video",
+        ExportResourceKind.TextTrack => "a text track (.vtt)",
+        _ => "an image or font",
     };
 
     /// <summary>The media type (lower case, checked characters only) and the charset parameter of a Content-Type value.</summary>

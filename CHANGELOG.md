@@ -30,6 +30,13 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Local History keeps to its size limit** also when a large file is rewritten often. (folio-yzu.4)
 - A window position file that was briefly unreadable no longer loses the other windows' positions. (folio-yzu.4)
 - The Problems panel no longer says "more than 5,000 links" for files that were cut off for another reason. (folio-yzu.4)
+- **Links in HTML documents show where they go** and ask before your browser or mail program opens. You can choose to always open links to a site; the list is in Settings > Privacy and security. (folio-yzu.5, ADR 0857)
+- Rendered documents are stricter about which files in their folder they load. (folio-yzu.5)
+- **LaTeX documents that name a file on another network share** are not compiled; Folio says which file and what to do. Files on the same share as the document still work. (folio-yzu.5, ADR 0202)
+- Opening and saving large LaTeX projects no longer holds up the window. (folio-yzu.5)
+- **Export to HTML** includes only files that fit where they are used (pictures, sound, video, fonts) and lists the ones it left out. (folio-yzu.5)
+- Logs and crash reports show less about your files and the addresses in your documents. (folio-yzu.5)
+- The question about screenshots says that it covers every file shown in Folio. (folio-yzu.5)
 
 ## [0.9.13] - 2026-12-21
 

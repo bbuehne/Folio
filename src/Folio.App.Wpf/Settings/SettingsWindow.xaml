@@ -484,6 +484,10 @@
                                           AutomationProperties.AutomationId="Setting_HtmlRemoteContent" AutomationProperties.Name="{Binding Rows[html.allowRemoteContent].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[html.allowRemoteContent].HelpText}" />
                             </s:SettingCard>
+                            <!-- Sites the link prompt of HTML documents does not ask about (html.openLinksWithoutAsking, ADR 0857). -->
+                            <s:SettingCard Row="{Binding Rows[html.openLinksWithoutAsking]}" IsStacked="True">
+                                <s:StringListEditorView DataContext="{Binding LinkSites}" IdPrefix="Settings_LinkSites" />
+                            </s:SettingCard>
                         </StackPanel>
                     </StackPanel>
 

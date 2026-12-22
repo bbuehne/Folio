@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Session;
 using Folio.Core.TabColors;
 using Folio.ViewModels.Documents;
@@ -657,7 +658,7 @@ public sealed class SessionCoordinator : IDisposable
 
         if (document.Disk is { } disk && WindowViewModel.IdentityOf(disk.Path) is { } identity && _app.FindOpenTab(identity) is not null)
         {
-            _log.LogWarning("Session restore: {Path} is already open in another restored tab; skipped", disk.Path);
+            _log.LogWarning("Session restore: {Path} is already open in another restored tab; skipped", LogPrivacy.HashPath(disk.Path));
             return null;
         }
 

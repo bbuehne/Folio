@@ -1,6 +1,7 @@
 using System.Text;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
+using Folio.Core.Logging;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
 using Folio.ViewModels.Shell;
@@ -268,7 +269,7 @@ public sealed class ExternalChangeService : IDisposable
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or DecoderFallbackException)
             {
-                Log.LogWarning("Could not decode the new content of {Path}: {Message}", file.Path, e.Message);
+                Log.LogWarning("Could not decode the new content of {Path}: {Type}", LogPrivacy.HashPath(file.Path), e.GetType().Name);
                 file = file with { Kind = FileChangeKind.Unreadable, Error = e.Message };
             }
         }
@@ -340,7 +341,7 @@ public sealed class ExternalChangeService : IDisposable
                 }
                 catch (Exception e) when (!_stopToken.IsCancellationRequested)
                 {
-                    Log.LogError(e, "Handling a change of {Path} failed", (change as FileChange)?.Path);
+                    Log.LogError(e, "Handling a change of {Path} failed", LogPrivacy.HashPath((change as FileChange)?.Path));
                 }
             }
         }

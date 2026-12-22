@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Folio.Core.Export;
+using Folio.Core.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 
@@ -203,7 +204,7 @@ internal sealed partial class WebViewCaptureView : ICaptureSurfaceView
     {
         if (AppPagePolicy.CheckWebMessage(sender, _core, e.Source) != WebMessageVerdict.Accept)
         {
-            _log.LogWarning("Capture surface: a message from {Source} was dropped", e.Source);
+            _log.LogWarning("Capture surface: a message from {Source} was dropped", LogPrivacy.SiteOf(e.Source));
             return;
         }
 

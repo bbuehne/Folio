@@ -7,6 +7,7 @@ using Folio.App.Wpf.Dialogs;
 using Folio.App.Wpf.Services;
 using Folio.Core.Documents;
 using Folio.Core.Ipc;
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
@@ -53,7 +54,7 @@ internal sealed class AutomationHost : IAutomationHandler
     public void Attach(AppViewModel app, WindowManager windows, ThemeService theme, Dispatcher dispatcher)
     {
         _shell.TrySetResult(new Shell(app, windows, theme, dispatcher));
-        _log.LogWarning("Automation channel enabled (--automation, data directory {DataDir})", _paths.OverrideRoot);
+        _log.LogWarning("Automation channel enabled (--automation, data directory {DataDir})", LogPrivacy.OwnPath(_paths.OverrideRoot));
     }
 
     public async Task<AutomationWindowOpened> OpenWindowAsync(AutomationOpenWindow command, CancellationToken cancellationToken)
@@ -227,7 +228,7 @@ internal sealed class AutomationHost : IAutomationHandler
                 WindowCapture.SavePng(previous, path);
                 _log.LogInformation(
                     "Automation: captured window {WindowId} to {Path} ({Width}x{Height}, stable {Stable})",
-                    windowId, path, previous.PixelWidth, previous.PixelHeight, stable);
+                    windowId, LogPrivacy.OwnPath(path), previous.PixelWidth, previous.PixelHeight, stable);
                 return new AutomationCaptured(path, previous.PixelWidth, previous.PixelHeight, stable);
             },
             cancellationToken);
@@ -256,7 +257,7 @@ internal sealed class AutomationHost : IAutomationHandler
                     WindowCapture.SavePng(previous, path);
                     _log.LogInformation(
                         "Automation: captured dialog '{Title}' to {Path} ({Width}x{Height}, stable {Stable})",
-                        dialog.Title, path, previous.PixelWidth, previous.PixelHeight, stable);
+                        dialog.Title, LogPrivacy.OwnPath(path), previous.PixelWidth, previous.PixelHeight, stable);
                     return new AutomationCaptured(path, previous.PixelWidth, previous.PixelHeight, stable);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -353,7 +354,7 @@ internal sealed class AutomationHost : IAutomationHandler
                     WindowCapture.SavePng(previous, path);
                     _log.LogInformation(
                         "Automation: captured owned window {AutomationId} of {WindowId} to {Path} ({Width}x{Height}, stable {Stable})",
-                        automationId, windowId, path, previous.PixelWidth, previous.PixelHeight, stable);
+                        automationId, windowId, LogPrivacy.OwnPath(path), previous.PixelWidth, previous.PixelHeight, stable);
                     return new AutomationCaptured(path, previous.PixelWidth, previous.PixelHeight, stable);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

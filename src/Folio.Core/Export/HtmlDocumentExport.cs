@@ -281,7 +281,7 @@ public static class HtmlDocumentExport
                     await InlineStylesheetAsync(element, baseUri, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "link":
-                    await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Image, resources, cancellationToken).ConfigureAwait(false);
                     if (string.IsNullOrEmpty(element.GetAttribute("href")))
                     {
                         element.Remove();
@@ -294,22 +294,28 @@ public static class HtmlDocumentExport
                     break;
                 case "img":
                 case "source":
-                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    // A source belongs to a picture or, with src, to audio or video.
+                    ExportResourceKind kind = name == "source" && element.ParentElement?.LocalName is "audio" or "video"
+                        ? ExportResourceKind.Media
+                        : ExportResourceKind.Image;
+                    await EmbedAttributeAsync(element, "src", baseUri, kind, resources, cancellationToken).ConfigureAwait(false);
                     await EmbedSrcSetAsync(element, baseUri, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "video":
-                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
-                    await EmbedAttributeAsync(element, "poster", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Media, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "poster", baseUri, ExportResourceKind.Image, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "audio":
+                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Media, resources, cancellationToken).ConfigureAwait(false);
+                    break;
                 case "track":
-                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.TextTrack, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "input" when string.Equals(element.GetAttribute("type")?.Trim(), "image", StringComparison.OrdinalIgnoreCase):
-                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Image, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "body" or "table" or "td" or "th" or "tr":
-                    await EmbedAttributeAsync(element, "background", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
+                    await EmbedAttributeAsync(element, "background", baseUri, ExportResourceKind.Image, resources, cancellationToken).ConfigureAwait(false);
                     break;
                 case "script" when keepScripts && element.HasAttribute("src"):
                     await EmbedAttributeAsync(element, "src", baseUri, ExportResourceKind.Script, resources, cancellationToken).ConfigureAwait(false);
@@ -342,8 +348,8 @@ public static class HtmlDocumentExport
                 element.TextContent = text;
                 break;
             case "image" or "feImage":
-                await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Any, resources, cancellationToken).ConfigureAwait(false);
-                await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Any, resources, cancellationToken, NamespaceNames.XLinkUri)
+                await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Image, resources, cancellationToken).ConfigureAwait(false);
+                await EmbedAttributeAsync(element, "href", baseUri, ExportResourceKind.Image, resources, cancellationToken, NamespaceNames.XLinkUri)
                     .ConfigureAwait(false);
                 break;
             case "use":
@@ -402,7 +408,7 @@ public static class HtmlDocumentExport
         var kept = new List<(string, string)>();
         foreach ((string url, string descriptors) in ExportSrcSet.Parse(srcset))
         {
-            if (await resources.EmbedAsync(url, baseUri, ExportResourceKind.Any, cancellationToken).ConfigureAwait(false) is { } replacement)
+            if (await resources.EmbedAsync(url, baseUri, ExportResourceKind.Image, cancellationToken).ConfigureAwait(false) is { } replacement)
             {
                 kept.Add((replacement, descriptors));
             }
@@ -458,7 +464,7 @@ public static class HtmlDocumentExport
         {
             if (!isImport)
             {
-                return await resources.EmbedAsync(url, baseUri, ExportResourceKind.Any, cancellationToken).ConfigureAwait(false);
+                return await resources.EmbedAsync(url, baseUri, ExportResourceKind.ImageOrFont, cancellationToken).ConfigureAwait(false);
             }
 
             if (!Uri.TryCreate(baseUri, url.Trim(), out Uri? target))

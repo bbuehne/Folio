@@ -113,7 +113,7 @@ internal sealed class ShellDialog : Window
             error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed };
             error.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
             AutomationProperties.SetAutomationId(error, "DialogInputError");
-            AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
+            Folio.App.Wpf.Controls.LiveAnnounce.SetSetting(error, AutomationLiveSetting.Polite);
             root.Children.Add(error);
             Loaded += (_, _) =>
             {

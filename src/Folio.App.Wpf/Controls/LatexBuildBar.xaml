@@ -34,7 +34,7 @@
                 </StackPanel>
                 <TextBlock Text="{Binding Engine.ConsentText}" TextWrapping="Wrap" VerticalAlignment="Center"
                            AutomationProperties.AutomationId="LatexConsentText"
-                           AutomationProperties.LiveSetting="Polite" />
+                           controls:LiveAnnounce.Setting="Polite" />
             </DockPanel>
         </controls:Region>
 
@@ -43,7 +43,10 @@
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 Visibility="{Binding IsDownloadBarVisible, Converter={StaticResource VisibleWhen}}"
-                AutomationProperties.AutomationId="LatexDownloadBar">
+                AutomationProperties.AutomationId="LatexDownloadBar"
+                AutomationProperties.Name="Downloading the Tectonic engine"
+                AutomationProperties.LiveSetting="Polite"
+                AnnounceWhen="{Binding IsDownloadBarVisible}">
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,4" VerticalAlignment="Center" Content="Cancel"
                         Command="{Binding CancelDownloadCommand}"
@@ -74,7 +77,7 @@
                         AutomationProperties.Name="Download the Tectonic engine again" />
                 <TextBlock Text="{Binding EngineFailureMessage}" TextWrapping="Wrap" VerticalAlignment="Center"
                            AutomationProperties.AutomationId="LatexEngineFailedText"
-                           AutomationProperties.LiveSetting="Polite" />
+                           controls:LiveAnnounce.Setting="Polite" />
             </DockPanel>
         </controls:Region>
         <controls:Region Padding="12,8" BorderThickness="0,0,0,1"
@@ -88,7 +91,8 @@
                         AutomationProperties.AutomationId="LatexDownloadAfterDecline"
                         AutomationProperties.Name="Download the Tectonic engine" />
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="LatexDeclinedText" />
+                           AutomationProperties.AutomationId="LatexDeclinedText"
+                           controls:LiveAnnounce.Setting="Polite" />
             </DockPanel>
         </controls:Region>
 
@@ -118,11 +122,11 @@
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            Visibility="{Binding HasSyncStatus, Converter={StaticResource VisibleWhen}}"
                            AutomationProperties.AutomationId="LatexSyncStatus"
-                           AutomationProperties.LiveSetting="Polite" />
+                           controls:LiveAnnounce.Setting="Polite" />
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AutomationId="LatexStatusText"
-                           AutomationProperties.LiveSetting="Polite" />
+                           controls:LiveAnnounce.Setting="Polite" />
             </DockPanel>
         </controls:Region>
 
@@ -134,7 +138,7 @@
                 AutomationProperties.AutomationId="LatexLinkNoticeBar">
             <TextBlock Text="{Binding LinkNotice}" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="LatexLinkNotice"
-                       AutomationProperties.LiveSetting="Polite" />
+                       controls:LiveAnnounce.Setting="Polite" />
         </controls:Region>
     </StackPanel>
 </UserControl>

@@ -1,6 +1,7 @@
 <Window x:Class="Folio.App.Wpf.TabColors.TabColorDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
         xmlns:app="clr-namespace:Folio.App.Wpf"
         Title="{Binding Title}"
         Width="600"
@@ -203,7 +204,7 @@
         <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="10,8" Margin="0,0,0,12">
             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="TabColorSummary"
-                       AutomationProperties.LiveSetting="Polite" />
+                       controls:LiveAnnounce.Setting="Polite" />
         </Border>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

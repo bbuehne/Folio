@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
                     xmlns:app="clr-namespace:Folio.App.Wpf"
                     xmlns:s="clr-namespace:Folio.App.Wpf.Settings">
     <!-- The settings window's controls (folio-5l5, ADR 0808). Every colour is a Fluent theme brush through DynamicResource
@@ -381,7 +382,7 @@
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Margin" Value="0,4,0,0" />
-        <Setter Property="AutomationProperties.LiveSetting" Value="Assertive" />
+        <Setter Property="controls:LiveAnnounce.Setting" Value="Assertive" />
     </Style>
 
     <Style x:Key="SettingsNoteText" TargetType="TextBlock">

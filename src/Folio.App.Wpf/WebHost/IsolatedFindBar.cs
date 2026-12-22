@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using Folio.App.Wpf.Controls;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -26,12 +27,11 @@ internal static class IsolatedFindBar
         AutomationProperties.SetHelpText(input, inputHelp);
 
         var count = new TextBlock { MinWidth = 72, Margin = new Thickness(2, 4, 8, 4), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        count.SetBinding(TextBlock.TextProperty, new Binding("Find.StatusText") { NotifyOnTargetUpdated = true });
+        count.SetBinding(TextBlock.TextProperty, new Binding("Find.StatusText"));
         count.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         AutomationProperties.SetAutomationId(count, idPrefix + "FindCount");
         // Its UIA name is its text ("3 of 12"), so a screen reader hears the count change without leaving the text box.
-        AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
-        count.TargetUpdated += (_, _) => AutomationPeerFor(count)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+        LiveAnnounce.SetSetting(count, AutomationLiveSetting.Polite);
 
         ToggleButton matchCase = Toggle("Aa", "Find.MatchCase", idPrefix + "FindMatchCase", "Match case");
         var wholeWordText = new TextBlock { Text = "ab", TextDecorations = TextDecorations.Underline };
@@ -56,10 +56,6 @@ internal static class IsolatedFindBar
         AutomationProperties.SetName(bar, barName);
         return bar;
     }
-
-    /// <summary>The automation peer of <paramref name="element"/>, if one was created.</summary>
-    public static System.Windows.Automation.Peers.AutomationPeer? AutomationPeerFor(UIElement element) =>
-        System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(element);
 
     private static ToggleButton Toggle(object content, string path, string automationId, string name)
     {

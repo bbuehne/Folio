@@ -1,15 +1,12 @@
-using System.ComponentModel;
-using System.Windows;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using Folio.ViewModels.Latex;
 
 namespace Folio.App.Wpf.Controls;
 
 /// <summary>
-/// The bars above a LaTeX tab's PDF view (folio-7kw.4, ADR 0203). DataContext: <see cref="LatexPreviewSession"/>. A change of state
-/// (asked, downloading, failed, compiling, compiled) is announced through a polite UI Automation live region; download percent and
-/// package counts are not (the progress bar's value and the text are there to read).
+/// The bars above a LaTeX tab's PDF view (folio-7kw.4, ADR 0203). DataContext: <c>LatexPreviewSession</c>. A change of state
+/// (asked, downloading, failed, declined, compiling, compiled) is announced through a polite UI Automation live region: each
+/// message text is a <see cref="LiveAnnounce"/> text, and the download bar, whose text is a progress that changes many times
+/// a second, is a <see cref="Region"/> announced once when it appears (folio-927.1).
 /// </summary>
 public partial class LatexBuildBar : UserControl
 {
@@ -19,77 +16,8 @@ public partial class LatexBuildBar : UserControl
         "CardBackgroundFillColorDefaultBrush", "CardStrokeColorDefaultBrush", "SystemFillColorCautionBackgroundBrush", "TextFillColorSecondaryBrush",
     ];
 
-    private LatexPreviewSession? _session;
-
     public LatexBuildBar()
     {
         InitializeComponent();
-        DataContextChanged += OnDataContextChanged;
-    }
-
-    /// <summary>Raised when the bar asks UI Automation to read a state change (tests observe it).</summary>
-    internal event EventHandler<string>? Announced;
-
-    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (_session is not null)
-        {
-            _session.PropertyChanged -= OnSessionPropertyChanged;
-        }
-
-        _session = e.NewValue as LatexPreviewSession;
-        if (_session is not null)
-        {
-            _session.PropertyChanged += OnSessionPropertyChanged;
-        }
-    }
-
-    private void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(LatexPreviewSession.Status) || _session is not { } session)
-        {
-            return;
-        }
-
-        // The element whose text names the new state.
-        string id = session.Status switch
-        {
-            LatexViewStatus.NeedsConsent => "LatexConsentText",
-            LatexViewStatus.EngineFailed => "LatexEngineFailedText",
-            LatexViewStatus.Declined => "LatexDeclinedText",
-            LatexViewStatus.DownloadingEngine => "LatexDownloadText",
-            _ => "LatexStatusText",
-        };
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (FindByAutomationId(this, id) is { } element)
-            {
-                UIElementAutomationPeer.CreatePeerForElement(element)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-                Announced?.Invoke(this, id);
-            }
-        }, System.Windows.Threading.DispatcherPriority.Background);
-    }
-
-    private static UIElement? FindByAutomationId(DependencyObject root, string id)
-    {
-        foreach (object child in LogicalTreeHelper.GetChildren(root))
-        {
-            if (child is not DependencyObject node)
-            {
-                continue;
-            }
-
-            if (node is UIElement element && System.Windows.Automation.AutomationProperties.GetAutomationId(element) == id)
-            {
-                return element;
-            }
-
-            if (FindByAutomationId(node, id) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 }

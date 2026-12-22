@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -32,15 +31,7 @@ public partial class LatexErrorPanel : UserControl
         List.PreviewKeyDown += OnListKeyDown;
         List.Open = _ => OpenSelected();
         List.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(OnListClick), handledEventsToo: true);
-        Summary.TargetUpdated += (_, _) =>
-        {
-            UIElementAutomationPeer.CreatePeerForElement(Summary)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            Announced?.Invoke(this, Summary.Text);
-        };
     }
-
-    /// <summary>Raised when the count is announced (tests observe it).</summary>
-    internal event EventHandler<string>? Announced;
 
     /// <summary>The list (tests and automation).</summary>
     internal ListBox Items => List;

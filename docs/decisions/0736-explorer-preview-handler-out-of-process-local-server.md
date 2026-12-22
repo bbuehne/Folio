@@ -326,3 +326,10 @@ mode), which "looks weird". The preview must follow Windows, like the Explorer w
 - <https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder>
 - <https://github.com/microsoft/PowerToys/tree/main/src/modules/previewpane> (MIT; architecture only)
 - <https://github.com/dotnet/samples/tree/main/core/extensions/OutOfProcCOM>
+
+## Amendment (2026-12-21, folio-927.10): a preview whose pane is gone is ended
+
+The idle exit counted a preview as live until Explorer called `Unload`. When Explorer or its preview host ended with a preview
+open, that call never came and the process stayed for good. The idle check now ends previews whose window or pane window no longer
+exists. COM releases the handler objects of a client that ended, so the usual idle exit follows. That last step was not tried
+with a real Explorer.

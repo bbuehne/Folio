@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json;
 using Folio.Core.Integration;
 using Folio.Core.Settings;
+using Folio.PreviewHandler.Interop;
 using Folio.PreviewHandler.Tests.Infrastructure;
+using Microsoft.Extensions.Logging;
 
 namespace Folio.PreviewHandler.Tests;
 
@@ -63,6 +65,56 @@ public sealed class PreviewHandlerUnitTests
         string path = TestPaths.TempFile("locked.md", "x"u8.ToArray());
         using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         Assert.StartsWith("Folio could not read this file", PreviewContent.FromFile(path, Limit, CancellationToken.None).Notice, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// folio-927.10: Explorer ends without unloading its preview. Without a data folder the preview stays on its plain message,
+    /// so no WebView2 starts. The only test that may create a <see cref="StaLoop"/> in this process (one per process).
+    /// </summary>
+    [Fact]
+    public void A_preview_whose_pane_is_gone_ends_and_no_longer_keeps_the_process()
+    {
+        string dataDir = Path.GetDirectoryName(TestPaths.TempFile("doc.md", "# Doc\n"u8.ToArray()))!;
+        File.WriteAllText(Path.Combine(dataDir, "locallow"), "a file where the handler's folder should be");
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Microsoft.Extensions.Logging.ILoggerFactory loggers = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
+                var loop = new StaLoop(loggers.CreateLogger("test"));
+                var services = new PreviewServices(loop, loggers, Folio.Core.Paths.AppPaths.FromEnvironment(dataDir), dataDir);
+                nint pane = StaLoop.CreateWindow(StaLoop.HostClassName, 0, 0, 0, new NoMessages());
+                var session = new PreviewSession(services);
+                Assert.Equal(HResult.S_OK, session.InitializeWithFile(Path.Combine(dataDir, "doc.md")));
+                session.SetWindow(pane, new Rect(0, 0, 100, 100));
+                Assert.Equal(HResult.S_OK, session.DoPreview());
+
+                services.EndAbandoned();
+                Assert.Equal(1, services.LiveSessions); // the pane is there: left alone
+
+                NativeMethods.DestroyWindow(pane);
+                Assert.Equal(1, services.LiveSessions); // nobody called Unload: this kept the process for good
+                services.EndAbandoned();
+                Assert.Equal(0, services.LiveSessions);
+                Assert.Equal(0, session.Window);
+                session.Unload(); // a late call from COM changes nothing
+                Assert.Equal(0, services.LiveSessions);
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(failure);
+    }
+
+    private sealed class NoMessages : IWindowMessages
+    {
+        public nint? OnMessage(nint hwnd, uint message, nint wParam, nint lParam) => null;
     }
 
     [Fact]

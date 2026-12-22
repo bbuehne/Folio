@@ -19,6 +19,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **A running Folio stays reachable for new launches** when Windows is short of resources for a moment. It tries again until it can take the next launch; before, opening a file from Explorer or the command line could time out until Folio was restarted. (folio-927.10, ADR 0041)
 - **A suspended or stuck `folio --wait` no longer keeps Folio from closing.** (folio-927.10, ADR 0041)
 - **A PDF build no longer waits without end** when another program or a stopped Folio keeps the document's build folder in use. After 6 minutes it says so and you can compile again. (folio-927.10, ADR 0202)
+- **The Explorer preview's helper process ends when Explorer has gone**, also when Explorer was closed or restarted while a preview was shown. (folio-927.10, ADR 0736)
 
 ## [0.9.15] - 2026-12-21
 

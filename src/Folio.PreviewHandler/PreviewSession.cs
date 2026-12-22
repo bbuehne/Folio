@@ -45,6 +45,9 @@ internal sealed class PreviewSession : IWindowMessages
     /// <summary>The preview window (a child of Explorer's), or 0.</summary>
     public nint Window => _window;
 
+    /// <summary>True when the preview's window or the pane it is in no longer exists, although nobody called <see cref="Unload"/>.</summary>
+    public bool IsAbandoned => _window != 0 && (!NativeMethods.IsWindow(_window) || !NativeMethods.IsWindow(_parent));
+
     public int InitializeWithStream(nint stream)
     {
         if (_initialized)

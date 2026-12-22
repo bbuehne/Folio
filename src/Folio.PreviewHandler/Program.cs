@@ -103,6 +103,7 @@ internal static class Program
 
             using IDisposable idleCheck = loop.Every(TimeSpan.FromSeconds(Math.Max(1, options.Idle.TotalSeconds / 4)), () =>
             {
+                services.EndAbandoned();
                 if (services.LiveSessions > 0 || DateTime.UtcNow - services.LastActivityUtc < options.Idle)
                 {
                     return;

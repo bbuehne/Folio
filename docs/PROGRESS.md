@@ -4064,3 +4064,5 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `InstanceServerTests` (creation fails three times; shutdown while it keeps failing; the pauses).
 - Built: telling a `--wait` client that its documents were closed has a limit of 2 s, so a suspended client cannot hold up Folio's exit. Test: `InstanceServerTests` with a client that does not read.
 - Built: waiting for another build of the same LaTeX document ends after 6 minutes with a message. Test: `TectonicCompilerTests` with a held lock and a test clock.
+- Built: the Explorer preview process ends previews whose pane no longer exists, so its idle exit works when Explorer ended without unloading. Test: `PreviewHandlerUnitTests` with a pane window that is destroyed.
+- Not verified: a real Explorer or preview host that ends (not tried on purpose); a really suspended `folio --wait`; Windows really refusing a pipe instance.

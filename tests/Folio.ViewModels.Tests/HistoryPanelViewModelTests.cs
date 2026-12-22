@@ -518,6 +518,122 @@ public sealed class HistoryPanelViewModelTests : IDisposable
         Assert.Contains("It was read as UTF-16 LE", panel.StatusText, StringComparison.Ordinal);
     }
 
+    private static readonly byte[] Cafe1252 = [0x63, 0x61, 0x66, 0xE9, 0x0A]; // "café\n" in Windows-1252
+
+    /// <summary>Opens <paramref name="now"/>, stores <paramref name="version"/> as an outside write, and restores that version.</summary>
+    private async Task<(DocumentTabViewModel Tab, HistoryPanelViewModel Panel, FakePage Page)> RestoreIntoAsync(byte[] now, byte[] version, TextEncodingKind? reopenAs = null)
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.txt", now);
+        if (reopenAs is { } kind)
+        {
+            Assert.True(await tab.ReopenWithEncodingAsync(kind));
+        }
+
+        await AgentWritesAsync(tab, version, TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.RestoreAsync();
+        return (tab, panel, page);
+    }
+
+    [Fact]
+    public async Task Restore_of_a_utf8_version_into_a_windows1252_tab_puts_in_the_text_the_preview_showed()
+    {
+        (DocumentTabViewModel tab, HistoryPanelViewModel panel, FakePage page) = await RestoreIntoAsync(Cafe1252, Encoding.UTF8.GetBytes("olé café\n"));
+
+        Assert.Equal("olé café\n", Assert.Single(page.Versions).Text); // the preview
+        Assert.Equal("olé café\n", tab.Document.Text);
+        Assert.Equal(TextEncodingKind.Windows1252, tab.Document.Encoding.Kind);
+        Assert.Empty(_t.Dialogs.Confirms); // it says what it is, and it fits: nothing to ask
+        Assert.Contains("It was read as UTF-8, its own encoding", panel.StatusText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(TextEncodingKind.Utf8)]
+    [InlineData(TextEncodingKind.Utf16LittleEndian)]
+    [InlineData(TextEncodingKind.Utf16BigEndian)]
+    public async Task Restore_of_a_version_with_a_byte_order_mark_follows_it(TextEncodingKind kind)
+    {
+        Encoding encoding = kind switch
+        {
+            TextEncodingKind.Utf8 => new UTF8Encoding(true),
+            TextEncodingKind.Utf16LittleEndian => Encoding.Unicode,
+            _ => Encoding.BigEndianUnicode,
+        };
+        byte[] now = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("now\n")];
+        (DocumentTabViewModel tab, _, _) = await RestoreIntoAsync(now, [.. encoding.GetPreamble(), .. encoding.GetBytes("été!\n")]);
+
+        Assert.Equal("été!\n", tab.Document.Text);
+        Assert.Equal(DocumentEncoding.Utf16LeBom, tab.Document.Encoding);
+        Assert.Empty(_t.Dialogs.Confirms);
+    }
+
+    [Theory]
+    [InlineData("abcd\r\n")]
+    [InlineData("caf\u00E9 ok\n")]
+    public async Task Restore_of_eight_bit_text_of_even_length_into_a_utf16_tab_is_not_read_as_utf16(string text)
+    {
+        byte[] version = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes(text);
+        Assert.Equal(0, version.Length % 2); // valid UTF-16 too, as Chinese-looking nonsense
+        byte[] now = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("now\n")];
+        (DocumentTabViewModel tab, _, _) = await RestoreIntoAsync(now, version);
+
+        Assert.Equal(text, tab.Document.Text);
+        Assert.Equal(DocumentEncoding.Utf16LeBom, tab.Document.Encoding);
+    }
+
+    [Fact]
+    public async Task Restore_of_plain_ascii_into_a_windows1252_tab_says_nothing_about_encodings()
+    {
+        (DocumentTabViewModel tab, HistoryPanelViewModel panel, _) = await RestoreIntoAsync(Cafe1252, "plain\n"u8.ToArray());
+
+        Assert.Equal("plain\n", tab.Document.Text);
+        Assert.Equal(TextEncodingKind.Windows1252, tab.Document.Encoding.Kind);
+        Assert.DoesNotContain("read as", panel.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_of_text_the_tabs_encoding_cannot_hold_says_so_and_offers_to_change_the_encoding()
+    {
+        byte[] version = Encoding.UTF8.GetBytes("a → b\n");
+        _t.Dialogs.ConfirmAnswers.Enqueue(false);
+        (DocumentTabViewModel tab, HistoryPanelViewModel panel, FakePage page) = await RestoreIntoAsync(Cafe1252, version);
+
+        ConfirmRequest asked = Assert.Single(_t.Dialogs.Confirms);
+        Assert.Contains("Windows-1252 cannot represent", asked.Message, StringComparison.Ordinal);
+        Assert.Contains("U+2192", asked.Message, StringComparison.Ordinal);
+        Assert.Contains("UTF-8", asked.Message, StringComparison.Ordinal);
+        Assert.Equal("café\n", tab.Document.Text);
+        Assert.Empty(page.Replacements);
+        Assert.Equal("Not restored.", panel.StatusText);
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        await panel.RestoreAsync();
+        Assert.Equal("a → b\n", tab.Document.Text);
+        Assert.Equal(DocumentEncoding.Utf8, tab.Document.Encoding);
+        Assert.Equal("UTF-8", tab.EncodingDisplay);
+        Assert.Contains("The tab is UTF-8 now", panel.StatusText, StringComparison.Ordinal);
+        _t.Dialogs.ConfirmAnswers.Enqueue(true); // overwrite the outside write
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.Equal(version, File.ReadAllBytes(tab.FilePath!));
+    }
+
+    [Fact]
+    public async Task Restore_asks_which_reading_is_right_when_the_bytes_do_not_tell()
+    {
+        // "Ã©" and "é" in Windows-1252: detection sees damaged UTF-8, but the user reopened the file as Windows-1252.
+        byte[] version = [0xC3, 0xA9, 0x20, 0xE9, 0x0A];
+        _t.Dialogs.ChoiceAnswers.Enqueue("tab");
+        (DocumentTabViewModel tab, HistoryPanelViewModel panel, _) = await RestoreIntoAsync("now\n"u8.ToArray(), version, TextEncodingKind.Windows1252);
+
+        ChoiceRequest asked = Assert.Single(_t.Dialogs.Choices);
+        Assert.Equal(["detected", "tab"], asked.Options.Select(o => o.Id));
+        Assert.Equal("Ã© é\n", tab.Document.Text);
+        Assert.Contains("It was read as Windows-1252", panel.StatusText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Restore_of_a_binary_version_is_refused_with_a_message_and_restore_is_off_for_a_read_only_tab()
     {

@@ -67,7 +67,7 @@ public sealed partial class DocumentTabViewModel
     internal void NoteHistoryPanelOpen() => OnPropertyChanged(nameof(IsHistoryPanelOpen));
 
     /// <summary>
-    /// Restore (owner decision q41): makes <paramref name="target"/> (a version's text, in the tab's encoding) the buffer as an
+    /// Restore (owner decision q41): makes <paramref name="target"/> (a version's text, in the tab's encoding or, after the user agreed, one that can hold it) the buffer as an
     /// unsaved edit. Nothing is written to disk. With an editor page the change goes to the page first as one
     /// <c>doc.applyEdits</c> batch, which Monaco records as one undo step (Ctrl+Z puts the text back); Core takes it from the
     /// page's echo (ADR 0511), the same path as Replace in Files. Any edit after <paramref name="expectedBase"/> cancels it

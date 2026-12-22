@@ -166,7 +166,7 @@ Versions are kept on this computer only, in Folio's data folder (see [Where Foli
 - **Select one version** to see it in place of the editor, read-only. Markdown, CSV and TSV versions are rendered; other files, HTML included, are shown as text.
 - **Select two versions** (Ctrl+click, or Shift+arrow) to compare them side by side, the older on the left. F8 and Shift+F8 move between the changes; Esc closes the comparison. When two versions differ only in line endings or encoding, the panel says so.
 - **Compare with current** compares the selected version with the text in the tab now, saved or not. **Compare with previous** compares it with the version before it. Enter in the list also compares with current.
-- **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The version is read with the tab's encoding. If its bytes are not valid in that encoding, Folio asks before it puts the version in as text and says how it was read. That save is listed as "Restored".
+- **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The text is the one you see in the preview. If the version has another encoding than the tab, Folio says how it was read. It asks first when it cannot tell which encoding is right, and when the tab's encoding cannot hold the text; then it offers to change the tab's encoding too. That save is listed as "Restored".
 - **Clear this file's history** removes every version of this file, after asking. The file itself is not changed.
 
 When local history is off, or a change was too large to keep (over 512 MB), the panel says so above the list.

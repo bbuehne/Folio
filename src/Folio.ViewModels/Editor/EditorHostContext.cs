@@ -159,6 +159,15 @@ public sealed class EditorHostContext
     public IExternalLauncher? ExternalLauncher { get; init; }
 
     /// <summary>
+    /// Asks before a link of an HTML document opens the browser or mail program (ADR 0857); null refuses every such link. Set once
+    /// by the shell.
+    /// </summary>
+    public ExternalLinkConsent? LinkConsent { get; init; }
+
+    /// <summary>The sites whose links HTML documents open without asking (<c>html.openLinksWithoutAsking</c>). Any thread.</summary>
+    public IReadOnlyList<string> SitesOpenedWithoutAsking => Volatile.Read(ref _coreSettings).Html.OpenLinksWithoutAsking;
+
+    /// <summary>
     /// Fetches remote chart and map data for documents whose remote content is allowed (folio-7aq.20, ADR 0310); null
     /// refuses all remote data. Owned by the shell. Set once.
     /// </summary>

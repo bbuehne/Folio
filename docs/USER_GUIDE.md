@@ -324,7 +324,7 @@ There are eight pages. This is the Appearance page:
 | **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
-| **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |
+| **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
 | **Windows integration** | Offer Folio for Markdown, HTML, LaTeX, and text and config files in Open with, make Folio the default for Markdown, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
 | **Updates and about** | The version, Check for updates now, What's new in this version (the release notes in a read-only tab), check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
@@ -342,6 +342,14 @@ In a narrow window the page list becomes a drop-down:
 ![The Settings window when it is narrow](screenshots/m8/settings-narrow-light.png)
 
 **Your own preview stylesheet.** Put CSS in a file named `preview.css` in `%APPDATA%\Folio`, then turn on Settings > Preview > Use my preview stylesheet. It applies to rendered Markdown.
+
+**Links in HTML documents.** A link to a web site in a rendered HTML document does not open at once. Folio shows the site and the full address first, and you decide.
+
+- **Open** opens it this time.
+- **Always open links to** *site* also adds that exact site to a list, and later links to it open without a question. `http` and `https`, other ports and subdomains count as different sites. Only add sites you trust.
+- **Cancel** (also Enter and Escape) opens nothing. Folio then ignores that document's links for 30 seconds, so a page cannot keep asking. A line above the page says so.
+
+Email links are asked about every time. The question names the recipients and says whether the link also fills in a subject or a message. See and change the list in Settings > Privacy and security > Links that open without asking. Links in Markdown documents open directly, as before.
 
 **Remote content.** Markdown and HTML pages do not load images or other content from the web unless you allow it. If you do not allow it globally, a bar on the page lets you allow it for that one document. HTML scripts run by default, and a document can turn them off. That choice is not remembered after you close the tab.
 

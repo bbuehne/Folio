@@ -1,6 +1,6 @@
 # 0403. The HTML view never navigates away: clicked links go to the system browser or open in Folio, at most once a second
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended 2026-12-21 by [ADR 0857](0857-links-in-html-documents-ask-before-the-browser-opens.md): a web or mail link opens only after the user agreed to its address
 - **Date:** 2026-12-10
 - **Task:** folio-7kw.6
 
@@ -29,7 +29,9 @@ itself by script, meta refresh or form post, or open links in a loop.
 - Tested with a real WebView2 using trusted DevTools clicks: script navigations, `window.open`, form posts and meta
   refresh leave the view on its document and open nothing. Clicked links reach the recording launcher or opener, a second
   link inside one second is dropped, fragments scroll, and `ms-settings:`/`file:` links do nothing.
-- A page cannot open anything on its own. A user who clicks two links quickly loses the second one.
+- A page cannot open anything without a gesture. A user who clicks two links quickly loses the second one.
+- **Corrected 2026-12-21 (ADR 0857):** these two rules limit how often a link opens; they are not the user's agreement to its
+  address. The link prompt is.
 
 ## Alternatives considered
 

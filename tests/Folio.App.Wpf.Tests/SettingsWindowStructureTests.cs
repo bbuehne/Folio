@@ -100,6 +100,24 @@ public sealed class SettingsWindowStructureTests
         });
     }
 
+    /// <summary>The Privacy and security page lists the sites whose links open without asking (html.openLinksWithoutAsking, ADR 0857).</summary>
+    [Fact]
+    public void The_sites_opened_without_asking_are_on_the_privacy_page_with_their_list_controls()
+    {
+        WithWindow((model, window) =>
+        {
+            model.SelectedPage = model.Pages.First(p => p.Id == "privacy");
+            Lay(window);
+
+            SettingRowViewModel row = model.Rows["html.openLinksWithoutAsking"];
+            Assert.Equal("privacy", row.Info.PageId);
+            Assert.Equal(1, Logical(window).OfType<SettingCard>().Count(c => ReferenceEquals(c.Row, row)));
+            Assert.Equal("Add site to the sites opened without asking", AutomationProperties.GetName(ById<Button>(window, "Settings_LinkSitesAdd")));
+            ById<TextBox>(window, "Settings_LinkSitesNew");
+            ById<TextBlock>(window, "Settings_LinkSitesSummary");
+        });
+    }
+
     [Fact]
     public void Every_page_has_a_content_section()
     {

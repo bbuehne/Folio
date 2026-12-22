@@ -52,6 +52,13 @@ public sealed record HtmlSettings
     /// an HTML page can run script, so letting it reach the network is a bigger step than showing a remote image.
     /// </summary>
     public bool AllowRemoteContent { get; init; }
+
+    /// <summary>
+    /// The sites whose links HTML documents open in the browser without asking (<c>html.openLinksWithoutAsking</c>, ADR 0857).
+    /// Default empty: Folio asks for every link. Each entry is one exact site: scheme, host and port. See
+    /// <c>ExternalLink.ValidateSite</c> for the rules.
+    /// </summary>
+    public StringListSetting OpenLinksWithoutAsking { get; init; } = StringListSetting.Empty;
 }
 
 /// <summary>Editor basics (Monaco).</summary>

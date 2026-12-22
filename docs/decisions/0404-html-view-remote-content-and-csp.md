@@ -27,6 +27,8 @@ them (ADR 0234). A rendered page fetching from the network reveals that the docu
 
 - A first version also left `https:` out of the CSP while remote content was off. Chromium then dropped the requests
   before the filter saw them, so the bar never appeared. Found by the real-WebView2 test and fixed in commit e226d5d.
+- **Corrected 2026-12-21 (ADR 0857):** blocking remote content covers the requests of the page, not its links, so it is not a complete
+  boundary around the page by itself. Links ask the user first (ADR 0857).
 - **Known gap:** the filter cannot resolve names, so a public DNS name that resolves to a private address is passed on
   once remote content is allowed. Same limit as the Markdown preview. Remote content stays off unless the user allows it.
 - The sandbox's missing `allow-downloads` stops downloads before `DownloadStarting` fires. The handler stays as a second gate.

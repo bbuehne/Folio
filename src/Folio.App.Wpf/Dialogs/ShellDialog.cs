@@ -11,7 +11,19 @@ namespace Folio.App.Wpf.Dialogs;
 /// <param name="Result">Value returned when the button is pressed.</param>
 /// <param name="IsDefault">Pressed by Enter.</param>
 /// <param name="IsCancel">Pressed by Escape and by closing the dialog.</param>
-internal sealed record DialogButton(string Text, string AutomationId, object Result, bool IsDefault = false, bool IsCancel = false);
+internal sealed record DialogButton(string Text, string AutomationId, object Result, bool IsDefault = false, bool IsCancel = false)
+{
+    /// <summary>
+    /// True for a button that must not be pressed by accident (ADR 0857): <see cref="Text"/> is shown as it is, with no access key,
+    /// and the button is enabled only once the dialog has been on screen for <see cref="ShellDialog.GuardTime"/>.
+    /// </summary>
+    public bool IsGuarded { get; init; }
+}
+
+/// <summary>An address a <see cref="ShellDialog"/> asks about (ADR 0857).</summary>
+/// <param name="Heading">The part to look at first, shown large: the site or the recipient.</param>
+/// <param name="Address">The whole address, in a read-only box that scrolls and can be selected and copied.</param>
+internal sealed record DialogAddress(string Heading, string Address);
 
 /// <summary>A one-line text box in a <see cref="ShellDialog"/> (the workspace's name prompts, folio-y2u.1).</summary>
 /// <param name="InitialText">Text in the box when the dialog opens.</param>
@@ -26,11 +38,14 @@ internal sealed record DialogTextInput(string InitialText, int SelectionLength, 
 /// </summary>
 internal sealed class ShellDialog : Window
 {
+    /// <summary>How long a guarded button stays disabled after the dialog appeared, so that a second click meant for the page behind it does nothing.</summary>
+    internal static readonly TimeSpan GuardTime = TimeSpan.FromMilliseconds(700);
+
     private readonly object _cancelResult;
 
     private readonly TextBox? _input;
 
-    private ShellDialog(string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons, bool stackButtons, DialogTextInput? input = null)
+    private ShellDialog(string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons, bool stackButtons, DialogTextInput? input = null, DialogAddress? address = null)
     {
         _cancelResult = buttons.Single(b => b.IsCancel).Result;
         Result = _cancelResult;
@@ -55,6 +70,36 @@ internal sealed class ShellDialog : Window
             AutomationProperties.SetAutomationId(list, "DialogItems");
             AutomationProperties.SetName(list, "Documents");
             root.Children.Add(list);
+        }
+
+        if (address is not null)
+        {
+            var heading = new TextBlock
+            {
+                Text = address.Heading,
+                FontSize = 20,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 120,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 0, 8),
+            };
+            AutomationProperties.SetAutomationId(heading, "DialogAddressHeading");
+            root.Children.Insert(0, heading);
+            var box = new TextBox
+            {
+                Text = address.Address,
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
+                Width = 480,
+                MaxHeight = 140,
+                Margin = new Thickness(0, 0, 0, 4),
+            };
+            AutomationProperties.SetAutomationId(box, "DialogAddress");
+            AutomationProperties.SetName(box, "Full address");
+            root.Children.Add(box);
         }
 
         TextBlock? error = null;
@@ -98,6 +143,11 @@ internal sealed class ShellDialog : Window
                 Margin = stackButtons ? new Thickness(0, 0, 0, 6) : new Thickness(8, 0, 0, 0),
             };
             AutomationProperties.SetAutomationId(button, spec.AutomationId);
+            if (spec.IsGuarded)
+            {
+                Guard(button, spec.Text);
+            }
+
             if (stackButtons)
             {
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -115,6 +165,17 @@ internal sealed class ShellDialog : Window
                 DialogResult = true;
             };
             buttonRow.Children.Add(button);
+            if (address is not null && spec.IsCancel)
+            {
+                Loaded += (_, _) =>
+                {
+                    // On Cancel, so Space cancels too. Never in no-activate mode: moving the focus takes the foreground (ADR 0114).
+                    if (!Services.ShellActivation.IsQuiet)
+                    {
+                        button.Focus();
+                    }
+                };
+            }
         }
 
         root.Children.Add(buttonRow);
@@ -138,6 +199,24 @@ internal sealed class ShellDialog : Window
             _input.TextChanged += (_, _) => Check();
             Check();
         }
+    }
+
+    /// <summary>Shows <paramref name="text"/> literally and keeps the button disabled until <see cref="GuardTime"/> after the dialog appeared.</summary>
+    private void Guard(Button button, string text)
+    {
+        button.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(button, text);
+        button.IsEnabled = false;
+        ContentRendered += (_, _) =>
+        {
+            var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal, Dispatcher) { Interval = GuardTime };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                button.IsEnabled = true;
+            };
+            timer.Start();
+        };
     }
 
     /// <summary>The text box's text when the dialog has one.</summary>
@@ -180,6 +259,10 @@ internal sealed class ShellDialog : Window
     {
         return ShowCore(new ShellDialog(title, message, items, buttons, stackButtons), owner);
     }
+
+    /// <summary>Shows a dialog about an address (ADR 0857): its main part large, the whole address in a box, the buttons in a column.</summary>
+    public static object ShowWithAddress(Window? owner, string title, string message, DialogAddress address, IReadOnlyList<DialogButton> buttons) =>
+        ShowCore(new ShellDialog(title, message, null, buttons, stackButtons: true, address: address), owner);
 
     private static object ShowCore(ShellDialog dialog, Window? owner)
     {

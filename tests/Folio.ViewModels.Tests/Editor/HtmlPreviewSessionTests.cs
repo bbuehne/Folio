@@ -25,6 +25,9 @@ public sealed class HtmlPreviewSessionTests : IDisposable
     private readonly FakeTimeProvider _time = new();
     private readonly RecordingLauncher _launcher = new();
     private readonly RecordingOpener _opener = new();
+    private readonly List<string> _remembered = [];
+    private FakeLinkPrompt? _prompt = new();
+    private bool _rememberWorks = true;
     private readonly List<HtmlViewState> _states = [];
     private EditorHostContext? _context;
     private HtmlPreviewSession? _session;
@@ -60,6 +63,7 @@ public sealed class HtmlPreviewSessionTests : IDisposable
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, new CommandRegistry(), "en-US")
         {
             ExternalLauncher = _launcher,
+            LinkConsent = _prompt is null ? null : new ExternalLinkConsent(_prompt, site => { _remembered.Add(site); return _rememberWorks; }),
             LinkOpener = _opener,
         };
         _session = new HtmlPreviewSession(tab, _context, _dispatcher, NullLogger.Instance, new HtmlPreviewSessionOptions { TimeProvider = _time });
@@ -372,6 +376,7 @@ public sealed class HtmlPreviewSessionTests : IDisposable
     public async Task External_links_need_a_gesture_and_are_rate_limited()
     {
         await StartAsync();
+        _prompt!.Answer = ExternalLinkChoice.Open; // the prompt has its own tests below
         var url = new Uri("https://example.com/page");
         Assert.Equal(HtmlLinkOutcome.Refused, await Session.FollowLinkAsync(url, UserNavigationAction.OpenExternal, isUserInitiated: false));
         Assert.Empty(_launcher.Opened);
@@ -381,6 +386,165 @@ public sealed class HtmlPreviewSessionTests : IDisposable
         Assert.Equal(HtmlLinkOutcome.OpenedExternally, await Session.FollowLinkAsync(url, UserNavigationAction.OpenExternal, isUserInitiated: true));
         Assert.Equal([url, url], _launcher.Opened);
         Assert.Equal(HtmlLinkOutcome.Refused, await Session.FollowLinkAsync(url, UserNavigationAction.Block, isUserInitiated: true));
+    }
+
+    private Task<HtmlLinkOutcome> ClickAsync(string url) =>
+        Session.FollowLinkAsync(new Uri(url), UserNavigationAction.OpenExternal, isUserInitiated: true);
+
+    [Fact]
+    public async Task A_link_opens_only_after_the_user_agreed_to_the_address_shown()
+    {
+        DocumentTabViewModel tab = await StartAsync();
+        _prompt!.Answer = ExternalLinkChoice.Cancel;
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://example.com/?q=text#x"));
+        Assert.Empty(_launcher.Opened);
+        ExternalLinkRequest asked = Assert.Single(_prompt.Asked);
+        Assert.Equal("https://example.com", asked.Heading);
+        Assert.Equal("https://example.com/?q=text#x", asked.Address);
+        Assert.Equal("Always open links to https://example.com", asked.AlwaysLabel);
+        Assert.Contains(tab.Title, asked.Message, StringComparison.Ordinal);
+
+        _time.Advance(ExternalLinkGate.QuietAfterCancel);
+        _prompt.Answer = ExternalLinkChoice.Open;
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("https://example.com/?q=text#x"));
+        Assert.Equal("https://example.com/?q=text#x", _launcher.Opened.Single().AbsoluteUri);
+        Assert.Empty(_remembered);
+    }
+
+    [Fact]
+    public async Task Without_a_prompt_no_link_leaves_folio()
+    {
+        _prompt = null;
+        await StartAsync();
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://example.com/"));
+        Assert.Empty(_launcher.Opened);
+    }
+
+    [Fact]
+    public async Task After_a_cancel_the_document_is_quiet_for_a_while_and_says_so()
+    {
+        await StartAsync();
+        _prompt!.Answer = ExternalLinkChoice.Cancel;
+        await ClickAsync("https://example.com/");
+        Assert.Null(Session.Notice);
+        _time.Advance(ExternalLinkGate.QuietAfterCancel - TimeSpan.FromSeconds(1));
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://other.example/"));
+        Assert.Single(_prompt.Asked);
+        Assert.Contains("ignored", Session.Notice, StringComparison.Ordinal);
+
+        _time.Advance(ExternalLinkGate.QuietAfterCancel);
+        Assert.Null(Session.Notice);
+        await ClickAsync("https://other.example/");
+        Assert.Equal(2, _prompt.Asked.Count);
+    }
+
+    [Fact]
+    public async Task One_prompt_at_a_time_and_links_that_arrive_meanwhile_are_dropped()
+    {
+        await StartAsync();
+        string host = Session.State.Host!;
+        var answer = new TaskCompletionSource<ExternalLinkChoice>();
+        _prompt!.Pending = answer.Task;
+        Task<HtmlLinkOutcome> first = ClickAsync("https://example.com/1");
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://example.com/2"));
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(HtmlLinkOutcome.Refused, await Session.FollowLinkAsync(new Uri($"https://{host}/other.html"), UserNavigationAction.OpenInFolio, isUserInitiated: true));
+        Assert.Empty(_opener.Opened);
+
+        answer.SetResult(ExternalLinkChoice.Open);
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await first);
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://example.com/3")); // the second starts again at the answer
+        Assert.Equal("https://example.com/1", _launcher.Opened.Single().AbsoluteUri);
+        Assert.Single(_prompt.Asked);
+    }
+
+    [Fact]
+    public async Task Always_stores_the_exact_site_and_later_links_to_it_open_without_asking()
+    {
+        await StartAsync();
+        _prompt!.Answer = ExternalLinkChoice.AlwaysOpenSite;
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("https://example.com:8443/a"));
+        Assert.Equal(["https://example.com:8443"], _remembered);
+
+        _context!.UpdateSettings(FolioSettings.Defaults with { Html = FolioSettings.Defaults.Html with { OpenLinksWithoutAsking = [.. _remembered] } });
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("https://example.com:8443/b"));
+        Assert.Single(_prompt.Asked);
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("https://example.com:8443/c")); // still at most one a second
+
+        _prompt.Answer = ExternalLinkChoice.Cancel;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HtmlLinkOutcome.Refused, await ClickAsync("http://example.com:8443/b"));
+        Assert.Equal(2, _prompt.Asked.Count);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("https://example.com:8443/d")); // the quiet time is about asking
+    }
+
+    [Fact]
+    public async Task A_site_that_cannot_be_saved_is_still_opened_once_and_the_view_says_so()
+    {
+        await StartAsync();
+        _rememberWorks = false;
+        _prompt!.Answer = ExternalLinkChoice.AlwaysOpenSite;
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("https://example.com/"));
+        Assert.Contains("could not be added", Session.Notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_mail_link_is_always_asked_about_and_offers_no_always()
+    {
+        await StartAsync();
+        _prompt!.Answer = ExternalLinkChoice.Open;
+        Assert.Equal(HtmlLinkOutcome.OpenedExternally, await ClickAsync("mailto:a@example.com?body=secret"));
+        ExternalLinkRequest asked = Assert.Single(_prompt.Asked);
+        Assert.Null(asked.AlwaysLabel);
+        Assert.Equal("a@example.com", asked.Heading);
+        Assert.Contains("body", asked.Message, StringComparison.Ordinal);
+        Assert.Contains("body=secret", asked.Address, StringComparison.Ordinal);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await ClickAsync("mailto:a@example.com");
+        Assert.Equal(2, _prompt.Asked.Count);
+        Assert.Empty(_remembered);
+    }
+
+    [Fact]
+    public async Task A_tab_closed_while_the_prompt_is_open_opens_nothing()
+    {
+        await StartAsync();
+        var answer = new TaskCompletionSource<ExternalLinkChoice>();
+        _prompt!.Pending = answer.Task;
+        Task<HtmlLinkOutcome> link = ClickAsync("https://example.com/");
+        Session.Dispose();
+        answer.SetResult(ExternalLinkChoice.Open);
+        Assert.Equal(HtmlLinkOutcome.Refused, await link);
+        Assert.Empty(_launcher.Opened);
+    }
+
+    [Fact]
+    public async Task A_link_to_a_file_of_the_folder_that_carries_more_than_its_name_is_not_followed()
+    {
+        await StartAsync();
+        string host = Session.State.Host!;
+        Uri document = Session.State.DocumentUri!;
+        Assert.Equal(UserNavigationAction.Block, UserContentPolicy.ClassifyNavigation($"https://{host}/other.html?data", document));
+        await Session.FollowLinkAsync(new Uri($"https://{host}/other.html#data"), UserNavigationAction.OpenInFolio, isUserInitiated: true);
+        Assert.Equal(Path.Combine(Folder, "other.html"), _opener.Opened.Single().Path, ignoreCase: true); // only an existing file's path
+        Assert.Empty(_prompt!.Asked);
+    }
+
+    [Fact]
+    public void Remembering_a_site_adds_its_one_form_once_and_never_overfills_the_list()
+    {
+        using var h = new SettingsHarness();
+        Assert.True(ExternalLinkSites.Remember(h.Store, "https://Example.com/"));
+        Assert.True(ExternalLinkSites.Remember(h.Store, "https://example.com"));
+        Assert.Equal(["https://example.com"], h.Store.Current.Html.OpenLinksWithoutAsking);
+        Assert.False(ExternalLinkSites.Remember(h.Store, "mailto:a@example.com"));
+
+        h.Store.Update(s => s with { Html = s.Html with { OpenLinksWithoutAsking = StringListSetting.From(Enumerable.Range(0, ExternalLink.MaxSites).Select(i => $"https://s{i}.example")) } });
+        Assert.False(ExternalLinkSites.Remember(h.Store, "https://one-more.example"));
+        Assert.Equal(ExternalLink.MaxSites, h.Store.Current.Html.OpenLinksWithoutAsking.Count);
     }
 
     [Fact]
@@ -433,6 +597,21 @@ public sealed class HtmlPreviewSessionTests : IDisposable
 
         Session.ReportViewZoom(1.25); // back to the setting: the tab follows it again
         Assert.Null(tab.ContentZoom);
+    }
+
+    private sealed class FakeLinkPrompt : IExternalLinkPrompt
+    {
+        public List<ExternalLinkRequest> Asked { get; } = [];
+
+        public ExternalLinkChoice Answer { get; set; }
+
+        public Task<ExternalLinkChoice>? Pending { get; set; }
+
+        public Task<ExternalLinkChoice> AskAsync(ExternalLinkRequest request)
+        {
+            Asked.Add(request);
+            return Pending ?? Task.FromResult(Answer);
+        }
     }
 
     private sealed class RecordingLauncher : IExternalLauncher

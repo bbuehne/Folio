@@ -1,4 +1,6 @@
 using Folio.Core.Watching;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.Core.Latex;
 
@@ -18,11 +20,13 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
     private readonly FileChangeMonitor _monitor;
     private readonly Dictionary<string, List<Action>> _callbacks = new(PathPolicy.Comparer);
     private readonly object _gate = new();
+    private readonly ILogger _log;
     private readonly Task _loop;
 
-    public FileChangeMonitorDependencyWatcher(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null)
+    public FileChangeMonitorDependencyWatcher(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null, ILogger? log = null)
     {
-        _monitor = new FileChangeMonitor(options, timeProvider);
+        _log = log ?? NullLogger.Instance;
+        _monitor = new FileChangeMonitor(options, timeProvider, log);
         _loop = Task.Run(ReadEventsAsync);
     }
 
@@ -122,9 +126,10 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
                 {
                     target();
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     // A subscriber's failure must not stop change delivery to the others.
+                    _log.LogError(ex, "Handling a change of the dependency {Path} failed", change.Path);
                 }
             }
         }

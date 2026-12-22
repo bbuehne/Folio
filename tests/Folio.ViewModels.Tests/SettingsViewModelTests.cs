@@ -840,9 +840,39 @@ public sealed class SettingsViewModelTests
         vm.HistoryMaxAgeDaysText = "7";
         vm.HistoryMaxVersionsText = "50";
         vm.HistoryMaxTotalMibText = "64";
+        vm.CommitHistoryLimitsCommand.Execute(null); // leaving the field (folio-yzu.4)
 
         Assert.Equal(new HistorySettings { Enabled = false, MaxAgeDays = 7, MaxVersionsPerFile = 50, MaxTotalBytes = 64L * 1024 * 1024 }, h.Store.Current.History);
         Assert.Null(vm.HistoryMaxTotalError);
+    }
+
+    [Fact]
+    public void Typing_a_history_limit_writes_nothing_until_the_field_is_left()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        foreach (string typed in new[] { "", "1", "15", "150" })
+        {
+            vm.HistoryMaxAgeDaysText = typed;
+            vm.HistoryMaxVersionsText = typed;
+            vm.HistoryMaxTotalMibText = typed;
+            Assert.Equal(new HistorySettings(), h.Store.Current.History); // a clean-up now would delete by "1", "15", ...
+        }
+
+        h.Store.Update(s => s with { Theme = Folio.Core.Settings.ThemeMode.Dark }); // something else changed: the typing stays
+        Assert.Equal("150", vm.HistoryMaxAgeDaysText);
+        Assert.Equal(new HistorySettings(), h.Store.Current.History);
+
+        vm.CommitHistoryLimitsCommand.Execute(null);
+        Assert.Equal(new HistorySettings { MaxAgeDays = 150, MaxVersionsPerFile = 150, MaxTotalBytes = 150L * 1024 * 1024 }, h.Store.Current.History);
+        Assert.Equal("150", vm.HistoryMaxAgeDaysText);
+
+        // Nothing typed since: leaving the field again writes nothing, not even over a value changed in the file meanwhile.
+        h.Store.Update(s => s with { History = s.History with { MaxAgeDays = 60 } });
+        vm.CommitHistoryLimitsCommand.Execute(null);
+        Assert.Equal(60, h.Store.Current.History.MaxAgeDays);
+        Assert.Equal("60", vm.HistoryMaxAgeDaysText);
     }
 
     [Theory]
@@ -855,6 +885,7 @@ public sealed class SettingsViewModelTests
         using SettingsViewModel vm = Create(h);
 
         typeof(SettingsViewModel).GetProperty(property)!.SetValue(vm, text);
+        vm.CommitHistoryLimitsCommand.Execute(null);
 
         string? error = property switch
         {

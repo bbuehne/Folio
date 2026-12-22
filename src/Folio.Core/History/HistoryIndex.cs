@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
+using Folio.Core.IO;
 
 namespace Folio.Core.History;
 
@@ -200,7 +201,7 @@ internal static class HistoryIndex
             parsed = new IndexLine(null, raw.ToArray(), when.ToUniversalTime(), hash);
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (TolerantJson.IsMalformed(ex))
         {
             return false;
         }

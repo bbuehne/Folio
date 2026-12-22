@@ -12,7 +12,7 @@ namespace Folio.ViewModels.History;
 /// The History panel of one tab (local history, ADR 0833 and its panel addendum): the versions Folio kept of the tab's file,
 /// newest first. Selecting one shows it read-only in the editor page (rendered for Markdown, CSV and TSV, else as text);
 /// selecting two, or "Compare with current" / "Compare with previous", shows a read-only diff. "Restore" puts a version into the
-/// tab as an unsaved change (one undo step, owner decision q41); "Clear this file's history" removes the file's versions after
+/// tab as an unsaved change (one undo step, owner decision q41), as the text the preview showed (folio-yzu.4); "Clear this file's history" removes the file's versions after
 /// a confirmation. The list follows new versions as the recorder stores them.
 /// </summary>
 /// <remarks>
@@ -243,7 +243,7 @@ public sealed class HistoryPanelViewModel : ObservableObject
 
     /// <summary>
     /// "Restore" (owner decision q41): the selected version's text becomes the tab's text as an unsaved change, one undo step.
-    /// It is decoded with the tab's encoding; bytes that are not valid in it are offered as text with a note (asked first),
+    /// It is decoded with the detection rules, as the preview is; when that does not settle it, or the tab's encoding cannot hold the text, it asks first (<see cref="VersionReading"/>),
     /// never put in silently. The file is written only when the user saves; that save is recorded as "Restored".
     /// </summary>
     public Task RestoreAsync() => _selected is [{ HasContent: true } item] ? Track(RestoreCoreAsync(item)) : Task.CompletedTask;
@@ -625,43 +625,10 @@ public sealed class HistoryPanelViewModel : ObservableObject
 
             TextDocument expected = _tab.Document;
             DocumentEncoding encoding = expected.Encoding;
-            DocumentLoadResult asTab = await Task.Run(() => DocumentCodec.Decode(bytes, options: new DocumentLoadOptions { ForcedEncoding = encoding.Kind })).ConfigureAwait(true);
-            string text;
-            string note = string.Empty;
-            if (asTab is { Status: DocumentLoadStatus.Loaded, Document: { ReadOnlyReason: not ReadOnlyReason.InvalidEncodedData } decoded })
+            VersionReading reading = await Task.Run(() => VersionReading.Of(bytes, encoding)).ConfigureAwait(true);
+            if (await ChooseTextAsync(item, reading, encoding).ConfigureAwait(true) is not { } chosen)
             {
-                text = decoded.Text;
-            }
-            else
-            {
-                // Not valid in the tab's encoding: offer it as text read with the detection rules, and say so (never silently).
-                DocumentLoadResult detected = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
-                if (detected is not { Status: DocumentLoadStatus.Loaded, Document: { } other })
-                {
-                    await _dialogs.ShowErrorAsync(
-                        "Cannot restore this version",
-                        $"The version from {item.Label} is not text (it looks like binary data), so it cannot be put into \"{_tab.Title}\". Nothing was changed.").ConfigureAwait(true);
-                    StatusText = "Not restored: the version is not text.";
-                    return;
-                }
-
-                bool lossy = other.ReadOnlyReason == ReadOnlyReason.InvalidEncodedData;
-                string readAs = lossy
-                    ? $"read as {other.Encoding.DisplayName}, with the bytes that cannot be read shown as “�”"
-                    : $"read as {other.Encoding.DisplayName}";
-                bool proceed = await _dialogs.ConfirmAsync(new ConfirmRequest(
-                    "Restore as text?",
-                    $"The version from {item.Label} is not valid {encoding.DisplayName}, the encoding of \"{_tab.Title}\". Folio can put it into the tab as text {readAs}. " +
-                    $"It becomes an unsaved change; saving writes it as {encoding.DisplayName}.",
-                    "Restore as text")).ConfigureAwait(true);
-                if (!proceed)
-                {
-                    StatusText = "Not restored.";
-                    return;
-                }
-
-                text = other.Text;
-                note = $" It was read as {other.Encoding.DisplayName} because it is not valid {encoding.DisplayName}.";
+                return; // the status line says why
             }
 
             if (!ReferenceEquals(_tab.Document, expected))
@@ -671,11 +638,11 @@ public sealed class HistoryPanelViewModel : ObservableObject
             }
 
             CloseView(); // show the editor again: the restored text is what the user wants to see
-            TextDocument target = TextDocument.Create(text, encoding, expected.NewLineEnding, expected.Disk);
+            TextDocument target = TextDocument.Create(chosen.Text, chosen.Encoding, expected.NewLineEnding, expected.Disk);
             PageEditOutcome outcome = await _tab.RestoreVersionAsync(expected, target).ConfigureAwait(true);
             StatusText = outcome switch
             {
-                PageEditOutcome.Applied => $"Restored the version from {item.Label} as an unsaved change.{note} Save to keep it; Ctrl+Z undoes it.",
+                PageEditOutcome.Applied => $"Restored the version from {item.Label} as an unsaved change.{chosen.Note} Save to keep it; Ctrl+Z undoes it.",
                 PageEditOutcome.Overtaken => "Not restored: the document changed meanwhile. Your edit is kept.",
                 PageEditOutcome.Busy => "Not restored: the editor was busy. Try again.",
                 _ => "Not restored: the editor did not take the change. Nothing was changed.",
@@ -685,6 +652,98 @@ public sealed class HistoryPanelViewModel : ObservableObject
         {
             SetBusy(false);
         }
+    }
+
+    /// <summary>What Restore puts into the tab, the encoding the tab has afterwards, and what the status line adds.</summary>
+    private sealed record RestoredText(string Text, DocumentEncoding Encoding, string Note);
+
+    /// <summary>
+    /// The text of a version to put into a tab in <paramref name="tab"/> (folio-yzu.4): what the preview showed, unless the bytes do
+    /// not settle it and the user picks the other reading. Asks when the version is not valid in the tab's encoding, and when that
+    /// encoding cannot hold the text: then the tab's encoding changes with it (what Save with Encoding would do) or nothing does. Null
+    /// when nothing is to be restored; <see cref="StatusText"/> says why.
+    /// </summary>
+    private async Task<RestoredText?> ChooseTextAsync(HistoryItemViewModel item, VersionReading reading, DocumentEncoding tab)
+    {
+        if (reading.Kind == VersionReadingKind.NotText)
+        {
+            await _dialogs.ShowErrorAsync(
+                "Cannot restore this version",
+                $"The version from {item.Label} is not text (it looks like binary data), so it cannot be put into \"{_tab.Title}\". Nothing was changed.").ConfigureAwait(true);
+            StatusText = "Not restored: the version is not text.";
+            return null;
+        }
+
+        if (reading.Kind == VersionReadingKind.Same)
+        {
+            return new RestoredText(reading.InTabEncoding!.Text, tab, string.Empty);
+        }
+
+        if (reading.Kind == VersionReadingKind.Ambiguous)
+        {
+            var options = new List<ChoiceOption>();
+            if (reading.Detected is { } guess)
+            {
+                options.Add(new ChoiceOption("detected", $"As shown in the preview: {guess.Encoding.DisplayName}{(reading.IsDetectedLossy ? ", unreadable bytes shown as �" : string.Empty)}"));
+            }
+
+            options.Add(new ChoiceOption("tab", $"As {tab.DisplayName}, the encoding of the tab"));
+            string? answer = await _dialogs.PickChoiceAsync(new ChoiceRequest(
+                "Restore as text?",
+                $"Folio cannot tell which encoding the version from {item.Label} has, and the encodings give different text. Read it:",
+                options)).ConfigureAwait(true);
+            switch (answer)
+            {
+                case "tab":
+                    return new RestoredText(reading.InTabEncoding!.Text, tab, $" It was read as {tab.DisplayName}.");
+                case "detected":
+                    break;
+                default:
+                    StatusText = "Not restored.";
+                    return null;
+            }
+        }
+
+        TextDocument detected = reading.Detected!;
+        string readAs = reading.IsDetectedLossy
+            ? $"read as {detected.Encoding.DisplayName}, with the bytes that cannot be read shown as “�”"
+            : $"read as {detected.Encoding.DisplayName}";
+        EncodingFitReport fit = await Task.Run(() => detected.FindUnrepresentable(tab)).ConfigureAwait(true);
+        if (!fit.Fits)
+        {
+            DocumentEncoding other = detected.FindUnrepresentable(detected.Encoding).Fits ? detected.Encoding : DocumentEncoding.Utf8;
+            bool change = await _dialogs.ConfirmAsync(new ConfirmRequest(
+                "Restore and change the encoding?",
+                $"The version from {item.Label}, {readAs}, does not fit the encoding of \"{_tab.Title}\". {fit.Describe(tab)} " +
+                $"Folio can restore it and change the encoding of the tab to {other.DisplayName}. It becomes an unsaved change; saving writes the file as {other.DisplayName}.",
+                "Restore and change")).ConfigureAwait(true);
+            if (!change)
+            {
+                StatusText = "Not restored.";
+                return null;
+            }
+
+            return new RestoredText(detected.Text, other, $" The tab is {other.DisplayName} now, because {tab.DisplayName} cannot hold this text.");
+        }
+
+        if (reading.Kind != VersionReadingKind.NotValidInTab)
+        {
+            string own = reading.Kind == VersionReadingKind.OwnEncoding ? ", its own encoding" : string.Empty;
+            return new RestoredText(detected.Text, tab, $" It was read as {detected.Encoding.DisplayName}{own}; saving writes {tab.DisplayName}.");
+        }
+
+        bool proceed = await _dialogs.ConfirmAsync(new ConfirmRequest(
+            "Restore as text?",
+            $"The version from {item.Label} is not valid {tab.DisplayName}, the encoding of \"{_tab.Title}\". Folio can put it into the tab as text {readAs}. " +
+            $"It becomes an unsaved change; saving writes it as {tab.DisplayName}.",
+            "Restore as text")).ConfigureAwait(true);
+        if (!proceed)
+        {
+            StatusText = "Not restored.";
+            return null;
+        }
+
+        return new RestoredText(detected.Text, tab, $" It was read as {detected.Encoding.DisplayName} because it is not valid {tab.DisplayName}.");
     }
 
     private async Task ClearCoreAsync()

@@ -235,6 +235,48 @@ public sealed class HistoryRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Maintenance_runs_when_an_eighth_of_the_size_cap_was_stored_since_the_last_pass()
+    {
+        _store.Options = new HistoryOptions { MaxTotalBytes = 800 };
+        HistoryRecorder recorder = Recorder();
+
+        recorder.Capture(Version(new string('a', 60)));
+        await recorder.WhenIdleAsync(Ct);
+        Assert.Equal(0, _store.Maintenances);
+
+        _store.Script.Enqueue(_ => new HistoryRecordResult(HistoryRecordStatus.Stored, null, BlobWritten: false, null));
+        recorder.Capture(Version(new string('b', 90))); // content the store already had: it takes no space
+        await recorder.WhenIdleAsync(Ct);
+        Assert.Equal(0, _store.Maintenances);
+
+        recorder.Capture(Version(new string('c', 40))); // 100 bytes since the start
+        await recorder.WhenIdleAsync(Ct);
+        Assert.Equal(1, _store.Maintenances);
+
+        recorder.Capture(Version(new string('d', 60))); // counted from the pass
+        await recorder.WhenIdleAsync(Ct);
+        Assert.Equal(1, _store.Maintenances);
+    }
+
+    [Fact]
+    public async Task Maintenance_does_not_wait_for_an_empty_queue_once_a_quarter_of_the_cap_was_stored()
+    {
+        _store.Options = new HistoryOptions { MaxTotalBytes = 400 };
+        HistoryRecorder recorder = Recorder();
+        _store.Hold = true;
+        for (int i = 0; i < 6; i++)
+        {
+            recorder.Capture(Version(new string((char)('0' + i), 60)));
+        }
+
+        _store.ReleaseAll();
+        await recorder.WhenIdleAsync(Ct);
+
+        // 60, 120 (over a quarter: now), 180, 240 (now), ...: writes that never stop cannot grow history without limit.
+        Assert.Equal("01m23m45m", string.Concat(_store.Log.Select(l => l[0])));
+    }
+
+    [Fact]
     public async Task Maintenance_runs_on_request_and_once_per_interval_on_the_clock()
     {
         HistoryRecorder recorder = Recorder(new HistoryRecorderOptions { MaintenanceInterval = TimeSpan.FromHours(1) });

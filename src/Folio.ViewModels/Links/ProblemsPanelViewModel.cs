@@ -432,7 +432,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
 
         if (snapshot.DocumentsWithTruncatedLinks > 0)
         {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{Plural(snapshot.DocumentsWithTruncatedLinks, "file has", "files have")} more than {limits.MaxLinksPerDocument:N0} links; the rest were not checked."));
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"In {Plural(snapshot.DocumentsWithTruncatedLinks, "file", "files")} not every link was checked: {(snapshot.DocumentsWithTruncatedLinks == 1 ? "it has" : "they have")} more than {limits.MaxLinksPerDocument:N0} links, or links nested or repeated beyond what Folio follows."));
         }
 
         if (snapshot.ProblemsNotKept > 0)

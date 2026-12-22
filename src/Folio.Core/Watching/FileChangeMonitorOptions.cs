@@ -84,6 +84,27 @@ public sealed record FileChangeMonitorOptions
     public TimeSpan WatcherRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Longest pause before a watcher that keeps failing right after it starts is started again (folio-yzu.4): the pause begins at
+    /// <see cref="WatcherRetryInterval"/> and doubles. The paths are polled meanwhile.
+    /// </summary>
+    public TimeSpan MaxWatcherRetryInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Pause before the monitor restarts after its processing loop failed with an unexpected exception (folio-yzu.4); doubles per
+    /// failure in a row up to <see cref="MaxRestartDelay"/>.
+    /// </summary>
+    public TimeSpan InitialRestartDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Longest pause between restarts: a fault that stays costs one attempt this often.</summary>
+    public TimeSpan MaxRestartDelay { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Failures in a row after which <see cref="WatchingStateChanged"/> says that nothing is watched.</summary>
+    public int RestartsBeforeReporting { get; init; } = 3;
+
+    /// <summary>How long the monitor must run after a restart without failing before the failures count as over.</summary>
+    public TimeSpan RestartStableAfter { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// A self-save registration that is neither completed nor disposed after this long is treated as failed (ADR 0341).
     /// It only matters if a caller forgets to dispose its registration.
     /// </summary>
@@ -124,7 +145,12 @@ public sealed record FileChangeMonitorOptions
         Positive(LocalFolderPollInterval, nameof(LocalFolderPollInterval));
         Positive(PollOnlyFolderInterval, nameof(PollOnlyFolderInterval));
         Positive(WatcherRetryInterval, nameof(WatcherRetryInterval));
+        Positive(MaxWatcherRetryInterval, nameof(MaxWatcherRetryInterval));
         Positive(SelfSaveInFlightTimeout, nameof(SelfSaveInFlightTimeout));
+        Positive(InitialRestartDelay, nameof(InitialRestartDelay));
+        Positive(MaxRestartDelay, nameof(MaxRestartDelay));
+        Positive(RestartStableAfter, nameof(RestartStableAfter));
+        ArgumentOutOfRangeException.ThrowIfLessThan(RestartsBeforeReporting, 1, nameof(RestartsBeforeReporting));
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxReadAttempts, 1, nameof(MaxReadAttempts));
         ArgumentOutOfRangeException.ThrowIfNegative(MaxContentBytes, nameof(MaxContentBytes));
         ArgumentOutOfRangeException.ThrowIfNegative(HashSweepMaxBytes, nameof(HashSweepMaxBytes));

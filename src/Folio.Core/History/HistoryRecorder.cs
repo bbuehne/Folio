@@ -100,8 +100,11 @@ public sealed record HistoryRecorderCounts(
 /// captures are dropped (counted in <see cref="HistoryRecorderCounts.Dropped"/> and logged): the newest version is what the
 /// user is most likely to want back, and a burst that outruns the disk is bounded in memory.</para>
 /// <para><b>Maintenance.</b> <see cref="RequestMaintenance"/> (startup idle), after every
-/// <see cref="HistoryRecorderOptions.MaintenanceEveryRecords"/> stored versions, and every
-/// <see cref="HistoryRecorderOptions.MaintenanceInterval"/>. Cancelled at <see cref="ShutdownAsync"/>.</para>
+/// <see cref="HistoryRecorderOptions.MaintenanceEveryRecords"/> stored versions, every
+/// <see cref="HistoryRecorderOptions.MaintenanceInterval"/>, and once an eighth of the size cap
+/// (<see cref="HistoryOptions.MaxTotalBytes"/>) was stored since the last pass, so frequent large rewrites cannot exceed the cap many
+/// times over (folio-yzu.4). It runs when the queue is empty; past a quarter of the cap it runs before the next record, so writes
+/// that never stop cannot put it off. Cancelled at <see cref="ShutdownAsync"/>.</para>
 /// </remarks>
 public sealed class HistoryRecorder : IAsyncDisposable
 {
@@ -121,6 +124,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
     private bool _inFlight;
     private bool _maintenanceRequested;
     private int _storedSinceMaintenance;
+    private long _bytesSinceMaintenance;
     private bool _closing;
     private long _accepted;
     private long _stored;
@@ -415,9 +419,11 @@ public sealed class HistoryRecorder : IAsyncDisposable
                 while (true)
                 {
                     Pending? next = null;
+                    long cap = _store.Options.MaxTotalBytes;
                     lock (_gate)
                     {
-                        if (_queue.TryDequeue(out Pending? item))
+                        bool overdue = _maintenanceRequested && !_closing && _bytesSinceMaintenance >= Share(cap, OverdueShare);
+                        if (!overdue && _queue.TryDequeue(out Pending? item))
                         {
                             _pendingBytes -= item.Size;
                             _inFlight = true;
@@ -427,6 +433,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
                         {
                             _maintenanceRequested = false;
                             _storedSinceMaintenance = 0;
+                            _bytesSinceMaintenance = 0;
                             _inFlight = true;
                         }
                         else
@@ -479,12 +486,13 @@ public sealed class HistoryRecorder : IAsyncDisposable
             switch (result.Status)
             {
                 case HistoryRecordStatus.Stored:
-                    bool maintain;
+                    long cap = _store.Options.MaxTotalBytes;
                     lock (_gate)
                     {
                         _stored++;
-                        maintain = ++_storedSinceMaintenance >= _options.MaintenanceEveryRecords && !_closing;
-                        if (maintain)
+                        _storedSinceMaintenance++;
+                        _bytesSinceMaintenance += result.BlobWritten ? item.Size : 0; // content already stored takes no space
+                        if (!_closing && (_storedSinceMaintenance >= _options.MaintenanceEveryRecords || _bytesSinceMaintenance >= Share(cap, RequestShare)))
                         {
                             _maintenanceRequested = true;
                         }
@@ -564,6 +572,12 @@ public sealed class HistoryRecorder : IAsyncDisposable
             Count(ref _maintenanceRuns);
         }
     }
+
+    // The parts of the size cap that, stored since the last pass, ask for one and make one overdue.
+    private const int RequestShare = 8;
+    private const int OverdueShare = 4;
+
+    private static long Share(long cap, int part) => Math.Max(1, cap / part);
 
     private void Count(ref long counter)
     {

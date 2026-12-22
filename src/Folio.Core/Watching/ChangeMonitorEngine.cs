@@ -1,4 +1,6 @@
 using Folio.Core.Paths;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.Core.Watching;
 
@@ -7,6 +9,13 @@ namespace Folio.Core.Watching;
 /// polling and rescans. Single-threaded and synchronous: <see cref="FileChangeMonitor"/> calls it only from its processing
 /// loop, and tests call it directly with a fake clock, file system and watchers, so every ordering is reproducible.
 /// </summary>
+/// <remarks>
+/// An unexpected exception stays with the path or folder it belongs to (folio-yzu.4, ADR 0340 amendment): a read that throws
+/// (out of memory for a very large file, say) is a failed read, a stat that throws is an unknown one, a listing that throws leaves
+/// the folder unlisted, and an exclude callback that throws skips the folder it was asked about. All of them are looked at again
+/// with the existing backoff, and logged. What still escapes ends the pass; <see cref="FileChangeMonitor"/> then rebuilds the
+/// engine with <see cref="TakeOver"/>.
+/// </remarks>
 internal sealed class ChangeMonitorEngine : IDisposable
 {
     private readonly FileChangeMonitorOptions _options;
@@ -18,6 +27,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private readonly ProbeHasher _hasher = new();
     private readonly Action<ChangeEvent> _emit;
     private readonly CancellationToken _cancellation;
+    private readonly ILogger _log;
 
     private readonly StringComparer _paths;
     private readonly StringComparison _pathComparison;
@@ -45,8 +55,10 @@ internal sealed class ChangeMonitorEngine : IDisposable
         IDirectoryWatcherSink sink,
         SelfSaveSuppressor selfSaves,
         Action<ChangeEvent> emit,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default,
+        ILogger? log = null)
     {
+        _log = log ?? NullLogger.Instance;
         _options = options;
         _time = time;
         _fs = fs;
@@ -97,7 +109,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         var entry = new FileEntry(key, directory)
         {
             Users = 1,
-            PollOnly = _fs.IsPollOnly(key),
+            PollOnly = IsPollOnly(key),
             NextHashAt = now + _options.HashSweepInterval,
         };
         if (knownSha256 is not null)
@@ -107,16 +119,22 @@ internal sealed class ChangeMonitorEngine : IDisposable
             entry.KnownLength = -1;
         }
 
-        _files[key] = entry;
-        entry.DirectorySlot = Acquire(directory, recursive: false, entry.PollOnly);
-        string? linkDirectory = _fs.LinkTargetDirectory(key);
-        if (linkDirectory is not null && !_paths.Equals(linkDirectory, directory))
+        Start(entry, now); // Baseline, or compare against the known hash right away.
+    }
+
+    /// <summary>Registers the entry, gets its watchers and looks at the file as soon as possible.</summary>
+    private void Start(FileEntry entry, DateTimeOffset now)
+    {
+        _files[entry.Key] = entry;
+        entry.DirectorySlot = Acquire(entry.Directory, recursive: false, entry.PollOnly);
+        string? linkDirectory = LinkTargetDirectory(entry.Key);
+        if (linkDirectory is not null && !_paths.Equals(linkDirectory, entry.Directory))
         {
-            entry.LinkSlot = Acquire(PathPolicy.Normalize(linkDirectory), recursive: false, _fs.IsPollOnly(linkDirectory));
+            entry.LinkSlot = Acquire(PathPolicy.Normalize(linkDirectory), recursive: false, IsPollOnly(linkDirectory));
         }
 
         entry.NextPollAt = now + PollInterval(entry);
-        ScheduleAt(entry, now); // Baseline, or compare against the known hash right away.
+        ScheduleAt(entry, now);
     }
 
     public void RemoveFile(string path)
@@ -161,15 +179,95 @@ internal sealed class ChangeMonitorEngine : IDisposable
             return;
         }
 
-        var folder = new FolderEntry(key, recursive ? exclude ?? (_ => false) : _ => false, recursive, _paths)
+        Start(new FolderEntry(key, recursive && exclude is not null ? Guarded(key, exclude) : static _ => false, recursive, _paths)
         {
             Users = 1,
-            PollOnly = _fs.IsPollOnly(key),
+            PollOnly = IsPollOnly(key),
             RescanDue = true,
-        };
-        _folders[(key, recursive)] = folder;
-        folder.Slot = Acquire(key, recursive, folder.PollOnly);
+        });
+    }
+
+    private void Start(FolderEntry folder)
+    {
+        _folders[(folder.Key, folder.Recursive)] = folder;
+        folder.Slot = Acquire(folder.Key, folder.Recursive, folder.PollOnly);
         folder.NextPollAt = Now + FolderPollInterval(folder);
+    }
+
+    /// <summary>
+    /// The caller's exclude callback, safe to call: a folder it throws for is skipped (its entry stays, nothing inside is looked
+    /// at), logged once per watch.
+    /// </summary>
+    private Func<string, bool> Guarded(string root, Func<string, bool> exclude)
+    {
+        bool logged = false;
+        return path =>
+        {
+            try
+            {
+                return exclude(path);
+            }
+            catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+            {
+                if (!logged)
+                {
+                    logged = true;
+                    _log.LogError(ex, "The exclude filter of the watch on {Root} failed for {Path}; that folder is skipped", root, path);
+                }
+
+                return true;
+            }
+        };
+    }
+
+    /// <summary>
+    /// Takes every watch over from an engine that failed (folio-yzu.4): the same files with what was known of them, the same folders
+    /// with their last listing, the same user counts. Everything is looked at again, so a change made meanwhile is reported. The
+    /// other engine is only read, so this can be tried again; the caller disposes it afterwards.
+    /// </summary>
+    internal void TakeOver(ChangeMonitorEngine other)
+    {
+        _nextWatcherId = other._nextWatcherId; // late notifications of the old watchers must not match a new one
+        DateTimeOffset now = Now;
+        foreach (FileEntry old in other._files.Values)
+        {
+            Start(
+                new FileEntry(old.Key, old.Directory)
+                {
+                    Users = old.Users,
+                    PollOnly = old.PollOnly,
+                    HasBaseline = old.HasBaseline,
+                    KnownHash = old.KnownHash,
+                    KnownLength = -1, // read it, whatever its size and time say
+                    KnownMissing = old.KnownMissing,
+                    RenamedTo = old.RenamedTo,
+                    UnreadableReported = old.UnreadableReported,
+                    NextHashAt = now + _options.HashSweepInterval,
+                },
+                now);
+        }
+
+        foreach (FolderEntry old in other._folders.Values)
+        {
+            Start(new FolderEntry(old.Key, old.Exclude, old.Recursive, _paths)
+            {
+                Users = old.Users,
+                PollOnly = old.PollOnly,
+                Baselined = old.Baselined,
+                Snapshot = new(old.Snapshot, _paths),
+                NeverListed = new(old.NeverListed, _paths),
+                RescanDue = true,
+            });
+        }
+    }
+
+    /// <summary>Stops every watcher but keeps what is watched, for <see cref="TakeOver"/>. Never throws.</summary>
+    internal void StopWatchers()
+    {
+        foreach (WatcherSlot slot in _slots.Values)
+        {
+            StopWatcher(slot);
+        }
     }
 
     public void RemoveFolder(string root, bool recursive = true)
@@ -207,11 +305,25 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     public void OnRawEvent(long watcherId, RawEvent rawEvent)
     {
-        if (!_slotsById.ContainsKey(watcherId))
+        if (!_slotsById.TryGetValue(watcherId, out WatcherSlot? slot))
         {
             return; // A watcher that was released or replaced; its late callbacks are ignored.
         }
 
+        try
+        {
+            Handle(rawEvent);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            // A name that cannot be handled: look at everything this watcher covers instead.
+            _log.LogError(ex, "Handling a change notification for {Path} failed", rawEvent.Path);
+            RescanSlot(slot);
+        }
+    }
+
+    private void Handle(RawEvent rawEvent)
+    {
         Touch(rawEvent.Path, renamedTo: null);
         if (rawEvent.OldPath is not null)
         {
@@ -241,9 +353,30 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         if (!overflow)
         {
-            // The watcher may be dead (folder deleted, share dropped). Replace it; if that fails, poll until it works again.
+            // The watcher may be dead (folder deleted, share dropped). Replace it; if that fails, poll until it works again. One that
+            // fails again soon after its start is not replaced at once but with a growing pause, polled meanwhile (folio-yzu.4).
+            DateTimeOffset now = Now;
+            if (now - slot.StartedAt >= _options.WatcherRetryInterval)
+            {
+                slot.EarlyErrors = 0;
+            }
+
             StopWatcher(slot);
-            StartWatcher(slot);
+            slot.EarlyErrors++;
+            if (slot.EarlyErrors == 1)
+            {
+                StartWatcher(slot);
+            }
+            else
+            {
+                double factor = Math.Pow(2, Math.Min(slot.EarlyErrors - 2, 30));
+                var pause = TimeSpan.FromTicks((long)Math.Min(_options.WatcherRetryInterval.Ticks * factor, _options.MaxWatcherRetryInterval.Ticks));
+                slot.NextRetryAt = now + pause;
+                if (slot.EarlyErrors == 2)
+                {
+                    _log.LogWarning("The watcher of {Directory} fails right after it starts; the folder is polled", slot.Directory); // once per episode
+                }
+            }
         }
 
         RescanSlot(slot);
@@ -352,7 +485,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
             _cancellation.ThrowIfCancellationRequested();
             if (_files.ContainsKey(entry.Key))
             {
-                Probe(entry);
+                try
+                {
+                    Probe(entry);
+                }
+                catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+                {
+                    HandleUnreadable(entry, now, ex.Message, ex);
+                }
             }
         }
 
@@ -373,7 +513,17 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
             if (folder.RescanDue || folder.DueAt <= now)
             {
-                ProcessFolder(folder);
+                try
+                {
+                    ProcessFolder(folder);
+                }
+                catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+                {
+                    _log.LogError(ex, "Looking at the watched folder {Path} failed", folder.Key);
+                    folder.RescanDue = false; // listed again with the backoff, not at once
+                    folder.DueAt = null;
+                    ScheduleRelist(folder, now, failed: true);
+                }
             }
         }
     }
@@ -505,7 +655,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             DropCursor(entry); // It stopped growing: do not hold its bytes (the next change hashes everything again).
         }
 
-        FileStat stat = _fs.Stat(entry.Key);
+        FileStat stat = Stat(entry.Key);
         bool exists = stat.Exists && !stat.IsDirectory;
 
         // A stat that failed (stat.Indeterminate) says nothing either way: let a probe look, which treats it like an
@@ -536,7 +686,19 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         // One open of the file per probe: no stat by path before or after (each would open it too, ADR 0375). The read reports
         // a missing file, and whether size or time moved while it was read, through its own handle.
-        FileReadResult read = _fs.Read(entry.Key, _options.MaxContentBytes, entry.KnownLength, _cancellation);
+        FileReadResult read;
+        try
+        {
+            read = _fs.Read(entry.Key, _options.MaxContentBytes, entry.KnownLength, _cancellation);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            // Not a failed read the file system foresees (those are in the status): out of memory for a very large file, or a bug.
+            entry.MissingSince = null;
+            HandleUnreadable(entry, now, ex.Message, ex);
+            return;
+        }
+
         if (read.Status == ReadStatus.NotFound)
         {
             HandleMissing(entry, now);
@@ -546,7 +708,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         if (read.Status != ReadStatus.Ok || read.Content is null)
         {
             // A folder now has the name, or the file vanished between the open and the error: that is a missing file.
-            FileStat stat = _fs.Stat(entry.Key);
+            FileStat stat = Stat(entry.Key);
             if (stat.IsMissing || (stat.Exists && stat.IsDirectory))
             {
                 HandleMissing(entry, now);
@@ -663,7 +825,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         string? renamedTo = entry.RenamedTo;
         if (renamedTo is not null)
         {
-            FileStat target = _fs.Stat(renamedTo);
+            FileStat target = Stat(renamedTo);
             if (!target.Exists || target.IsDirectory)
             {
                 renamedTo = null;
@@ -677,9 +839,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
         _emit(new FileChange(now, entry.Key, FileChangeKind.Deleted, entry.KnownHash, null, renamedTo));
     }
 
-    private void HandleUnreadable(FileEntry entry, DateTimeOffset now, string error)
+    private void HandleUnreadable(FileEntry entry, DateTimeOffset now, string error, Exception? unexpected = null)
     {
         entry.ReadAttempts++;
+        if (unexpected is not null && entry.ReadAttempts == 1)
+        {
+            _log.LogError(unexpected, "Reading the watched file {Path} failed unexpectedly; it is tried again", entry.Key); // once per episode
+        }
+
         if (entry.ReadAttempts >= _options.MaxReadAttempts)
         {
             if (!entry.UnreadableReported && entry.HasBaseline)
@@ -772,8 +939,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 continue;
             }
 
-            FileStat oldNow = _fs.Stat(oldKey);
-            FileStat newNow = _fs.Stat(newKey);
+            FileStat oldNow = Stat(oldKey);
+            FileStat newNow = Stat(newKey);
             if (!oldNow.IsMissing || !newNow.Exists || newNow.IsDirectory != before.IsDirectory)
             {
                 continue; // Not a clean rename any more; the per-path diff below reports what is there.
@@ -793,7 +960,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 continue;
             }
 
-            FileStat current = _fs.Stat(path);
+            FileStat current = Stat(path);
             bool had = folder.Snapshot.TryGetValue(path, out FileStat previous);
             if (current.Indeterminate)
             {
@@ -844,7 +1011,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private void Rescan(FolderEntry folder, DateTimeOffset now, bool emit)
     {
         var fresh = new Dictionary<string, FileStat>(_paths);
-        TreeListing listing = _fs.EnumerateTree(folder.Key, PathPolicy.IsFolioScratchFile, folder.Exclude, folder.Recursive, _cancellation);
+        TreeListing listing = List(folder, folder.Key, folder.Recursive);
         foreach (TreeEntry entry in listing.Entries)
         {
             fresh[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
@@ -918,7 +1085,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             return [];
         }
 
-        TreeListing listing = _fs.EnumerateTree(path, PathPolicy.IsFolioScratchFile, folder.Exclude, recursive: true, _cancellation);
+        TreeListing listing = List(folder, path, recursive: true);
         foreach (TreeEntry entry in listing.Entries)
         {
             folder.Snapshot[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
@@ -1026,6 +1193,66 @@ internal sealed class ChangeMonitorEngine : IDisposable
         return false;
     }
 
+    // ---------------------------------------------------------------- the file system, with unexpected exceptions kept to one path
+
+    // A stat that throws says nothing either way, like one that failed.
+    private FileStat Stat(string path)
+    {
+        try
+        {
+            return _fs.Stat(path);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            _log.LogWarning("Looking at {Path} failed unexpectedly: {Message}", path, ex.Message);
+            return FileStat.Unknown;
+        }
+    }
+
+    // A listing that throws leaves the folder unlisted: what was known below it stays and it is listed again with the backoff.
+    private TreeListing List(FolderEntry folder, string path, bool recursive)
+    {
+        try
+        {
+            return _fs.EnumerateTree(path, PathPolicy.IsFolioScratchFile, folder.Exclude, recursive, _cancellation);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            if (folder.ListAttempts == 0)
+            {
+                _log.LogError(ex, "Listing the watched folder {Path} failed unexpectedly; it is tried again", path); // once per episode
+            }
+
+            return new TreeListing([], [path]);
+        }
+    }
+
+    private bool IsPollOnly(string path)
+    {
+        try
+        {
+            return _fs.IsPollOnly(path);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            _log.LogWarning("Could not tell what drive {Path} is on: {Message}", path, ex.Message);
+            return false; // a watcher is tried, and polling covers the path anyway
+        }
+    }
+
+    private string? LinkTargetDirectory(string path)
+    {
+        try
+        {
+            return _fs.LinkTargetDirectory(path);
+        }
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
+        {
+            _log.LogWarning("Could not resolve the link {Path}: {Message}", path, ex.Message);
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------- watchers
 
     private WatcherSlot Acquire(string directory, bool recursive, bool pollOnly)
@@ -1062,12 +1289,18 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             slot.Handle = _watcherFactory.Start(id, slot.Directory, slot.Recursive, _options.WatcherBufferBytes, _sink);
             slot.Id = id;
+            slot.StartedAt = Now;
             _slotsById[id] = slot;
             return true;
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {
-            // No watcher (folder missing, share without notifications, handle quota): poll until a retry works.
+            // No watcher (folder missing, share without notifications, handle quota, anything else): poll until a retry works.
+            if (ex is not (IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException))
+            {
+                _log.LogError(ex, "Watching {Directory} could not start; it is polled", slot.Directory);
+            }
+
             slot.Handle = null;
             slot.NextRetryAt = Now + _options.WatcherRetryInterval;
             return false;
@@ -1079,7 +1312,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
         _slotsById.Remove(slot.Id);
         IDisposable? handle = slot.Handle;
         slot.Handle = null;
-        handle?.Dispose();
+        try
+        {
+            handle?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Stopping the watcher of {Directory} failed: {Message}", slot.Directory, ex.Message);
+        }
     }
 
     private void RescanSlot(WatcherSlot slot)
@@ -1099,6 +1339,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
             if (folder.Slot == slot)
             {
                 folder.RescanDue = true;
+                DateTimeOffset poll = now + FolderPollInterval(folder); // sooner without a working watcher
+                folder.NextPollAt = poll < folder.NextPollAt ? poll : folder.NextPollAt;
             }
         }
     }
@@ -1217,6 +1459,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public int Users { get; set; }
 
         public DateTimeOffset NextRetryAt { get; set; }
+
+        /// <summary>When the watcher last started.</summary>
+        public DateTimeOffset StartedAt { get; set; }
+
+        /// <summary>Errors in a row that each came soon after a start (the backoff step).</summary>
+        public int EarlyErrors { get; set; }
     }
 
     private sealed class SlotKeyComparer(StringComparer paths) : IEqualityComparer<(string Directory, bool Recursive)>

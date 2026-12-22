@@ -24,6 +24,12 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Signing out, restarting or shutting down Windows** keeps unsaved text. With Restore unsaved changes off, Folio holds the shutdown and asks. (folio-yzu.3, ADR 0856)
 - **Unsaved text that Folio cannot read when it starts** is kept for about 30 days instead of being deleted, and the message names the file. (folio-yzu.3, ADR 0855)
 - **If Folio cannot write its safety copy of unsaved text**, it keeps trying and names the tabs that are not protected. (folio-yzu.3, ADR 0855)
+- **One unexpected error could silently stop live updates** for every open file. Folio now keeps watching the others, restarts by itself, and says so when it cannot watch. A tab whose file cannot be watched says Not watching and tries again. (folio-yzu.4, ADR 0340)
+- **Restoring a version from Local History** could garble accented letters when the tab had another encoding. Restore now puts in the text the preview shows, and asks when the encoding is unclear or cannot hold the text. (folio-yzu.4, ADR 0833)
+- **History limits in Settings** are applied when you finish typing, not on every digit. (folio-yzu.4)
+- **Local History keeps to its size limit** also when a large file is rewritten often. (folio-yzu.4)
+- A window position file that was briefly unreadable no longer loses the other windows' positions. (folio-yzu.4)
+- The Problems panel no longer says "more than 5,000 links" for files that were cut off for another reason. (folio-yzu.4)
 
 ## [0.9.13] - 2026-12-21
 

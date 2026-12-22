@@ -244,9 +244,15 @@ public sealed class FileChangeMonitorTests
         {
             string other = Path.Combine(EngineHarness.Dir, "other");
             rig.Fs.AddDirectory(other);
+
+            // The loop runs on its own thread and lists as soon as it sees the watch: hold its first pass until the watch is released.
+            using var released = new ManualResetEventSlim();
+            rig.Monitor.PassStarting = () => released.Wait(Wait);
             IDisposable watch = rig.Monitor.WatchFolderChildren(other);
             unwatched = rig.Monitor.WhenFolderChildrenListed(other);
-            watch.Dispose(); // released before the clock ever moved: never listed
+            watch.Dispose(); // released before the first pass: never listed
+            rig.Monitor.PassStarting = null;
+            released.Set();
             await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => unwatched.WaitAsync(Wait, Ct));
 

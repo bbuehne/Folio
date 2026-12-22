@@ -97,17 +97,18 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             [nameof(HistoryMaxAgeDaysText)] = new(
                 s => s.History.MaxAgeDays.ToString(Culture),
                 text => ParseInt(text, HistorySettings.MinMaxAgeDays, HistorySettings.MaxMaxAgeDays, "History age", "days",
-                    v => s => s with { History = s.History with { MaxAgeDays = v } })),
+                    v => s => s with { History = s.History with { MaxAgeDays = v } })) { CommitsOnLeave = true },
             [nameof(HistoryMaxVersionsText)] = new(
                 s => s.History.MaxVersionsPerFile.ToString(Culture),
                 text => ParseInt(text, HistorySettings.MinMaxVersionsPerFile, HistorySettings.MaxMaxVersionsPerFile, "Versions per file", "versions",
-                    v => s => s with { History = s.History with { MaxVersionsPerFile = v } })),
+                    v => s => s with { History = s.History with { MaxVersionsPerFile = v } })) { CommitsOnLeave = true },
             [nameof(HistoryMaxTotalMibText)] = new(
                 s => FormatNumber(s.History.MaxTotalBytes / BytesPerMib),
-                ParseHistoryTotal),
+                ParseHistoryTotal) { CommitsOnLeave = true },
         };
 
         _openFileCommand = new AsyncRelayCommand(OpenSettingsFileAsync, () => _openFile is not null && !_disposed);
+        CommitHistoryLimitsCommand = new RelayCommand(CommitEditedNumbers);
         _resetFileCommand = new AsyncRelayCommand(ResetSettingsFileAsync, () => _hasBlockingProblem && !_disposed);
 
         foreach (NumericField field in _numeric.Values)
@@ -488,6 +489,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.History.Enabled == value, s => s with { History = s.History with { Enabled = value } }, nameof(HistoryEnabled));
     }
 
+    /// <summary>
+    /// Writes the history limits typed since the last time: the user left the field, pressed Enter, used the +/- buttons or closed the
+    /// window (folio-yzu.4). Until then a limit is only checked, not written: "1" on the way to "150" would let a history clean-up
+    /// delete versions for good. A limit that is not valid is not written and keeps its error.
+    /// </summary>
+    public IRelayCommand CommitHistoryLimitsCommand { get; }
+
     /// <summary>Days versions are kept, as typed (<c>history.maxAgeDays</c>).</summary>
     public string HistoryMaxAgeDaysText
     {
@@ -619,12 +627,37 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         field.Text = text;
         NumericParse parsed = field.Parse(text);
         field.Error = parsed.Error;
+        field.IsEdited = field.CommitsOnLeave;
         NotifyField(key);
-        if (parsed.Change is { } change)
+        if (!field.CommitsOnLeave && parsed.Change is { } change)
         {
             SettingsUpdateResult result = _store.Update(change);
             SaveError = result.Success ? null : result.Error;
             Reload();
+        }
+    }
+
+    private void CommitEditedNumbers()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (NumericField field in _numeric.Values)
+        {
+            if (!field.IsEdited)
+            {
+                continue;
+            }
+
+            field.IsEdited = false;
+            if (field.Parse(field.Text).Change is { } change)
+            {
+                SettingsUpdateResult result = _store.Update(change);
+                SaveError = result.Success ? null : result.Error;
+                Reload();
+            }
         }
     }
 
@@ -658,6 +691,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             else if (typed.Error is not null && storedKeyUnchanged)
             {
                 // The user is part way through typing something invalid and the file did not change this key: leave it.
+            }
+            else if (field.IsEdited)
+            {
+                // Typed but not written yet (CommitHistoryLimitsCommand): leave it.
+                field.Error = typed.Error;
             }
             else
             {
@@ -792,6 +830,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         public string Text { get; set; } = string.Empty;
 
         public string? Error { get; set; }
+
+        /// <summary>Written by <see cref="CommitHistoryLimitsCommand"/>, not at every keystroke.</summary>
+        public bool CommitsOnLeave { get; init; }
+
+        /// <summary>For <see cref="CommitsOnLeave"/>: typed since it was last written or left.</summary>
+        public bool IsEdited { get; set; }
     }
 
     private readonly record struct NumericParse(Func<FolioSettings, FolioSettings>? Change, string? Error);

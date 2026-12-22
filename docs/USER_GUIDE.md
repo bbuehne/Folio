@@ -120,6 +120,8 @@ To set a tab's mode, right-click the tab and choose **Watch for changes**; or cl
 
 A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
+If Folio cannot watch for changes, the status bar says **Not watching** instead of the mode, and its tooltip says why. Folio keeps trying and shows what changed once it works again. When this concerns every file, a notice under the menu says so too.
+
 ### Growing log files and Follow End
 
 When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.
@@ -170,7 +172,7 @@ Versions are kept on this computer only, in Folio's data folder (see [Where Foli
 - **Select one version** to see it in place of the editor, read-only. Markdown, CSV and TSV versions are rendered; other files, HTML included, are shown as text.
 - **Select two versions** (Ctrl+click, or Shift+arrow) to compare them side by side, the older on the left. F8 and Shift+F8 move between the changes; Esc closes the comparison. When two versions differ only in line endings or encoding, the panel says so.
 - **Compare with current** compares the selected version with the text in the tab now, saved or not. **Compare with previous** compares it with the version before it. Enter in the list also compares with current.
-- **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The version is read with the tab's encoding. If its bytes are not valid in that encoding, Folio asks before it puts the version in as text and says how it was read. That save is listed as "Restored".
+- **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The text is the one you see in the preview. If the version has another encoding than the tab, Folio says how it was read. It asks first when it cannot tell which encoding is right, and when the tab's encoding cannot hold the text; then it offers to change the tab's encoding too. That save is listed as "Restored".
 - **Clear this file's history** removes every version of this file, after asking. The file itself is not changed.
 
 When local history is off, or a change was too large to keep (over 512 MB), the panel says so above the list.
@@ -222,7 +224,7 @@ What is checked and what is not:
 - The folder is read the way the tree shows it: 
 ode_modules, .git, in, obj and anything your .gitignore excludes are not read, but a link to a file in them is fine when the file exists.
 - The check reads files as saved on disk, not unsaved text in a tab. Nothing is read until you first open the panel; it reads each file with a short shared read, never keeping it open.
-- Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file, 5,000 problems shown.
+- Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file (fewer when links are nested or repeated far beyond what people write), 5,000 problems shown.
 
 Escape closes the panel. F6 includes it after the Activity panel.
 

@@ -187,6 +187,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         service.FolderChanged += OnFolderChanged;
         service.WatchedFileChanged += OnWatchedFileChanged;
         service.WatchModeChanged += OnTabWatchModeChanged;
+        service.WatchingStoppedChanged += (_, _) => ShowWatchingState();
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             service.Track(tab);
@@ -687,7 +688,12 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         RecoveryNotice = model;
         OnPropertyChanged(nameof(RecoveryNotice));
+        ShowWatchingState();
     }
+
+    /// <summary>The notice that changes on disk are not seen while the change monitor cannot watch (folio-yzu.4); hidden when it can.</summary>
+    private void ShowWatchingState() =>
+        RecoveryNotice?.SetWatchingStopped(_externalChanges?.WatchingStopped ?? MonitorState.Watching);
 
     /// <summary>Shows the help documents that ship with Folio in a read-only tab (folio-tdo), or null until the shell attaches it.</summary>
     public HelpViewer? Help { get; private set; }

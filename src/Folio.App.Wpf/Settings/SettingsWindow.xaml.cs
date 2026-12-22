@@ -73,6 +73,7 @@ public partial class SettingsWindow : Window
     {
         Model.PropertyChanged -= OnModelPropertyChanged;
         base.OnClosed(e);
+        Model.CommitHistoryLimitsCommand.Execute(null); // a limit typed just before closing
         Model.Dispose();
     }
 

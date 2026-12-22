@@ -160,6 +160,7 @@ public sealed class ChoiceGroupPanel : WrapPanel
 /// A number box with its unit inside and +/- buttons (ADR 0808). It is a <see cref="TextBox"/>, so UI Automation sees an Edit
 /// with the Value pattern and typing stays free (the view model validates, ADR 0161). Up and Down (and the buttons) step the
 /// number by <see cref="Step"/> within <see cref="Minimum"/> and <see cref="Maximum"/>; text that is not a number is left alone.
+/// A setting that must not be written while it is being typed names a <see cref="CommitCommand"/> (folio-yzu.4).
 /// </summary>
 public sealed class NumberField : TextBox
 {
@@ -189,6 +190,13 @@ public sealed class NumberField : TextBox
     public static readonly DependencyProperty MaximumProperty = DependencyProperty.Register(
         nameof(Maximum), typeof(double), typeof(NumberField), new PropertyMetadata(double.MaxValue));
 
+    /// <summary>
+    /// Run when the user is done with the number: the field loses focus, Enter, a step, or text set from outside while the field does
+    /// not have the focus (UI Automation's Value pattern). Null for settings written as they are typed.
+    /// </summary>
+    public static readonly DependencyProperty CommitCommandProperty = DependencyProperty.Register(
+        nameof(CommitCommand), typeof(ICommand), typeof(NumberField), new PropertyMetadata(null));
+
     /// <summary>Steps the number up by one <see cref="Step"/>.</summary>
     public static readonly RoutedCommand IncreaseCommand = new(nameof(IncreaseCommand), typeof(NumberField));
 
@@ -201,6 +209,36 @@ public sealed class NumberField : TextBox
         CommandBindings.Add(new CommandBinding(DecreaseCommand, (_, _) => StepBy(-1)));
         TextChanged += (_, _) => UpdateDisplayUnit();
         UpdateDisplayUnit();
+    }
+
+    /// <inheritdoc cref="CommitCommandProperty"/>
+    public ICommand? CommitCommand
+    {
+        get => (ICommand?)GetValue(CommitCommandProperty);
+        set => SetValue(CommitCommandProperty, value);
+    }
+
+    private void Commit()
+    {
+        if (CommitCommand is { } command && command.CanExecute(null))
+        {
+            command.Execute(null);
+        }
+    }
+
+    protected override void OnLostFocus(RoutedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        Commit();
+    }
+
+    protected override void OnTextChanged(TextChangedEventArgs e)
+    {
+        base.OnTextChanged(e);
+        if (CommitCommand is not null && !IsFocused)
+        {
+            Dispatcher.BeginInvoke(Commit); // after the binding has passed the text on
+        }
     }
 
     /// <inheritdoc cref="SingularUnitProperty"/>
@@ -265,12 +303,18 @@ public sealed class NumberField : TextBox
         double next = Math.Clamp(Math.Round(value + (steps * Step), 6), Minimum, Maximum);
         Text = next.ToString("0.######", CultureInfo.CurrentCulture);
         CaretIndex = Text.Length;
+        Commit();
         return true;
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
+        if (e.Key == Key.Enter)
+        {
+            Commit(); // not handled: Enter goes on as before
+        }
+
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down)
         {
             e.Handled = StepBy(e.Key == Key.Up ? +1 : -1);

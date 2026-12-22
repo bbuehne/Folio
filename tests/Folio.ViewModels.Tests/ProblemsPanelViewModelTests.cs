@@ -114,6 +114,17 @@ public sealed class ProblemsPanelViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_whose_links_were_not_all_checked_is_reported_without_a_wrong_reason()
+    {
+        // Links nested past the scanner's bounds, not a file with many links.
+        Write("nested.md", new string('[', 5_000) + "a" + string.Concat(Enumerable.Repeat("](x)", 5_000)) + "\n");
+        _panel.Activate();
+        await IdleAsync();
+
+        Assert.Equal("In 1 file not every link was checked: it has more than 5,000 links, or links nested or repeated beyond what Folio follows.", _panel.StatusText);
+    }
+
+    [Fact]
     public async Task Opening_a_row_opens_the_file_at_the_link()
     {
         string index = Write("docs/index.md", "intro\n\n  see [gone](gone.md)\n");

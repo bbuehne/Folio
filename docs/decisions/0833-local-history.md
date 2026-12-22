@@ -59,7 +59,7 @@ What already exists and shapes the design:
 3. **Retention and default:** on by default; each file's versions are kept 30 days, at most 200 per file, at most 1 GiB in all;
    the oldest go first. Settings can turn it off and change the caps.
 4. **Restore:** puts the chosen version into the tab as an unsaved change (one undo step); the file changes only when the
-   user saves (SPEC 5.3). A version whose bytes do not decode with the tab's encoding is offered as text with a note, never
+   user saves (SPEC 5.3). A version that is not in the tab's encoding (by detection, addendum 2026-12-21) is offered as text with a note, never
    written silently.
 
 ## Consequences
@@ -279,7 +279,7 @@ Ctrl+Alt+H) and the page's own keys (Alt+Shift+O outline, F8 changes, Ctrl+F fin
 (ADR 0123). Ctrl+Alt is AltGr on some layouts, as for the existing Ctrl+Alt+S and Ctrl+Alt+P; no layout in Windows' list maps
 AltGr+H to a character we know of, but that was not tested on every layout.
 
-**Restore (owner decision q41).** The version's bytes are decoded with the tab's encoding (`ForcedEncoding` = the tab's kind). When
+**Restore (owner decision q41).** (How the bytes are decoded changed: see the addendum of 2026-12-21, folio-yzu.4.) The version's bytes are decoded with the tab's encoding (`ForcedEncoding` = the tab's kind). When
 they are not valid in it (or not text), Folio asks: "Restore as text?" naming the tab's encoding and how the bytes read with the
 detection rules (with the replacement character for unreadable bytes when that decode is lossy); declined, nothing changes; bytes that look binary
 are refused with a message. The target is `TextDocument.Create(text, tab encoding, tab new-line ending, tab disk state)`: the
@@ -468,3 +468,51 @@ Status: Accepted (revisit). Completes the "user patterns" item of the secret fil
   is not) need a per-platform comparison in `GlobMatches`, and `ValidatePattern` should then allow the characters those systems allow
   (`:`, trailing dot or space) while still refusing a separator. Not built now (no port is planned in M9); the settings file format
   needs no change for it.
+
+## Addendum 2026-12-21 (folio-yzu.4): Restore reads a version as the preview does
+
+Status: Accepted (revisit). Replaces how the restore section above decodes a version.
+
+"Valid in the tab's encoding" was taken as "is in the tab's encoding". It is not: Windows-1252 accepts almost any bytes and UTF-16 almost any even
+number of them. A UTF-8 version restored into a tab that had become Windows-1252 turned "café" into "cafÃ©" and was reported as a success, while the
+preview above it showed it correctly.
+
+- **Reading** (`VersionReading`, Core): the bytes are decoded by the detection rules, which the preview uses, and in the tab's encoding.
+  - Both give the same text (plain ASCII, the usual case): that text, nothing to say.
+  - The bytes say what they are (byte order mark, valid UTF-8, UTF-16 by its NUL bytes) and it is not the tab's encoding: the detected text. The
+    status line says how it was read and what saving writes.
+  - Not valid in the tab's encoding: asked first, as before.
+  - Detection had to guess (Windows-1252 against a tab without a byte order mark), read damaged text, or saw binary data, while the bytes are
+    valid in the tab's encoding: the user picks between the two readings. This is the file the user reopened with another encoding because
+    detection is wrong for it.
+- **Writing:** when the tab's encoding cannot hold the text, Restore says which characters and where (the report of Save with Encoding,
+  ADR 0220) and offers to change the tab's encoding with it, to the version's own one (UTF-8 when even that cannot hold it). Declined,
+  nothing changes. Ctrl+Z brings the text back; the encoding stays changed until the user changes it, as after Save with Encoding.
+- **The same mistake elsewhere:** not found. Compare with current, Compare with previous and the activity feed's Show changes decode with
+  detection. Revert reads the file with detection and takes the detected encoding with the text. Reopen with Encoding is the user's explicit choice.
+  The append path (ADR 0846) continues only UTF-8 and encodings with a byte order mark, which the old bytes settle.
+- Tests: `VersionReadingTests` (Core), `HistoryPanelViewModelTests.Restore_*`.
+
+### Platforms
+
+- **Logic:** Core and ViewModels; the dialogs are the existing seam (`IDialogService`). Nothing changes for a macOS shell.
+- **Data and protocol:** none. The iOS companion does not restore.
+
+## Addendum 2026-12-21 (folio-yzu.4): history limits are written when the field is left
+
+Every other number in Settings is written as it is typed. For the three history limits that was dangerous: typing 150 stored 1, then 15, then
+150, and a clean-up in between deletes versions for good. They are checked while typing (the error shows at once) and written when the user is
+done: leaving the field, Enter, the + and - buttons, a value set through UI Automation, or closing the window
+(`SettingsViewModel.CommitHistoryLimitsCommand`, `NumberField.CommitCommand`). The recorder and the store only ever see written settings, so no
+clean-up can run on a value being edited. Switching to another window does not write a half-typed value.
+
+**Platforms:** the rule is in ViewModels; a macOS shell calls the same command from its field's end-editing event. Nothing stored differs.
+
+## Addendum 2026-12-21 (folio-yzu.4): the size cap is also enforced by bytes stored
+
+A pass every 100 versions or every hour let an agent that rewrites a large file store many times the cap in between (100 versions of 100 MB
+against 1 GiB). The recorder now also counts the bytes of new content since the last pass: at an eighth of the cap it asks for a pass (after the
+queued records, as before), and at a quarter the pass runs before the next record, because a queue that is never empty would put it off for ever.
+History can therefore exceed the cap by about a quarter plus one version for a moment. Content that was already stored counts nothing.
+
+**Platforms:** Core only; no platform service, nothing stored differs.

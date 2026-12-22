@@ -38,11 +38,17 @@ internal static class TolerantJson
             Visit(root);
             return root;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is not JsonException && IsMalformed(ex))
         {
             throw new JsonException(ex.Message, ex);
         }
     }
+
+    /// <summary>
+    /// True for what the JSON readers throw for content that is not usable: <see cref="JsonException"/>, and what they throw while a key or
+    /// text is read that is not valid Unicode. For readers that use <see cref="JsonDocument"/> and skip the damaged part (folio-yzu.4).
+    /// </summary>
+    public static bool IsMalformed(Exception ex) => ex is JsonException or ArgumentException or InvalidOperationException or FormatException;
 
     /// <summary>Reads every key and string once. The recursion is as deep as the parser allows (64).</summary>
     private static void Visit(JsonNode? node)

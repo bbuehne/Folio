@@ -1,8 +1,11 @@
 using System.Text;
 using Folio.Core.Changes;
+using Folio.Core.Diagnostics;
+using Folio.Core.History;
 using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Session;
+using Folio.Core.SessionBridge;
 using Folio.Core.Settings;
 using Folio.Core.TabColors;
 using Folio.Core.Tests.Documents;
@@ -144,5 +147,48 @@ public sealed class MalformedJsonFilesTests
         Write(paths.WindowPlacementsFile, content);
         var store = new WindowPlacementStore(paths);
         Assert.Null(store.Get("main"));
+    }
+
+    [Theory]
+    [InlineData("""{ "pid": 7, "version": "\ud800" }""")]
+    [InlineData("""{ "pid": 7, "startedAt": "\ud800" }""")]
+    [InlineData("""{ "pid": 7, "\ud800": 1 }""")]
+    public void A_run_marker_with_text_that_is_not_unicode_still_means_an_unclean_end(string content)
+    {
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        Write(Path.Combine(paths.StateDirectory, RunMarker.FileName), content);
+
+        UncleanExit? previous = new RunMarker(paths).Begin(9, "1.0.0", DateTimeOffset.Now);
+
+        Assert.NotNull(previous);
+        Assert.Null(previous.Version);
+    }
+
+    [Theory]
+    [InlineData("""{"time":"\ud800"}""")]
+    [InlineData("""{"time":"2026-12-01T09:00:00.0000000+00:00","kind":"\ud800","hash":null,"length":0,"path":"C:\\a.md"}""")]
+    [InlineData("""{"time":"2026-12-01T09:00:00.0000000+00:00","kind":"deleted","hash":null,"length":0,"path":"\ud800"}""")]
+    [InlineData("""{"\ud800":1,"time":"2026-12-01T09:00:00.0000000+00:00","kind":"deleted","hash":null,"length":0}""")]
+    public void A_history_line_with_text_that_is_not_unicode_is_skipped_and_the_others_are_kept(string bad)
+    {
+        const string Good = """{"time":"2026-12-01T09:00:00.0000000+00:00","kind":"deleted","hash":null,"length":0,"path":"C:\\a.md"}""";
+
+        List<HistoryEntry> entries = HistoryIndex.Parse(Encoding.UTF8.GetBytes($"{Good}\n{bad}\n{Good}\n"), out _);
+
+        Assert.Equal(2, entries.Count);
+    }
+
+    [Fact]
+    public void An_inbox_answer_with_text_that_is_not_unicode_is_skipped_and_the_others_are_kept()
+    {
+        const string Good = """{"answeredAt":"2026-12-18T12:00:00.000Z","session":"s","sessionName":"n","cwd":"c","item":"a","kind":"task","title":"t","choices":[]}""";
+        string bad = Good.Replace("\"t\"", "\"\\ud800\"", StringComparison.Ordinal);
+
+        IReadOnlyList<InboxHistoryEntry>? kept = InboxHistoryStore.Parse(
+            Encoding.UTF8.GetBytes($$"""{"format":"folio.inboxHistory","version":1,"entries":[{{Good}},{{bad}},{{Good}}]}"""));
+        Assert.Equal(2, kept?.Count);
+
+        Assert.Null(InboxHistoryStore.Parse(Encoding.UTF8.GetBytes("""{"format":"\ud800","version":1,"entries":[]}""")));
     }
 }

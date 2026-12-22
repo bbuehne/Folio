@@ -124,7 +124,7 @@ public sealed class RunMarker
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (TolerantJson.IsMalformed(ex))
         {
             // A torn or foreign marker: the run still did not end cleanly; details unknown.
         }

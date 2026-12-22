@@ -229,7 +229,7 @@ internal sealed class PrimaryShell
 
         // The app's one change monitor (SPEC 5.4, ADR 0348). Declared before the app view model so it is disposed after it:
         // tabs drop their watches first.
-        using var changeMonitor = new Folio.Core.Watching.FileChangeMonitor();
+        using var changeMonitor = new Folio.Core.Watching.FileChangeMonitor(log: _logging.LoggerFactory.CreateLogger("Folio.Watching"));
         // Originals kept for Undo Replace in Files (ADR 0825): deleted when Folio closes (declared first, so disposed last).
         using var replaceUndo = new Folio.Core.Search.ReplaceUndoStore(_paths.ReplaceInFilesUndoDirectory);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
@@ -305,7 +305,7 @@ internal sealed class PrimaryShell
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
         // Files a rendered HTML page loaded (folio-7kw.9, ADR 0402 addendum): their folders watched by stamps, apart from the documents' monitor.
-        var htmlServedFiles = new Folio.Core.Preview.FolderEntryWatcher();
+        var htmlServedFiles = new Folio.Core.Preview.FolderEntryWatcher(log: _logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
         using var htmlServedFilesLifetime = new DisposeAtExit(htmlServedFiles);
         var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
         {

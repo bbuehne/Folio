@@ -646,7 +646,8 @@ public sealed class InboxViewModelTests
             .Select(f => f.FieldType)
             .Where(t => t.Namespace == typeof(IUiDispatcher).Namespace && t != typeof(IUiDispatcher))
             .Select(t => t.Name);
-        // The Open and Copy buttons of an item's addresses and snippets (folio-zsd) are the only reach to the browser and clipboard.
+        // The Open and Copy buttons of an item's addresses and snippets (folio-zsd, ADR 0844 amendment) are the only reach to the
+        // browser and clipboard; the constructor above still takes neither, and only InboxViewModel holds them (AttachShell).
         Assert.Equal(["IClipboard", "IExternalLauncher"], shellSeams.Distinct().Order(StringComparer.Ordinal));
         var seamHolders = allInboxTypes
             .SelectMany(t => t.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))

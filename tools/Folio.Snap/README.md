@@ -100,8 +100,9 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 - `settings`: flat dotted keys written to the shot's own `settings.json` before Folio starts. Allowed keys (anything else is
   an error, because a key Folio ignores would silently give the wrong screenshot): `watchMode.default` (`"live"`, `"monitored"` or `"static"`), `hotExit`,
   `autosave.enabled`, `editor.wordWrap`, `editor.minimap`, `editor.lineNumbers` (true/false), `editor.fontSize` (whole
-  number), `editor.zoom` (number), `display.interfaceScale` (number), `display.followWindowsTextSize` (true/false), `keyboard.shortcuts` (an object of command ids). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
+  number), `editor.zoom` (number), `display.interfaceScale` (number), `display.followWindowsTextSize` (true/false), `keyboard.shortcuts` (an object of command ids), `connections.claudeSessions` (true/false). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
   Not available for `restoreNotice` shots; the theme is the shot's `themes`, not a setting.
+- `inboxItems` (folio-zsd): 1 to 10 items (`id`, `title`, optional `kind` question/task/note, `body`, `options`, `recommend`, `because`, `priority` low/medium/high) added by a fake Claude session that connects to the shot's own Folio over its instance pipe after the first render and stays until the capture. Needs the setting `connections.claudeSessions: true`; follow with `command view.inbox` and a `waitElement` for the `InboxItem` (the rows inside it are deeper than a shell search looks). See `m9-inbox.snap.json`.
 - `afterLoad`: up to 64 steps, run in order, each with a timeout; the shot needs `files`. A failure names the shot, theme,
   step number and kind. Files are always inside the shot's temporary input folder; `fixtures/` is only read.
 

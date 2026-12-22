@@ -26,12 +26,18 @@ public sealed class LiveAnnounceTests
     {
         public readonly List<(TextBlock Block, string Text)> Raised = [];
 
-        public Observed()
+        /// <param name="politeGap">The quiet time after a polite announcement; none unless the test is about it.</param>
+        public Observed(TimeSpan politeGap = default)
         {
+            LiveAnnounce.TestPoliteGap = politeGap;
             LiveAnnounce.TestObserver = (block, text) => Raised.Add((block, text));
         }
 
-        public void Dispose() => LiveAnnounce.TestObserver = null;
+        public void Dispose()
+        {
+            LiveAnnounce.TestObserver = null;
+            LiveAnnounce.TestPoliteGap = null;
+        }
 
         public string[] TextsOf(TextBlock block) => [.. Raised.Where(r => ReferenceEquals(r.Block, block)).Select(r => r.Text)];
     }
@@ -164,6 +170,44 @@ public sealed class LiveAnnounceTests
         block.Text = "201 matches";
         Pump();
         Assert.Equal(["200 matches", "201 matches"], seen.TextsOf(block)); // the next change is announced again
+    });
+
+    [Fact]
+    public void Progress_that_keeps_changing_is_read_once_and_then_its_latest_value_after_the_gap() => Sta.Run(() =>
+    {
+        using var seen = new Observed(TimeSpan.FromMilliseconds(400));
+        TextBlock block = Live();
+        TextBlock error = Live(setting: AutomationLiveSetting.Assertive);
+        var panel = new StackPanel();
+        panel.Children.Add(block);
+        panel.Children.Add(error);
+        using HwndSource host = Host(panel);
+        Pump();
+
+        long start = Environment.TickCount64;
+        for (int i = 1; i <= 20; i++)
+        {
+            block.Text = $"Searching... {i} files so far.";
+            Pump(); // each change has its own turn of the dispatcher, as real progress does
+        }
+
+        error.Text = "First error";
+        Pump();
+        error.Text = "Second error";
+        Pump();
+        Assert.Equal(["First error", "Second error"], seen.TextsOf(error)); // an error does not wait
+        if (Environment.TickCount64 - start < 400)
+        {
+            Assert.Equal(["Searching... 1 files so far."], seen.TextsOf(block));
+        }
+
+        block.Text = "12 matches";
+        var frame = new DispatcherFrame();
+        var end = new DispatcherTimer(TimeSpan.FromMilliseconds(900), DispatcherPriority.ApplicationIdle, (_, _) => frame.Continue = false, Dispatcher.CurrentDispatcher);
+        Dispatcher.PushFrame(frame);
+        end.Stop();
+        Assert.Equal("12 matches", seen.TextsOf(block)[^1]); // the outcome is never lost
+        Assert.InRange(seen.TextsOf(block).Length, 2, 3);
     });
 
     [Fact]

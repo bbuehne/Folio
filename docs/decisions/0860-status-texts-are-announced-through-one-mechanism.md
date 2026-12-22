@@ -19,8 +19,10 @@ documentation, not on a reader.
   `AutomationProperties.LiveSetting` and raises `LiveRegionChanged` when the text changes to something non-empty while the
   element is visible, and when a text that already has content becomes visible. Empty or hidden text announces nothing.
 - The event is raised from the dispatcher at Background priority (after layout and binding, as `Region` does), and only if
-  `AutomationPeer.ListenerExists` says a client listens. Changes before that runs are one announcement, so a count that changes
-  many times a second is read once.
+  `AutomationPeer.ListenerExists` says a client listens. Changes before that runs are one announcement.
+- After a polite announcement the same text stays quiet for 2 seconds, then reads its latest value. Progress ("Searching... 40
+  files so far", the LaTeX package count) changes in separate dispatcher turns, so merging within a turn is not enough. An
+  assertive text (an error) does not wait. The 2 seconds are a guess to check in folio-t6l.
 - Text made of inline `Run`s: a bound `Run.Text` does not change `TextBlock.Text`, so the runs present at load are watched too.
 - No leak: the text is watched through a one-way binding of an attached property to the element itself, and visibility through the
   element's own `IsVisibleChanged` with a static handler. No `DependencyPropertyDescriptor` and no static event holds a control.

@@ -20,8 +20,9 @@ namespace Folio.App.Wpf.Controls;
 /// <item>The text is announced when it changes to something non-empty while the element is visible, and when a text that
 /// already has content becomes visible. Empty or hidden text announces nothing.</item>
 /// <item>The event is raised after layout and binding (<see cref="DispatcherPriority.Background"/>, as <see cref="Region"/>
-/// does), and only when a UI Automation client listens. Changes before it runs become one announcement, so a count or a
-/// progress text that changes many times a second is not read out each time.</item>
+/// does), and only when a UI Automation client listens. Changes before it runs become one announcement. After a polite
+/// announcement the same text stays quiet for <see cref="PoliteGap"/> and then reads its latest value, so a count or a
+/// progress text that keeps changing is not read out each time. An assertive text (an error) does not wait.</item>
 /// <item>Text made of inline <see cref="Run"/>s is followed too: the runs present when the element loaded are watched, since
 /// a bound <see cref="Run.Text"/> never changes <see cref="TextBlock.Text"/>.</item>
 /// <item>Nothing is held: the text is watched through a binding on the element itself and visibility through the element's
@@ -46,10 +47,23 @@ public static class LiveAnnounce
     private static readonly DependencyProperty PendingProperty = DependencyProperty.RegisterAttached(
         "Pending", typeof(bool), typeof(LiveAnnounce), new PropertyMetadata(false));
 
+    // When the text was last announced (Environment.TickCount64); null before the first time.
+    private static readonly DependencyProperty LastRaisedProperty = DependencyProperty.RegisterAttached(
+        "LastRaised", typeof(long?), typeof(LiveAnnounce), new PropertyMetadata(null));
+
+    /// <summary>How long a polite text stays quiet after it was announced.</summary>
+    internal static readonly TimeSpan PoliteGap = TimeSpan.FromSeconds(2);
+
+    /// <summary>Test seam: another <see cref="PoliteGap"/> for this thread. Null in the product.</summary>
+    [field: ThreadStatic]
+    internal static TimeSpan? TestPoliteGap { get; set; }
+
     /// <summary>
     /// Test seam: when set, it is told of every announcement instead of a UI Automation event being raised, and counts as
-    /// a listening client. Null in the product, where <see cref="AutomationPeer.ListenerExists"/> decides.
+    /// a listening client. Null in the product, where <see cref="AutomationPeer.ListenerExists"/> decides. Per thread, since
+    /// tests run side by side, each on its own UI thread.
     /// </summary>
+    [field: ThreadStatic]
     internal static Action<TextBlock, string>? TestObserver { get; set; }
 
     public static AutomationLiveSetting GetSetting(DependencyObject element) => (AutomationLiveSetting)element.GetValue(SettingProperty);
@@ -179,8 +193,27 @@ public static class LiveAnnounce
         }
 
         block.SetValue(PendingProperty, true);
-        block.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Raise(block));
+        TimeSpan wait = QuietTimeLeft(block);
+        if (wait <= TimeSpan.Zero)
+        {
+            block.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Raise(block));
+            return;
+        }
+
+        // Still quiet: read the latest text when the gap is over. The timer keeps the block alive for that long only.
+        var timer = new DispatcherTimer(DispatcherPriority.Background, block.Dispatcher) { Interval = wait };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            Raise(block);
+        };
+        timer.Start();
     }
+
+    private static TimeSpan QuietTimeLeft(TextBlock block) =>
+        GetSetting(block) == AutomationLiveSetting.Polite && block.GetValue(LastRaisedProperty) is long last
+            ? (TestPoliteGap ?? PoliteGap) - TimeSpan.FromMilliseconds(Environment.TickCount64 - last)
+            : TimeSpan.Zero;
 
     private static void Raise(TextBlock block)
     {
@@ -191,6 +224,7 @@ public static class LiveAnnounce
             return;
         }
 
+        block.SetValue(LastRaisedProperty, Environment.TickCount64);
         if (TestObserver is { } observer)
         {
             observer(block, text);

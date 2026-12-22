@@ -109,4 +109,48 @@ public sealed class WatchingFailureTests : IDisposable
         notice.DismissCommand.Execute(null);
         Assert.False(notice.IsNoticeVisible);
     }
+
+    [Fact]
+    public async Task WhenAFileCannotBeWatched_TheTabSaysSo_AndItIsTriedAgainUntilItWorks()
+    {
+        _source.WatchFailure = new IOException("no watch (fake)");
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+
+        Assert.False(tab.ExternalChange.IsWatching);
+        Assert.Equal("Not watching", tab.WatchModeLabel);
+        Assert.Contains("cannot watch this file", tab.WatchModeDescription, StringComparison.Ordinal);
+
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Assert.InRange(_source.WatchAttempts, 5, 25); // backs off: not one try a second for ten minutes
+        Assert.Equal("Not watching", tab.WatchModeLabel);
+
+        _source.WatchFailure = null;
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(tab.ExternalChange.IsWatching);
+        Assert.Equal(ContentHash.Compute(Encoding.UTF8.GetBytes("one\n")), Assert.Single(_source.Active).KnownSha256); // a change made meanwhile is reported
+        Assert.Equal("Live", tab.WatchModeLabel);
+        Assert.Contains(nameof(DocumentTabViewModel.WatchModeLabel), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.TabAccessibleDescription), changed);
+    }
+
+    [Fact]
+    public async Task ATabThatIsStaticOrGone_IsNotRetried()
+    {
+        _source.WatchFailure = new IOException("no watch (fake)");
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        tab.WatchMode = WatchMode.Static;
+        Assert.Equal("Static", tab.WatchModeLabel); // not watching on purpose
+        int attempts = _source.WatchAttempts;
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(attempts, _source.WatchAttempts);
+
+        tab.WatchMode = WatchMode.Live;
+        Assert.Equal("Not watching", tab.WatchModeLabel);
+        Assert.True(await _t.App.MostRecentWindow!.CloseTabAsync(tab, Ct));
+        attempts = _source.WatchAttempts;
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(attempts, _source.WatchAttempts);
+    }
 }

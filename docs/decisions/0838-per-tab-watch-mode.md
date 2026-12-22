@@ -104,3 +104,20 @@ the UI tests write `{ "watchMode": { "default": "monitored" } }`; both meant "ol
 
 Live and Monitored compare the file on disk before writing too, not only Static. What stays different: a manual save in a Static tab asks before it
 recreates a deleted file.
+
+## Addendum 2026-12-21: a tab that cannot be watched says so (folio-yzu.4)
+
+Status: Accepted (revisit).
+
+The mode is what the user chose; it is not a promise that watching works. While a Live or Monitored tab's file cannot be watched, because the
+change monitor stopped (ADR 0340 amendment) or watching this file could not start, the tab says so in the same places as the mode: the status
+bar item reads "Not watching" (accessible name "Watch mode: Live, not watching"), and the tooltip, the help text and the tab's accessible
+description say why. The mode itself does not change, is saved with the session as before, and takes effect again when watching works. A Static tab
+never says it: it does not watch on purpose.
+
+Watching one file that could not start is tried again after 1 s, doubling to 60 s, with the last hash seen, so a change made meanwhile is
+reported. Before, the failure was only logged and the tab kept saying Live until it was closed. The retry stops when the tab is closed, moved to
+another file or made Static. No banner for a single file: the status bar and the tab carry it; the notice bar is for the whole app.
+
+**Platforms:** ViewModels only (`ExternalChangeViewModel.WatchProblem`, `DocumentTabViewModel.WatchModeLabel` and the other words); the shell's
+bindings did not change, and a macOS shell binds the same properties. Nothing stored, no protocol change.

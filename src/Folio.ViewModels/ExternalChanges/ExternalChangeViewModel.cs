@@ -31,6 +31,8 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private DocumentChangeStateMachine? _machine;
     private IDisposable? _watch;
     private string? _watchedPath;
+    private ITimer? _watchRetry;
+    private int _failedWatches; // in a row; 0 while watched or not meant to be
     private ITimer? _timer;
     private int _timerVersion;
     private bool _syncingFlag;
@@ -103,7 +105,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             {
                 MonitorState.Restarting => "Folio cannot watch files for changes right now. It keeps trying.",
                 MonitorState.Ended => "Folio cannot watch files for changes any more. Restart Folio to watch them again.",
-                _ => null,
+                _ => _failedWatches > 0 ? "Folio cannot watch this file for changes right now. It keeps trying." : null,
             };
         }
     }
@@ -314,15 +316,58 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         {
             _watch = service.Source.WatchFile(path, _machine.LastSeenSha256);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or ObjectDisposedException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            service.Log.LogWarning("Could not watch {Path} for changes: {Message}", path, e.Message);
+            _failedWatches++;
+            TimeSpan pause = WatchRetryDelay(_failedWatches);
+            if (_failedWatches == 1)
+            {
+                service.Log.LogWarning(e, "Could not watch {Path} for changes; trying again in {Pause}", path, pause); // once per episode
+                OnWatchProblemChanged();
+            }
+
+            _watchRetry?.Dispose();
+            _watchRetry = service.Time.CreateTimer(_ => service.Dispatcher.Post(RetryWatching), null, pause, Timeout.InfiniteTimeSpan);
             return;
         }
 
         _watchedPath = path;
         service.Register(path, this);
         OnPropertyChanged(nameof(IsWatching));
+        if (_failedWatches > 0)
+        {
+            service.Log.LogInformation("Watching {Path} for changes works now", path);
+            EndWatchRetry();
+        }
+    }
+
+    /// <summary>1 s after the first failure to watch the file, doubling to a minute (folio-yzu.4).</summary>
+    private static TimeSpan WatchRetryDelay(int failures) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, Math.Min(failures - 1, 10)), 60));
+
+    // The hash passed is the last one seen, so a change made while the file was not watched is reported at once.
+    private void RetryWatching()
+    {
+        if (_failedWatches > 0)
+        {
+            StartWatching(); // does nothing when the tab is gone, Static or watched by now
+        }
+    }
+
+    private void EndWatchRetry()
+    {
+        _watchRetry?.Dispose();
+        _watchRetry = null;
+        if (_failedWatches > 0)
+        {
+            _failedWatches = 0;
+            OnWatchProblemChanged();
+        }
+    }
+
+    private void OnWatchProblemChanged()
+    {
+        OnPropertyChanged(nameof(WatchProblem));
+        _tab.OnWatchProblemChanged();
     }
 
     /// <summary>Stops following the file entirely (the tab leaves its window, or belongs to another file now).</summary>
@@ -342,6 +387,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// </summary>
     private void SuspendWatch(ExternalChangeService service)
     {
+        EndWatchRetry();
         if (_watchedPath is { } path)
         {
             service.Unregister(path, this);

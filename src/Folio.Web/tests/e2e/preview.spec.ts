@@ -195,6 +195,35 @@ test.describe('live preview', () => {
     expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ seq: 1, version: 2 }));
   });
 
+  test('a render that never ends is stopped, and the next change is rendered by a new worker (ADR 0862)', async ({ page }) => {
+    // The first render worker the page starts never answers and never stops by itself; the ones after it are the real one.
+    let workers = 0;
+    await page.route(/\/renderWorker[^/]*\.js$/, async (route) => {
+      workers++;
+      if (workers > 1) await route.fallback();
+      else await route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: 'self.onmessage = () => { for (;;); };' });
+    });
+    await page.clock.install(); // the page's timers; time still passes by itself, and the test can move it on
+    const editor = await openEditorPage(page);
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload('# Doc\n\nbody\n'));
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'split' }));
+    await expect.poll(() => workers).toBe(1);
+    await page.clock.runFor(31_000);
+    await waitRendered(page, 1);
+    await expect(page.locator('#folio-preview .folio-preview-notice')).toContainText('takes too long to show');
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ version: 1, blockErrors: 1 }));
+
+    await caretToLineEnd(page, 3);
+    await page.keyboard.type('X');
+    await expect.poll(() => page.evaluate(() => window.__folioHost.events('doc.changed').length)).toBe(1);
+    await page.clock.runFor(3_000);
+    await waitRendered(page, 1);
+    await expect(page.locator('#folio-preview .folio-markdown p')).toHaveText('bodyX');
+    await expect(page.locator('#folio-preview .folio-preview-notice')).toBeHidden();
+    expect(workers).toBe(2);
+    expect(editor.errors).toEqual([]);
+  });
+
   test('measures keystroke-to-preview latency on kitchen-sink.md (target < 150 ms)', async ({ page }) => {
     await openEditorPage(page);
     const text = fixture('kitchen-sink.md');

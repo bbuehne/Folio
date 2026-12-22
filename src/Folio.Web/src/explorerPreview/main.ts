@@ -95,6 +95,8 @@ function show(message: ExplorerPreviewShow): void {
   const text = message.text;
   const doc: PreviewDocument = { docId: DOC_ID, seq: docSeq, version: 1, languageId: 'markdown', readOnly: true, getText: () => text };
   preview.setContentPolicy(DOC_ID, { remoteAllowed: false, ...(message.resourceBase === undefined ? {} : { resourceBase: message.resourceBase }) });
+  // Every file has the same document id here, so what the last one needed (a stopped render, ADR 0862) must not count for it.
+  preview.closed();
   // The handler applies its own size limit before reading; the page renders whatever it was given.
   preview.setThresholdBytes(Number.MAX_SAFE_INTEGER);
   preview.open(doc);

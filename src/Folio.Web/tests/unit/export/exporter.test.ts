@@ -10,6 +10,7 @@ import { EXPORT_CSP, KATEX_FONT_NOTICE } from '../../../src/export/document';
 import { HtmlExporter, type ExportSource, type HtmlExporterOptions } from '../../../src/export/exporter';
 import type { PageBlockRenderer } from '../../../src/render/asyncBlockHost';
 import type { RenderBackend } from '../../../src/render/preview';
+import { RenderTimeoutError } from '../../../src/render/renderLimit';
 import { MarkdownRenderer } from '../../../src/render/renderer';
 import { themeAt } from '../../../src/render/themeAt';
 import { VegaBlocks } from '../../../src/render/vega';
@@ -379,5 +380,22 @@ describe('HtmlExporter', () => {
     expect(a.status).toBe('fulfilled');
     expect(b.status).toBe('rejected');
     expect(c.status === 'fulfilled' && c.value.html.includes('Three')).toBe(true);
+  });
+
+  it('an export whose render is stopped at its limit is refused with the reason, and the next export runs (ADR 0862)', async () => {
+    const dispose = vi.fn();
+    const stopped: RenderBackend = { render: () => Promise.reject(new RenderTimeoutError(90_000)), dispose };
+    let first = true;
+    const e = exporter({
+      createBackend: () => {
+        if (!first) return backend();
+        first = false;
+        return stopped;
+      },
+    });
+    await expect(e.export(source('# a\n'))).rejects.toMatchObject({ code: 'internal', message: expect.stringContaining('takes too long') as string });
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.folio-export-stage')).toBeNull();
+    expect((await e.export(source('# b\n'))).html).toContain('<h1');
   });
 });

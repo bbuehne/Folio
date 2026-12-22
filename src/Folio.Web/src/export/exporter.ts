@@ -17,9 +17,16 @@ import type { ContentPolicy, ExportHtmlResult } from '../bridge/protocol';
 import { AsyncBlockHost, type PageBlockRenderer } from '../render/asyncBlockHost';
 import { patchBlocks } from '../render/patch';
 import { exceedsUtf8Bytes, type RenderBackend } from '../render/preview';
+import { RenderTimeoutError } from '../render/renderLimit';
 import { prepareContent, newNonce } from './assemble';
 import { buildStylesheet, type ExportStyles } from './css';
 import { buildExportDocument, type ExportTheme } from './document';
+
+/**
+ * The longest the render of an export may take, whatever the document's size (ADR 0862). The host waits 120 s for
+ * `export.html`: the page answers before that, so the reader is told what went wrong.
+ */
+export const EXPORT_RENDER_LIMIT_MS = 90_000;
 
 /** What is exported: the open document as the page holds it. */
 export interface ExportSource {
@@ -93,6 +100,12 @@ export class HtmlExporter {
     let response;
     try {
       response = await backend.render({ id: 1, text: source.text, baseId: null, policy: source.policy });
+    } catch (e) {
+      if (e instanceof RenderTimeoutError) {
+        throw refuse('internal', `The document takes too long to render, so it was stopped after ${String(Math.round(e.limitMs / 1000))} s.`);
+      }
+
+      throw e;
     } finally {
       backend.dispose();
     }

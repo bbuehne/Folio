@@ -12,6 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Undo Replace in Files undoes the latest replace only.** After a replace that changed only open tabs, the button could put back files from an older replace. Now it is not shown then; use Ctrl+Z in the tab. A replace that changed nothing no longer takes away the undo of the one before it, and the button then says "Undo previous Replace in Files". (folio-927.3, ADR 0825)
 - **The folder tree stays calm in big folders.** When a program saves through a temporary file, only that one row comes and goes. Before, every row after it was moved too, thousands of updates in a large folder. (folio-927.4, ADR 0861)
 - **Problems, Backlinks, the LaTeX problems and the Outline keep your place while a file is being written.** The selected row, the keyboard and the scroll position stay, also when lines move. If the selected problem is fixed, the next one is selected. (folio-927.5, ADR 0861)
+- **The preview recovers when a document takes far too long to show.** It now says so instead of waiting without end, the text stays as it is, and the preview tries again when the document changes. Export and print say so too. (folio-927.6, ADR 0862)
 
 ## [0.9.15] - 2026-12-21
 

@@ -35,6 +35,8 @@ Each tab has three views. Switch with the three icon buttons at the right end of
 - **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; LaTeX as its compiled PDF (see LaTeX below).
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
+If a Markdown document takes far too long to show (half a minute for a small one, longer for a big one), Folio stops the preview and says so. Your text is not affected: switch to Raw to read and edit it. The preview tries again after the text changes. If that keeps failing, Folio waits longer between tries; switch to Raw and back to try at once.
+
 ![Rendered Markdown with a Mermaid diagram](screenshots/guide/markdown-mermaid-light.png)
 
 ![A sortable CSV table](screenshots/guide/csv-table-light.png)

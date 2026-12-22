@@ -4029,3 +4029,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: the lists are updated in place (`ListSync` for the three WPF lists, `matchHeadings` in the page for the Outline). Rows are recognised without their line number; equal entries are told apart by their order. The selection is in the view models and goes to the row that took the place of a removed one; `ListFocusKeeper` gives the keyboard to it.
 - Tests: `ProblemsPanelViewModelTests`, `LatexPreviewSessionTests`, `ListsKeepTheirPlaceTests` (real WPF lists: selected item, container, scroll position, focus with a stand-in), Vitest `outlinePanel.test.ts` (elements, focus, current mark, equal headings).
 - Not verified: keyboard focus in an activated window, a screen reader, Playwright (not run). Rows added or removed above the visible part still shift the list by their height.
+
+### M9: the preview recovers when a document takes too long to render (folio-927.6, ADR 0862)
+
+- Built: a Markdown render has a limit (30 s plus 60 s per MiB; 90 s for export and print). At the limit the worker is ended, the pane says that the document takes too long to show, and the page completes. The next change is rendered by a new worker, after the text rested for 2 s; repeated failures pause longer and longer (at most 10 minutes; Raw and back tries at once). A render for a document that is no longer open is ended after 2 s.
+- Tests: `workerBackend.test.ts` (stub worker, fake timers), `previewStalled.test.ts`, `exporter.test.ts`; Playwright `preview.spec.ts` with a worker that never ends.
+- Not verified locally: the Playwright test (CI runs it); Folio.exe, print and the Explorer pane with such a document.
+- Known: a list of several MiB needs minutes (its cost grows faster than its size), so it can reach the limit on a slow machine.

@@ -13,7 +13,8 @@ position and syncs it with the editor.
 | `urlPolicy.ts` | Links and images under a `ContentPolicy` (ADR 0232 to 0234): http/https/mailto and relative links; images from `data:image/`, the document folder (`resourceBase`) or, when allowed, remote https. DOM-free. |
 | `userCss.ts` | `UserCssLayer`: the user's `preview.css` as a constructable stylesheet applied after the built-in ones, replaced or removed live (ADR 0271, 0272). |
 | `purify.ts` | The page's DOMPurify instance and hooks, run in place on each new block (ADR 0230). |
-| `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it. |
+| `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it, one request at a time, each with a time limit (ADR 0862). |
+| `renderLimit.ts` | The time limit of a render, and the pauses before a stopped document is tried again (ADR 0862). DOM-free. |
 | `renderParts.ts` | A large worker answer in parts of at most `PART_CHARS` serialized characters, one page task each, and their reassembly (folio-3h5, ADR 0807). |
 | `fontWarmup.ts` | Lays out a hidden sample of the preview's text styles once when the page is idle, so the first render pays less for first font use (folio-3h5). |
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |

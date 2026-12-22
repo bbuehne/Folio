@@ -41,9 +41,11 @@ public sealed class ScreenshotPermissionPromptTests
         Assert.Equal(1, prompt.PendingCount);
         Assert.Equal("Claude session claude-code 2.1 asks to see screenshots of Folio's pages", prompt.Heading);
         Assert.Contains("only the page of a Folio tab", prompt.DetailText, StringComparison.Ordinal);
+        Assert.Contains("every file shown in Folio", prompt.DetailText, StringComparison.Ordinal); // the answer is not about one file (folio-yzu.5)
+        Assert.Contains("files the session opens itself later", prompt.DetailText, StringComparison.Ordinal);
         Assert.Contains("60 seconds", prompt.TimeoutText, StringComparison.Ordinal);
         Assert.Equal(
-            "Claude session claude-code 2.1 asks to see screenshots of Folio's pages. Allow screenshots for this session, or Deny.",
+            "Claude session claude-code 2.1 asks to see screenshots of Folio's pages. The answer covers every file shown in Folio, including files the session opens later. Allow screenshots for this session, or Deny.",
             prompt.AnnouncementText);
         Assert.Equal(string.Empty, prompt.QueueText);
         Assert.True(prompt.AllowCommand.CanExecute(null));

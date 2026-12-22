@@ -112,3 +112,11 @@ program, and Folio does not treat it as one.
 The capture path (`DisplayHost.ScreenshotAsync`, real WebView2 surfaces, DPI placement of split views) and the bar in a real
 window were not run in this task (no window, FlaUI or Snap runs on the owner's machine); they are covered by unit tests of the
 parts and need a FlaUI/CI run and a manual check.
+
+### Addendum 2026-12-21 (folio-yzu.5): the prompt says what the answer covers
+
+The answer is per session, not per file: it covers every tab, also of files the session opens itself later. The bar, its
+announcement and the user guide now say so. Asking again for files outside the open folders was considered: the `open` command does not
+carry the session, so Folio cannot tell which session opened a tab. That needs a protocol change and is left as a possible next step.
+
+**Platforms:** ViewModels text only; the same everywhere.

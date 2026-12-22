@@ -1,0 +1,58 @@
+// Folio.Snap manifest for the Inbox's addresses and snippets (folio-zsd, ADR 0844): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m9 --manifest tools/Folio.Snap/m9-inbox.snap.json
+// Paths are relative to this file. A fake Claude session connects to the shot's own Folio (temporary data folder) and adds the
+// items; nothing is opened or copied by the shot.
+{
+  "version": 1,
+  "defaults": { "width": 1100, "height": 900, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // An item with web addresses (in its title, its body and a Markdown link), a snippet and a multi-line snippet, each with Copy.
+      "name": "inbox-links",
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "viewMode": "rendered",
+      "settings": { "connections.claudeSessions": true },
+      "inboxItems": [
+        {
+          "id": "q1", "kind": "task", "priority": "high",
+          "title": "Review the preview build at https://preview.example.com/docs/build-421",
+          "body": "The change is in https://github.com/example/docs-site/pull/421 (see [the checklist](https://example.com/checklist)).\nRun `dotnet test --filter Category=Docs` first, then:\n```bash\ngit fetch origin\ngit switch pr-421\npnpm install --frozen-lockfile\npnpm run build\n```",
+          "options": [ "Looks good", "Needs changes" ],
+          "recommend": "Looks good", "because": "The build is green."
+        }
+      ],
+      "afterLoad": [
+        { "step": "command", "id": "view.inbox" },
+        { "step": "waitElement", "id": "InboxPanel", "timeoutSeconds": 30 },
+        // The rows are inside the item, deeper than a shell search looks: the item itself is the signal.
+        { "step": "waitElement", "id": "InboxItem", "nameContains": "Review the preview build", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // A very long address wraps and is never cut short; a note whose address was cut short has no link.
+      "name": "inbox-links-long",
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "viewMode": "rendered",
+      "settings": { "connections.claudeSessions": true },
+      "inboxItems": [
+        {
+          "id": "q2", "kind": "question",
+          "title": "Which address should the redirect use?",
+          "body": "https://example.com/redirects/very/long/path/that/keeps/going/and/going/with/many/segments/to/show/that/a/long/address/wraps/and/is/never/cut/short?utm_source=newsletter&utm_medium=email&utm_campaign=docs-launch#section-3"
+        },
+        {
+          "id": "q3", "kind": "note",
+          "title": "Cut short, so not a link",
+          "body": "The log says https://example.com/build/log/42… and nothing more."
+        }
+      ],
+      "afterLoad": [
+        { "step": "command", "id": "view.inbox" },
+        { "step": "waitElement", "id": "InboxPanel", "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "InboxItem", "nameContains": "Which address should the redirect use", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    }
+  ]
+}

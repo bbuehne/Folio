@@ -403,4 +403,29 @@ public sealed class SnapManifestTests : IDisposable
         Assert.All(parsed.Shots, s => Assert.True(s.NeedsOwnProcess));
         Assert.All(parsed.Shots, s => Assert.EndsWith(".tex", s.Inputs.Single().SourcePath!, StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void InboxItems_NeedTheClaudeSessionsSetting_AndAreValidated()
+    {
+        // folio-zsd: a shot may play a Claude session that adds items to the Inbox.
+        SnapManifest parsed = Parse(
+            """
+            { "version": 1, "shots": [ { "name": "inbox", "files": [ { "path": "a.md" } ],
+              "settings": { "connections.claudeSessions": true },
+              "inboxItems": [ { "id": "q1", "title": "Open https://example.com/a", "body": "Run `dotnet test`", "options": ["Yes"], "kind": "task", "priority": "high" },
+                              { "id": "q2", "title": "Second" } ] } ] }
+            """);
+        SnapShot shot = Assert.Single(parsed.Shots);
+        Assert.True(shot.NeedsOwnProcess);
+        Assert.Equal(["q1", "q2"], shot.InboxItems.Select(i => i.Id));
+        Assert.Equal((Folio.Core.SessionBridge.InboxItemKind.Task, Folio.Core.SessionBridge.InboxPriority.High), (shot.InboxItems[0].Kind, shot.InboxItems[0].Priority));
+        Assert.Equal(["Yes"], shot.InboxItems[0].Options);
+        Assert.Equal((Folio.Core.SessionBridge.InboxItemKind.Question, Folio.Core.SessionBridge.InboxPriority.Medium), (shot.InboxItems[1].Kind, shot.InboxItems[1].Priority));
+
+        Assert.Contains("connections.claudeSessions", Fails("""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], "inboxItems": [ { "id": "q", "title": "T" } ] } ] }"""), StringComparison.Ordinal);
+        string on = "\"settings\": { \"connections.claudeSessions\": true },";
+        Assert.Contains("own id", Fails($$"""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], {{on}} "inboxItems": [ { "id": "q", "title": "T" }, { "id": "q", "title": "U" } ] } ] }"""), StringComparison.Ordinal);
+        Assert.Contains("kind", Fails($$"""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], {{on}} "inboxItems": [ { "id": "q", "title": "T", "kind": "alert" } ] } ] }"""), StringComparison.Ordinal);
+        Assert.Contains("1 to 10", Fails($$"""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], {{on}} "inboxItems": [] } ] }"""), StringComparison.Ordinal);
+    }
 }

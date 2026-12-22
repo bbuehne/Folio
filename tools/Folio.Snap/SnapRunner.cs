@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
 using Folio.Core.Paths;
+using Folio.Core.SessionBridge;
 
 namespace Folio.Snap;
 
@@ -504,6 +505,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         AutomationRendered rendered = await WaitRenderedAsync(client, window, $"{themeLabel}: wait for the first render", _timeouts.Render, cancellationToken)
             .ConfigureAwait(false);
 
+        // A fake Claude session (Inbox shots): connected after the first render, kept until the capture, then it says goodbye.
+        await using InboxClient? inboxSession = shot.InboxItems.Count > 0
+            ? await ConnectInboxSessionAsync(shot, shotData, themeLabel, cancellationToken).ConfigureAwait(false)
+            : null;
+
         using (var uia = new UiaDriver(_folio!.Id))
         {
             foreach (SnapStep step in shot.AfterLoad)
@@ -579,6 +585,24 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
 
         // The step's own wait ends first and says what was missing; the outer bound only catches a hung UI Automation call.
         TimeSpan Bound(TimeSpan? timeout) => (timeout ?? _timeouts.Step) + TimeSpan.FromSeconds(30);
+    }
+
+    private async Task<InboxClient> ConnectInboxSessionAsync(SnapShot shot, string dataDir, string themeLabel, CancellationToken cancellationToken)
+    {
+        string pipeName = InstanceIdentity.ForCurrentProcess(AppPaths.FromEnvironment(dataDir)).PipeName;
+        var hello = new SessionHello("snap-session", "Docs build", @"C:\work\docs-site", "folio-snap/1");
+        InboxClient client = await StepAsync(
+            $"{themeLabel}: connect the fake Claude session",
+            ct => InboxClient.ConnectAsync(pipeName, hello, _timeouts.Step, _timeouts.Step, ct),
+            _timeouts.Step + TimeSpan.FromSeconds(30),
+            cancellationToken).ConfigureAwait(false);
+        foreach (SnapInboxItem item in shot.InboxItems)
+        {
+            var add = new SessionItemAdd(hello.Session, item.Id, item.Kind, item.Title, item.Body, item.Options, item.Recommend, item.Because, item.Priority, MultiSelect: false);
+            await StepAsync($"{themeLabel}: add inbox item '{item.Id}'", ct => client.SendAsync(add, ct), _timeouts.Step, cancellationToken).ConfigureAwait(false);
+        }
+
+        return client;
     }
 
     private Task<AutomationRendered> WaitRenderedAsync(

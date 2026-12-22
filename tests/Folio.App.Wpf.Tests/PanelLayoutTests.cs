@@ -1,0 +1,185 @@
+using System.IO;
+using System.Windows;
+using Folio.App.Wpf.Services;
+using Folio.App.Wpf.Tests.Infrastructure;
+using Folio.Core.Paths;
+using Folio.Core.Recent;
+using Folio.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// The side panels and the document share the window's width (folio-5xd.4, ADR 0858), checked on the real main window on the test
+/// UI thread (no WebView2: the window has no editor host). The window is off-screen and never activated; no input is sent.
+/// </summary>
+public sealed class PanelLayoutTests(WpfUiThread ui) : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "folio-wpf-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort.
+        }
+    }
+
+    private static double DocumentWidth(MainWindow window) => window.ContentGrid.ColumnDefinitions[2].ActualWidth;
+
+    private static double PaneWidth(FrameworkElement pane) => pane.Visibility == Visibility.Visible ? pane.ActualWidth : 0;
+
+    private AppViewModel NewApp(out RecentStore recent)
+    {
+        Directory.CreateDirectory(_dir);
+        AppPaths paths = AppPaths.Resolve(Path.Combine(_dir, "data"), _ => null, _ => Path.Combine(_dir, "data"));
+        recent = new RecentStore(paths);
+        return new AppViewModel(new NoDialogs(), new WpfUiDispatcher(ui.Dispatcher), new NullClipboard(), new FixedTheme(), new NoWindows(), recent);
+    }
+
+    /// <summary>The main window's XAML takes its styles and converters from the application's resources (App.xaml): give the test UI thread an application that has them.</summary>
+    private static void EnsureApplicationResources()
+    {
+        _ = System.IO.Packaging.PackUriHelper.UriSchemePack; // registers pack:// without a running app
+        Application app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        if (!app.Resources.Contains("EnumEquals"))
+        {
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Folio;component/Themes/Shell.xaml", UriKind.Absolute) });
+        }
+    }
+
+    private MainWindow Show(AppViewModel app, WindowViewModel model, double width)
+    {
+        EnsureApplicationResources();
+        var window = TestWindows.MakeNonActivating(new MainWindow(app, model, NullLogger.Instance));
+        window.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml", UriKind.Absolute),
+        });
+        window.Width = width;
+        window.Height = 700;
+        window.Show();
+        window.UpdateLayout();
+        return window;
+    }
+
+    [Theory]
+    [InlineData(560)]
+    [InlineData(800)]
+    [InlineData(1000)]
+    [InlineData(1400)]
+    public Task Opening_every_panel_keeps_the_document_wide_enough_and_the_last_opened_panel_shown(double width) => ui.RunAsync(async () =>
+    {
+        using AppViewModel app = NewApp(out RecentStore recent);
+        using (recent)
+        {
+            WindowViewModel model = app.NewWindow();
+            MainWindow window = Show(app, model, width);
+            try
+            {
+                model.IsActivityPanelOpen = true;
+                window.UpdateLayout();
+                model.IsProblemsPanelOpen = true;
+                window.UpdateLayout();
+                model.IsInboxPanelOpen = true;
+                window.UpdateLayout();
+
+                Assert.True(model.IsInboxPanelOpen, "the panel opened last stays open");
+                Assert.True(window.InboxPane.IsVisible);
+                Assert.True(DocumentWidth(window) >= 320 - 0.5, $"document {DocumentWidth(window)}");
+                double used = PaneWidth(window.ActivityPane) + PaneWidth(window.ProblemsPane) + PaneWidth(window.InboxPane);
+                Assert.True(DocumentWidth(window) + used <= window.ContentGrid.ActualWidth + 0.5);
+                Assert.All(new FrameworkElement[] { window.ActivityPane, window.ProblemsPane, window.InboxPane }.Where(p => p.IsVisible), p => Assert.True(p.ActualWidth >= 200 - 0.5, $"{p.Name} is {p.ActualWidth} wide"));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_panel_opened_longest_ago_closes_and_widening_the_window_brings_nothing_back_but_the_widths() => ui.RunAsync(async () =>
+    {
+        using AppViewModel app = NewApp(out RecentStore recent);
+        using (recent)
+        {
+            WindowViewModel model = app.NewWindow();
+            MainWindow window = Show(app, model, 800);
+            try
+            {
+                model.IsActivityPanelOpen = true;
+                window.UpdateLayout();
+                model.IsProblemsPanelOpen = true;
+                window.UpdateLayout();
+                model.IsInboxPanelOpen = true;
+                window.UpdateLayout();
+
+                Assert.False(model.IsActivityPanelOpen, "Activity was opened first, so it closes");
+                Assert.True(model.IsProblemsPanelOpen);
+                Assert.True(model.IsInboxPanelOpen);
+                double narrowProblems = window.ProblemsPane.ActualWidth;
+
+                window.Width = 1800;
+                window.UpdateLayout();
+
+                Assert.False(model.IsActivityPanelOpen, "widening the window does not reopen what closed");
+                Assert.Equal(340, window.ProblemsPane.ActualWidth);
+                Assert.Equal(340, window.InboxPane.ActualWidth);
+                Assert.True(narrowProblems < 340);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_folder_tree_gives_way_first_and_comes_back_at_the_width_the_person_gave_it() => ui.RunAsync(async () =>
+    {
+        string root = Path.Combine(_dir, "ws");
+        Directory.CreateDirectory(root);
+        using AppViewModel app = NewApp(out RecentStore recent);
+        using (recent)
+        {
+            WindowViewModel model = app.NewWindow();
+            await model.OpenFolderAsync(root);
+            MainWindow window = Show(app, model, 1400);
+            try
+            {
+                window.UpdateLayout();
+                double wide = window.SidebarColumn.ActualWidth;
+                Assert.Equal(260, wide);
+
+                window.Width = 760;
+                window.UpdateLayout();
+                model.IsActivityPanelOpen = true;
+                window.UpdateLayout();
+
+                Assert.True(window.SidebarColumn.ActualWidth < 260, "the tree is narrower while the panel needs the room");
+                Assert.True(window.SidebarColumn.ActualWidth >= 140 - 0.5);
+                Assert.True(DocumentWidth(window) >= 320 - 0.5, $"document {DocumentWidth(window)}");
+
+                window.Width = 1400;
+                window.UpdateLayout();
+                Assert.Equal(260, window.SidebarColumn.ActualWidth);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        await Task.CompletedTask;
+    });
+}

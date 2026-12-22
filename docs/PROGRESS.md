@@ -3986,3 +3986,9 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: files that `\input`, `\include`, `\subfile` and the bibliography commands name are watched before they exist (at most 64 per document, also in a folder that does not exist yet); creating one starts a build. Names on another network place are still refused from their text.
 - Tests: Core `LatexSourcesTests`, `LatexNamedPathTests`, `LatexBuildServiceTests` (fake watcher, and the real one for a missing file and a missing folder).
 - Not covered: pictures that do not exist yet. Not verified: with the real Tectonic.
+
+### M9: the document keeps a usable width next to the side panels (folio-5xd.4, ADR 0858)
+
+- Built: a pure rule (`SidePanelLayoutPlanner`) keeps 320 DIPs for the document (520 in split view): the folder tree narrows first, then the open panels share the rest down to 200 each, then the panel opened longest ago closes. The newest panel never closes; widening reopens nothing and gives the usual widths back; closed panels keep their typed text in their view models. The tree's dragged width is remembered when the splitter is released.
+- Tests: ViewModels `SidePanelLayoutPlannerTests` (widths, order of closing, every window width, determinism), App.Wpf `PanelLayoutTests` (the real main window at 560 to 1400 DIPs, widening, the tree). Screenshots `docs/screenshots/m9/panels-*`.
+- Open: the outline (in the editor page) is not counted; a window under about 520 DIPs wide with a panel open gives the document less than 320 (the window minimum is still 480). Not verified: History closing by this rule in a real window (the plan is unit tested; the History panel's width was seen shared in a screenshot); an interface scale above 100% in a narrow window.

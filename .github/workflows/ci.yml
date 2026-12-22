@@ -117,8 +117,8 @@ jobs:
           retention-days: 14
 
       # ---- Tools -------------------------------------------------------------------------------
-      - name: Tools - node --test
-        run: node --test "tools/**/*.test.mjs"
+      - name: Tools and connectors - node --test
+        run: node --test "tools/**/*.test.mjs" "connectors/**/*.test.mjs"
 
       # ---- .NET --------------------------------------------------------------------------------
       # Warnings are errors (Directory.Build.props). Folio.App.Wpf also runs the pnpm web build and

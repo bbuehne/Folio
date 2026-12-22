@@ -13,7 +13,8 @@ namespace Folio.App.Wpf.SessionBridge;
 /// The process side of <c>folio bridge</c> (ADR 0840): wires standard input and output, the pipe to the primary and the quiet
 /// background start to <see cref="SessionBridgeRelay"/>, which holds all the logic. Like <c>folio mcp</c> (McpLaunch), standard
 /// output carries protocol lines only: <see cref="Console.Out"/> is replaced by a null writer, logs go to the log files. No
-/// window is created and nothing is activated; a primary started from here gets <c>--quiet-start</c>.
+/// window is created and nothing is activated; a primary started from here gets <c>--quiet-start</c>, and with <c>--no-start</c>
+/// none is started.
 /// </summary>
 internal static class SessionBridgeLaunch
 {
@@ -30,10 +31,11 @@ internal static class SessionBridgeLaunch
         Stream output = Console.OpenStandardOutput();
         Console.SetOut(TextWriter.Null); // nothing but the relay may write to standard output
 
-        log.LogInformation("folio bridge relaying on stdio (pid {Pid})", Environment.ProcessId);
-        var connector = new PipeInboxConnector(
-            InstanceIdentity.ForCurrentProcess(paths),
-            () =>
+        log.LogInformation("folio bridge relaying on stdio (pid {Pid}, may start Folio: {MayStart})", Environment.ProcessId, !options.NoStart);
+        InstanceIdentity identity = InstanceIdentity.ForCurrentProcess(paths);
+        PipeInboxConnector connector = options.NoStart
+            ? PipeInboxConnector.ToRunningFolioOnly(identity)
+            : new PipeInboxConnector(identity, () =>
             {
                 BackgroundPrimaryProcess started = BackgroundPrimaryProcess.Start(options);
                 log.LogInformation("folio bridge: no Folio running; started quiet background primary pid {Pid}", started.ProcessId);

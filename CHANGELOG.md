@@ -6,6 +6,10 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **folio-link, a Claude Code mod for the Inbox.** It shows the questions and tasks that a session queues in CC-Docket in Folio's Inbox, and brings your answers back to the session. It is installed from a copy of the repository, not with Folio: see [connectors/folio-link](connectors/folio-link/README.md). (folio-ltg.7, ADR 0867)
+- **`folio bridge --no-start`** connects to a running Folio only, and never starts one. (folio-ltg.7, ADR 0840)
+
 ## [0.9.17] - 2026-12-22
 
 ### Added

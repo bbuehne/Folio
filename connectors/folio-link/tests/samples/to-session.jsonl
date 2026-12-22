@@ -1,0 +1,8 @@
+{"type":"welcome","protocol":1}
+{"type":"welcome","protocol":3}
+{"type":"waiting","reason":"permission","message":"Folio asks whether this session may connect."}
+{"type":"answer","session":"s-1","id":"q1","text":"With \u00E9, \u0022quotes\u0022\nand a line.","choices":["Tabs","Spaces"]}
+{"type":"answer","session":"s-1","id":"q2","choices":["Tabs"]}
+{"type":"answer","session":"s-1","id":"q2","text":"No.","asCorrection":true}
+{"type":"error","code":"connectorOff","message":"The connector is off."}
+{"type":"error","id":"q1","code":"unknownItem","message":"There is no such item."}

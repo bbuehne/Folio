@@ -30,9 +30,14 @@ public sealed class LaunchOptions
     }
 
     /// <summary><c>folio bridge</c> (ADR 0840): relay one Claude session's JSON lines between standard input/output and the
-    /// primary's <c>inbox</c> capability instead of running the app. Only <c>--data-dir</c> may follow; there are no targets. The
-    /// process starts a quiet background primary when none runs and is never the primary itself.</summary>
+    /// primary's <c>inbox</c> capability instead of running the app. Only <c>--data-dir</c> and <c>--no-start</c> may follow; there are
+    /// no targets. The process starts a quiet background primary when none runs (unless <see cref="NoStart"/>) and is never the
+    /// primary itself.</summary>
     public bool SessionBridge { get; }
+
+    /// <summary><c>--no-start</c> (only with <see cref="SessionBridge"/>; ADR 0840 amendment, folio-ltg.7): connect to a running
+    /// Folio only. When none runs, the bridge reports <c>folioUnavailable</c> and exits 3 instead of starting one.</summary>
+    public bool NoStart { get; init; }
 
     /// <summary><c>folio mcp</c> (ADR 0710): run the stdio MCP server instead of the app. Only <c>--data-dir</c> may follow;
     /// there are no targets. The process forwards tool calls to the primary (starting one in the background for <c>open</c>)

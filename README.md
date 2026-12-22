@@ -205,7 +205,7 @@ dotnet test --solution Folio.slnx -c Debug --no-build
 pnpm --dir src/Folio.Web install --frozen-lockfile
 pnpm --dir src/Folio.Web run ci
 pnpm --dir src/Folio.Web run test:e2e
-node --test "tools/**/*.test.mjs"
+node --test "tools/**/*.test.mjs" "connectors/**/*.test.mjs"
 ```
 
 Warnings are errors. UI tests need an interactive desktop session. Tests and automation use a temporary data folder (`--data-dir` or `FOLIO_DATA_DIR`), never your real settings. To build an installer package, see [docs/RELEASING.md](docs/RELEASING.md).

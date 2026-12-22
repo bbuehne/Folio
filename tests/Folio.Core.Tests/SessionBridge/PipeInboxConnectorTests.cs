@@ -72,6 +72,36 @@ public sealed class PipeInboxConnectorTests
     }
 
     [Fact]
+    public async Task NoStart_WithFolioRunning_Connects()
+    {
+        InstanceIdentity identity = NewIdentity();
+        var host = new FakeInboxHost();
+        await using InstanceLaunch primary = await SingleInstance.StartAsync(identity, new FakeShell().HandleAsync, OptionsWith(host), Ct);
+
+        await using IInboxConnection connection = await PipeInboxConnector.ToRunningFolioOnly(identity).ConnectAsync(Hello, null, Ct);
+
+        Assert.Equal(Hello.Session, (await host.NextSessionAsync()).Hello.Session);
+    }
+
+    [Fact]
+    public async Task NoStart_WithFolioNotRunning_SaysFolioUnavailable_AndExitsThree()
+    {
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(SessionBridgeCodec.Serialize(Hello) + "\n"));
+        var held = new Pipe(); // standard input stays open after the hello, as a mod keeps it
+        await input.CopyToAsync(held.Writer.AsStream(), Ct);
+        using var output = new MemoryStream();
+
+        int exitCode = await SessionBridgeRelay.RunAsync(
+            held.Reader.AsStream(), output, PipeInboxConnector.ToRunningFolioOnly(NewIdentity()), NullLogger.Instance, Ct).WaitAsync(Guard, Ct);
+
+        Assert.Equal(ExitCodes.InstanceUnavailable, exitCode);
+        SessionError error = Assert.IsType<SessionError>(
+            SessionBridgeCodec.Parse(Encoding.UTF8.GetString(output.ToArray()).TrimEnd('\n'), SessionBridgeDirection.ToSession).Message);
+        Assert.Equal(SessionBridgeProtocol.ErrorCodes.FolioUnavailable, error.Code);
+        Assert.Contains("not running", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnOlderFolio_IsSentTheHelloAgain_AsItCanReadIt()
     {
         var unsupported = new SessionError(SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol, "speaks 1 to 2");

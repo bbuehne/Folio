@@ -1,0 +1,13 @@
+{
+  "name": "folio-connectors",
+  "description": "Connectors between Folio and other tools, installed from a copy of the Folio repository",
+  "owner": {
+    "name": "Folio contributors"
+  },
+  "plugins": [
+    {
+      "name": "folio-link",
+      "source": "./folio-link"
+    }
+  ]
+}

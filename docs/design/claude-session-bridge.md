@@ -1,6 +1,7 @@
 # Concept: a two-way link between Folio and Claude sessions
 
-- **Status:** concept, to be worked through with the owner (not a decision; no build planned yet)
+- **Status:** concept, kept for the reasoning. Built: the protocol, `folio bridge` and the Inbox (ADR 0840, 0844), and the
+  `folio-link` mod (ADR 0867, `connectors/folio-link/`). Where this page and an ADR differ, the ADR holds.
 - **Started:** 2026-12-18
 - **Tracking:** Beads epic "Claude session bridge (concept)"
 - **Related:** [ADR 0710](../decisions/0710-built-in-mcp-server.md) to 0714 (`folio mcp`: Claude → Folio display commands),
@@ -53,7 +54,8 @@ flowchart LR
 Three parts:
 
 1. **`folio-link` mod** (in each Claude session). Starts `folio bridge` when the session starts; sends it items (questions,
-   to-dos, updates) tagged with the session's id and a readable name; receives answers and submits them as prompts.
+   to-dos, updates) tagged with the session's id and a readable name; receives answers. *As built (ADR 0867):* answers go to
+   CC-Docket through `$.docket`, and Folio is started only when a question waits.
 2. **`folio bridge`** (a new subcommand of the same `folio.exe`, like `folio mcp`). A thin relay between the mod's stdio and
    Folio's instance pipe; starts Folio quietly if needed (the existing `--wait`/quiet-start path); never shows UI itself.
 3. **Folio's Inbox panel.** A panel (like History and Activity) listing open items from all connected sessions, grouped by
@@ -144,7 +146,8 @@ without a click). All text into a session is only what the person typed or chose
    Inbox model are built and tested against fake sessions and the real current-user pipe. Not done: the Inbox panel, and wiring
    the endpoint into the running app (waits for q3/q4; until then `folio bridge` against a real Folio reports
    `inboxUnavailable`). Not verified: anything with a real Claude session (folio-ltg.2).
-3. **Mirror CC-Docket (option A):** observe `ask`/`task`, mirror, answer, remove on resolve.
+3. **Mirror CC-Docket.** *Status 2026-12-22 (folio-ltg.7, [ADR 0867](../decisions/0867-folio-link-relays-the-docket-queue.md)):* built
+   as shape c of section 11 (`$.docket`), not by observing tool calls. Tested with stand-ins and in real sessions (section 9).
 4. **Polish:** grouping by session, notifications, history, accessibility, screenshots; decision records for the protocol and
    the trust rules.
 
@@ -203,10 +206,11 @@ where it is absent or shut, say so rather than fall back to observing.
 
 ### Still not verified
 
-- Everything above in the terminal, and with the real `folio bridge` and Folio.
-- `$.docket.items`, `changes` and `answer` from `folio-link` (CC-Docket tested them with its own probe mod, section 11).
+- Everything above in the terminal, and `folio-link` in a session of the Claude app. (On 2026-12-22 the real mod ran in real
+  `claude -p` stream-json sessions, Claude Code 2.1.356, with CC-Docket 0.7.8 and a Debug Folio: items, status, an answer, a task, a
+  correction, `/clear`, session end and Folio closing all worked.)
 - `$.prompt.submit` while the person is typing in the Claude app, or while a permission prompt is open.
-- Reload, `/clear`, `bye` at session end, a relay crash, and questions asked by a subagent.
+- Reload, a relay crash, and questions asked by a subagent.
 - How CC-Docket reacts to an item answered only by a message from another mod (here q1 had already left the queue, and t1 was
   closed with `resolve`).
 

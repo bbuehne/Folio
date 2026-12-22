@@ -205,6 +205,10 @@ test.describe('live preview', () => {
     });
     await page.clock.install(); // the page's timers; time still passes by itself, and the test can move it on
     const editor = await openEditorPage(page);
+    // The fake clock's performance keeps no measures, but Monaco reads back the ones it makes of typing.
+    await page.evaluate(() => {
+      performance.getEntriesByName = () => [{ duration: 0 } as PerformanceEntry];
+    });
     await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload('# Doc\n\nbody\n'));
     await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'split' }));
     await expect.poll(() => workers).toBe(1);

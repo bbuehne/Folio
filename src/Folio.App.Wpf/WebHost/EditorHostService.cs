@@ -120,6 +120,8 @@ internal sealed class EditorHostService : IAsyncDisposable
             ct => WebViewCaptureView.CreateAsync(environment, captureLog, Options.BuildId, ct), TimeProvider.System, captureLog);
         Context.ThemeChanged += OnAppStateChanged;
         Context.SettingsChanged += OnAppStateChanged;
+        Context.ForwardedShortcutsChanged += OnAppStateChanged;
+        Commands.ShortcutsChanged += OnShortcutsChanged;
     }
 
     public AppWebEnvironment Environment { get; }
@@ -261,6 +263,8 @@ internal sealed class EditorHostService : IAsyncDisposable
         _disposed = true;
         Context.ThemeChanged -= OnAppStateChanged;
         Context.SettingsChanged -= OnAppStateChanged;
+        Context.ForwardedShortcutsChanged -= OnAppStateChanged;
+        Commands.ShortcutsChanged -= OnShortcutsChanged;
         if (DiscardSpare("the editor service is closing") is { } spareDisposal)
         {
             await spareDisposal.ConfigureAwait(true);
@@ -722,13 +726,16 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
     }
 
-    /// <summary>Theme or settings changed (any thread): the spare's handshake carried the old ones, so it is replaced.</summary>
+    /// <summary>The isolated views have no bridge: their open views share one key table, which follows the shortcuts (ADR 0866).</summary>
+    private void OnShortcutsChanged(object? sender, EventArgs e) => _htmlKeys?.Update(Commands.Commands);
+
+    /// <summary>Theme, settings or shortcuts changed (any thread): the spare's handshake carried the old ones, so it is replaced.</summary>
     private void OnAppStateChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
     {
         if (_spare is { } spare)
         {
             WindowEditorHost host = spare.Host;
-            _ = DiscardSpare("the theme or settings changed");
+            _ = DiscardSpare("the theme, settings or shortcuts changed");
             ScheduleSpare(host);
         }
     });

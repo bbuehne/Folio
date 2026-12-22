@@ -119,9 +119,10 @@ internal readonly record struct HtmlKeyDecision(HtmlKeyAction Action, string? Co
 /// Keys of the isolated HTML view (ADR 0406; Ctrl+C and Ctrl+Insert copy through Folio, ADR 0623). The page has no bridge to forward shell chords as the editor page does (ADR 0123),
 /// so the view's <c>AcceleratorKeyPressed</c> handler takes them: the gestures of the command registry (Ctrl+Shift+V cycles the
 /// view mode, Ctrl+S saves, Ctrl+W closes, Ctrl+= / Ctrl+- / Ctrl+0 zoom the tab...), F5/Ctrl+R (reload the view) and the other
-/// zoom keys (numpad plus, minus and 0, Ctrl+Shift+=), which run the same zoom commands (ADR 0734). Everything else
-/// goes to the page; with browser accelerator keys off the browser itself acts on none of them. Immutable after construction;
-/// <see cref="Route"/> runs on the user-content WebView2 thread.
+/// zoom keys (numpad plus, minus and 0, Ctrl+Shift+=), which run the same zoom commands (ADR 0734) while those have their default
+/// shortcut. Everything else
+/// goes to the page; with browser accelerator keys off the browser itself acts on none of them. <see cref="Update"/> follows a
+/// change of the shortcuts (ADR 0866) from the UI thread; <see cref="Route"/> runs on the user-content WebView2 thread.
 /// </summary>
 internal sealed class HtmlViewKeys
 {
@@ -134,30 +135,42 @@ internal sealed class HtmlViewKeys
     private const int VkSubtract = 0x6D;
     private const int VkOemPlus = 0xBB;
 
-    private readonly FrozenDictionary<(Key Key, ModifierKeys Modifiers), string> _commands;
+    private volatile Table _table;
     private readonly HashSet<int> _taken = [];
-    private readonly FrozenSet<string> _commandIds;
 
-    public HtmlViewKeys(IEnumerable<FolioCommand> commands)
+    public HtmlViewKeys(IEnumerable<FolioCommand> commands) => _table = CreateTable(commands);
+
+    /// <summary>Uses the shortcuts <paramref name="commands"/> have now: one immutable table replaces the other.</summary>
+    public void Update(IEnumerable<FolioCommand> commands) => _table = CreateTable(commands);
+
+    /// <param name="Commands">The command of each chord.</param>
+    /// <param name="Zoom">The zoom commands whose other zoom keys work: those with their default shortcut.</param>
+    private sealed record Table(FrozenDictionary<(Key Key, ModifierKeys Modifiers), string> Commands, FrozenSet<string> Zoom);
+
+    private static Table CreateTable(IEnumerable<FolioCommand> commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
+        var zoom = new HashSet<string>(StringComparer.Ordinal);
         var table = new Dictionary<(Key, ModifierKeys), string>();
         foreach (FolioCommand command in commands)
         {
             // The same rule as the editor page's forwarding (EditorShortcuts.FromCommands): Ctrl or Alt chords and function keys.
-            if (command.DefaultGesture is { } gesture && Folio.ViewModels.Editor.EditorShortcuts.ToChord(gesture) is not null
+            if (command.Shortcut is { } gesture && Folio.ViewModels.Editor.EditorShortcuts.ToChord(gesture) is not null
                 && KeyGestures.TryCreate(gesture) is { } wpf)
             {
                 table.TryAdd((wpf.Key, wpf.Modifiers), command.Id);
+                if (Folio.ViewModels.Editor.EditorShortcuts.HasDefaultShortcut(command))
+                {
+                    zoom.Add(command.Id);
+                }
             }
         }
 
-        _commands = table.ToFrozenDictionary();
-        _commandIds = [.. _commands.Values];
+        return new Table(table.ToFrozenDictionary(), [.. zoom]);
     }
 
     /// <summary>The command bound to the chord, if any (for tests).</summary>
-    public string? CommandFor(Key key, ModifierKeys modifiers) => _commands.GetValueOrDefault((key, modifiers));
+    public string? CommandFor(Key key, ModifierKeys modifiers) => _table.Commands.GetValueOrDefault((key, modifiers));
 
     /// <summary>Routes one accelerator key event. Not thread-safe: one instance per view, called on its WebView2 thread.</summary>
     public HtmlKeyDecision Route(AcceleratorKey key)
@@ -197,8 +210,9 @@ internal sealed class HtmlViewKeys
             return new HtmlKeyDecision(HtmlKeyAction.Copy);
         }
 
+        Table table = _table;
         Key wpfKey = KeyInterop.KeyFromVirtualKey(virtualKey);
-        if (_commands.TryGetValue((wpfKey, modifiers), out string? id))
+        if (table.Commands.TryGetValue((wpfKey, modifiers), out string? id))
         {
             return new HtmlKeyDecision(HtmlKeyAction.Command, id);
         }
@@ -217,7 +231,7 @@ internal sealed class HtmlViewKeys
             (VkNumpad0, ModifierKeys.Control) => Folio.ViewModels.Commands.CommandIds.ViewZoomReset,
             _ => null,
         };
-        if (zoom is not null && _commandIds.Contains(zoom))
+        if (zoom is not null && table.Zoom.Contains(zoom))
         {
             return new HtmlKeyDecision(HtmlKeyAction.Command, zoom);
         }

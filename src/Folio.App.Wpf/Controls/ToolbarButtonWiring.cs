@@ -26,10 +26,20 @@ internal static class ToolbarButtonWiring
 
         AutomationProperties.SetAutomationId(button, "Toolbar_" + command.Id);
         AutomationProperties.SetName(button, command.DisplayName);
-        button.ToolTip = command.DefaultGesture is { } gesture ? $"{command.DisplayName} ({gesture})" : command.DisplayName;
-        if (command.DefaultGesture is { } accelerator)
-        {
-            AutomationProperties.SetAcceleratorKey(button, accelerator);
-        }
+        ShowShortcut(button, command);
+    }
+
+    /// <summary>Names the command's current shortcut in the tooltip and to UI Automation; again after every change of the shortcuts (ADR 0866).</summary>
+    public static void ShowShortcut(ButtonBase button, FolioCommand command)
+    {
+        button.ToolTip = ToolTipText(command.DisplayName, command);
+        AutomationProperties.SetAcceleratorKey(button, command.Shortcut ?? string.Empty);
+    }
+
+    /// <summary>"Close tab (Ctrl+W, middle click)": the text, then the command's shortcut if it has one, then other ways to do the same.</summary>
+    public static string ToolTipText(string text, FolioCommand command, params string[] others)
+    {
+        string[] keys = [.. command.Shortcut is { } shortcut ? [Gesture.ToDisplayText(shortcut)] : Array.Empty<string>(), .. others];
+        return keys.Length == 0 ? text : $"{text} ({string.Join(", ", keys)})";
     }
 }

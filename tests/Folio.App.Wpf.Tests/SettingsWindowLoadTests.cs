@@ -29,7 +29,9 @@ public sealed class SettingsWindowLoadTests
         "Setting_OpenStylesheet",
         "Settings_OpenFile", "Settings_FilePath", "Settings_ResetFile",
         "Settings_Search", "Settings_Pages", "Settings_PagePicker", "Settings_ResetPage", "Settings_ChangedOnly", "Settings_GoToPrivacy",
-        "Settings_CheckForUpdates", "Settings_ShowShortcuts", "Settings_OpenFolder", "Settings_OpenFileAbout",
+        "Settings_CheckForUpdates", "Settings_ShowShortcuts",
+        "Shortcuts_Search", "Shortcuts_List", "Shortcuts_Change", "Shortcuts_Remove", "Shortcuts_Reset", "Shortcuts_ResetAll", "Shortcuts_Cancel",
+        "Settings_OpenFolder", "Settings_OpenFileAbout",
     ];
 
     // Texts and status lines the UI tests and Snap read (not controls, so no accessible name is required of them).
@@ -39,6 +41,7 @@ public sealed class SettingsWindowLoadTests
         "Setting_InterfaceScaleSummary", "Setting_DefaultMarkdownStatus", "Setting_DefaultHtmlStatus", "Setting_MakeDefaultHint", "Setting_DefaultAppSection",
         "Settings_DiagnosticsBanner", "Settings_DiagnosticsTitle", "Settings_BlockedNote", "Settings_Diagnostics", "Settings_SaveError", "Settings_Form",
         "Settings_PageTitle", "Settings_ResultSummary", "Settings_NoResults", "Settings_Version",
+        "Shortcuts_Problems", "Shortcuts_Summary", "Shortcuts_Status", "Shortcuts_Error",
     ];
 
     private static Dictionary<string, DependencyObject> Index(DependencyObject root)

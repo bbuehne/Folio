@@ -40,6 +40,11 @@ public partial class SettingsWindow : Window
         ArgumentNullException.ThrowIfNull(e);
         ModifierKeys modifiers = Keyboard.Modifiers;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (ShortcutEditor.HandleKey(e))
+        {
+            return; // recording a shortcut: no key does anything else (ADR 0866)
+        }
+
         if (modifiers == ModifierKeys.Control && key is Key.F or Key.E)
         {
             FocusSearch();

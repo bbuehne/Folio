@@ -43,7 +43,7 @@ public sealed class PanelLayoutTests(WpfUiThread ui) : IDisposable
     }
 
     /// <summary>The main window's XAML takes its styles and converters from the application's resources (App.xaml): give the test UI thread an application that has them.</summary>
-    private static void EnsureApplicationResources()
+    internal static void EnsureApplicationResources()
     {
         _ = System.IO.Packaging.PackUriHelper.UriSchemePack; // registers pack:// without a running app
         Application app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

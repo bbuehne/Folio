@@ -239,6 +239,15 @@ internal sealed class PrimaryShell
         appViewModel.AttachReplaceUndoStore(replaceUndo);
         appViewModel.AttachKeptVersions(keptVersions);
         appViewModel.TextInputEditing = new Shell.WpfTextInputEditing(); // Edit menu on the shell's text boxes (ADR 0851)
+        appViewModel.CharacterTypedBy = Input.KeyboardLayoutText.CharacterTypedBy; // AltGr warning of the Keyboard page (ADR 0866)
+        appViewModel.Commands.ShortcutsChanged += (_, _) =>
+        {
+            foreach (Folio.ViewModels.Commands.ShortcutProblem problem in appViewModel.Commands.Shortcuts.Problems)
+            {
+                // Not the message: it quotes the file.
+                _log.LogWarning("keyboard.shortcuts: the entry for {CommandId} does not apply as written; the Keyboard settings page says why", problem.CommandId);
+            }
+        };
         windowManager.Attach(appViewModel);
         appViewModel.AttachTabColors(tabColors);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow, new Folio.Core.Session.WindowPlacementStore(_paths)));

@@ -36,8 +36,10 @@ internal static class IsolatedFindBar
         ToggleButton matchCase = Toggle("Aa", "Find.MatchCase", idPrefix + "FindMatchCase", "Match case");
         var wholeWordText = new TextBlock { Text = "ab", TextDecorations = TextDecorations.Underline };
         ToggleButton wholeWord = Toggle(wholeWordText, "Find.WholeWord", idPrefix + "FindWholeWord", "Whole word");
-        Button previous = IconButton("", "Find.PreviousCommand", idPrefix + "FindPrevious", "Previous match", "Previous match (Shift+Enter, Shift+F3)");
-        Button next = IconButton("", "Find.NextCommand", idPrefix + "FindNext", "Next match", "Next match (Enter, F3)");
+        Button previous = IconButton("", "Find.PreviousCommand", idPrefix + "FindPrevious", "Previous match", "Previous match (Shift+Enter)");
+        previous.SetResourceReference(FrameworkElement.ToolTipProperty, "FindPreviousToolTip"); // with the shortcut of now (MainWindow.Shortcuts.cs, ADR 0866)
+        Button next = IconButton("", "Find.NextCommand", idPrefix + "FindNext", "Next match", "Next match (Enter)");
+        next.SetResourceReference(FrameworkElement.ToolTipProperty, "FindNextToolTip");
         Button close = IconButton("", "Find.CloseCommand", idPrefix + "FindClose", "Close find", "Close (Escape)");
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };

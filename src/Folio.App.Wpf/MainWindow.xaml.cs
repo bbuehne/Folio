@@ -52,7 +52,7 @@ public partial class MainWindow : Window
         WireStatusButton(StatusZoomButton, CommandIds.ViewZoomReset);
         WireStatusButton(StatusInboxButton, CommandIds.ViewInbox);
         StatusWatchModeButton.Click += OnStatusWatchModeClick;
-        AddKeyBindings(app.Commands);
+        WireShortcuts();
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
@@ -92,10 +92,7 @@ public partial class MainWindow : Window
         set
         {
             _editorHost = value;
-            value?.Keyboard.Configure(
-                MainMenu,
-                Model.App.Commands.Commands.Select(c => c.DefaultGesture).OfType<string>(),
-                WebHost.ShellKeyMap.PaneCommandsOf(Model.App.Commands.Commands.Select(c => (c.Id, c.DefaultGesture))));
+            ConfigureEditorKeyboard();
         }
     }
 
@@ -113,6 +110,7 @@ public partial class MainWindow : Window
         _closeApproved = true;
         Model.App.PropertyChanged -= OnAppPropertyChanged;
         Model.Window.PropertyChanged -= OnWindowPropertyChanged;
+        UnwireShortcuts();
         UnwireRegionFocus();
         UnwireActivity();
         UnwireInbox();
@@ -220,7 +218,7 @@ public partial class MainWindow : Window
     private Task CloseTabAsync(DocumentTabViewModel tab) =>
         Model.Window.Tabs.Contains(tab) ? Model.Window.CloseTabAsync(tab) : Task.CompletedTask;
 
-    /// <summary>Menu items carry a command id in Tag; bind them to the registry entry, show its gesture, use the id as AutomationId.</summary>
+    /// <summary>Menu items carry a command id in Tag; bind them to the registry entry and use the id as AutomationId.</summary>
     private void WireMenuCommands(DependencyObject root)
     {
         foreach (object child in LogicalTreeHelper.GetChildren(root))
@@ -233,17 +231,8 @@ public partial class MainWindow : Window
                 }
 
                 item.Command = command;
-                // A shortcut the editor page takes itself (F8, ADR 0834), or the editor, the views and every text box take themselves
-                // (Ctrl+Z, Ctrl+C and the rest, ADR 0851), is shown, never bound: the shell must not also act on it.
-                string? shown = command!.DefaultGesture
-                    ?? (command.GestureScope is FolioCommand.DocumentScope or FolioCommand.EditingScope ? command.ScopedGesture : null);
-                item.InputGestureText = shown ?? string.Empty;
+                _shortcutMenuItems.Add((item, command!));
                 AutomationProperties.SetAutomationId(item, id);
-                if (shown is { } gesture)
-                {
-                    // Screen readers announce the shortcut from the UIA AcceleratorKey property.
-                    AutomationProperties.SetAcceleratorKey(item, gesture);
-                }
             }
 
             if (child is DependencyObject node)
@@ -307,23 +296,13 @@ public partial class MainWindow : Window
                 }
 
                 Controls.ToolbarButtonWiring.Apply(button, command!);
+                _shortcutButtons.Add((button, command!));
             }
 
             if (child is DependencyObject node)
             {
                 WireToolbarCommands(node);
             }
-        }
-    }
-
-    /// <summary>Every registry command with a default gesture becomes a window key binding (ADR 0025, 0064).</summary>
-    private void AddKeyBindings(ICommandRegistry commands)
-    {
-        foreach (KeyBinding binding in KeyGestures.CreateKeyBindings(
-            commands.Commands,
-            c => _log.LogWarning("Gesture {Gesture} of {Command} cannot be a WPF key binding", c.DefaultGesture, c.Id)))
-        {
-            InputBindings.Add(binding);
         }
     }
 

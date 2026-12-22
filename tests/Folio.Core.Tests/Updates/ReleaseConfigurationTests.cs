@@ -54,6 +54,18 @@ public sealed class ReleaseConfigurationTests
     }
 
     [Fact]
+    public void The_delta_is_built_from_the_latest_published_release_never_from_a_draft()
+    {
+        string workflow = Read(".github", "workflows", "release.yml");
+        string script = Read("tools", "packaging", "Get-PreviousRelease.ps1");
+
+        // vpk's own download sees drafts with the workflow's token (folio-9qg).
+        Assert.DoesNotContain("download github", workflow, StringComparison.Ordinal);
+        Assert.Contains("./tools/packaging/Get-PreviousRelease.ps1", workflow, StringComparison.Ordinal);
+        Assert.Contains("Where-Object isLatest", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Continuous_integration_never_uploads_a_release()
     {
         string ci = Read(".github", "workflows", "ci.yml");

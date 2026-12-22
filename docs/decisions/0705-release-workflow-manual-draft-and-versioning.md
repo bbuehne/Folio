@@ -18,6 +18,9 @@ least 0.0.1. The repo had no app version (`$(Version)` defaulted to 1.0.0).
   Architecture tests, downloads the previous release for deltas, runs `Pack-Folio.ps1`, keeps the files as a workflow
   artifact and uploads a **draft** release `Folio <version>`, tag `v<version>` at the workflow's commit. The owner
   publishes the draft by hand.
+- *(2026-12-22, folio-9qg)* The base of the delta is the release GitHub marks as latest (`tools/packaging/Get-PreviousRelease.ps1`).
+  `vpk download github` with the workflow's token also sees drafts, so 0.9.16's delta was built from the 0.9.15 draft. A delta that does
+  not match what is installed makes Velopack download the full package: a larger download, not a failed update.
 - `ci.yml` gains a `package` job (pushes to main and manual runs, after the tests): version `0.0.1-ci.<run>`, artifact
   only, no release, no `contents: write`.
 - The version comes only from the workflow input (`-p:Version=` in the publish); no version is stored in the repo.

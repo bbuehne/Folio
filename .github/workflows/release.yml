@@ -109,15 +109,12 @@ jobs:
       - name: Restore vpk
         run: dotnet tool restore
 
-      # The previous release lets vpk build a delta package. None exists before the first release; that is fine.
-      - name: Download the previous release (for deltas)
+      # vpk builds a delta from the package it finds here: that of the latest published release, never a draft's (folio-9qg).
+      - name: Download the latest published release (base of the delta)
         shell: pwsh
         env:
-          VPK_TOKEN: ${{ github.token }}
-        run: |
-          dotnet vpk --skip-updates download github --repoUrl $env:FOLIO_REPO_URL --channel $env:FOLIO_CHANNEL --outputDir artifacts/releases
-          if ($LASTEXITCODE -ne 0) { Write-Host 'No previous release downloaded (first release?); packing without a delta.' }
-          $global:LASTEXITCODE = 0
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/packaging/Get-PreviousRelease.ps1 -Repository $env:GITHUB_REPOSITORY -OutputDir artifacts/releases
 
       - name: Pack
         shell: pwsh

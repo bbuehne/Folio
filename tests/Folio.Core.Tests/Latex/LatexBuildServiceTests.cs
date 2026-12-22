@@ -72,7 +72,7 @@ public class LatexBuildServiceTests
     }
 
     [Fact]
-    public async Task A_new_request_cancels_the_stale_compile_and_only_the_latest_result_is_reported()
+    public async Task A_manual_build_cancels_the_running_compile_and_only_the_latest_result_is_reported()
     {
         using var temp = new TempDirectory();
         string latex = LatexTestData.CopyFixtures(temp);
@@ -87,9 +87,8 @@ public class LatexBuildServiceTests
         await WaitUntil(() => compiler.Calls.Count == 1);
         Assert.True(build.IsBuilding);
 
-        build.RequestBuild(LatexBuildTrigger.Saved);
-        Assert.True(compiler.Calls[0].Token.IsCancellationRequested); // stale at once, not after the debounce
-        time.Advance(TimeSpan.FromMilliseconds(500));
+        build.RequestBuild(LatexBuildTrigger.Manual);
+        Assert.True(compiler.Calls[0].Token.IsCancellationRequested);
         await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.Single(compiler.Calls); // the next compile waits until the killed one has finished
 
@@ -101,6 +100,190 @@ public class LatexBuildServiceTests
         Assert.Same(compiler.Calls[1].Result, completed[0]);
         Assert.Same(completed[0], build.LastResult);
         await WaitUntil(() => !build.IsBuilding);
+    }
+
+    [Theory]
+    [InlineData(LatexBuildTrigger.DependencyChanged)]
+    [InlineData(LatexBuildTrigger.Saved)]
+    public async Task Changes_that_never_stop_let_every_compile_finish_and_the_last_change_is_compiled(LatexBuildTrigger trigger)
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), new LatexBuildOptions { MaxDelay = TimeSpan.FromSeconds(2) }, time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+
+        for (int round = 0; round < 3; round++)
+        {
+            await WaitUntil(() => compiler.Calls.Count == round + 1);
+            for (int i = 0; i < 6; i++) // a change every 400 ms: never quiet for the debounce, and longer than the longest delay
+            {
+                build.RequestBuild(trigger);
+                time.Advance(TimeSpan.FromMilliseconds(400));
+            }
+
+            Assert.False(compiler.Calls[round].Token.IsCancellationRequested);
+            Assert.Equal(round + 1, compiler.Calls.Count); // one at a time
+            compiler.Calls[round].Complete(LatexCompileStatus.Succeeded);
+            await WaitUntil(() => Count(completed) == round + 1);
+            Assert.True(completed[round].SourcesChanged); // shown, but not as the newest state
+        }
+
+        await WaitUntil(() => compiler.Calls.Count == 4); // the last change, with no further request
+        compiler.Calls[3].Complete(LatexCompileStatus.Succeeded);
+        await WaitUntil(() => Count(completed) == 4 && !build.IsBuilding);
+        Assert.False(completed[3].SourcesChanged);
+        Assert.Same(completed[3], build.LastResult);
+        time.Advance(TimeSpan.FromSeconds(10));
+        Assert.False(build.IsBuilding);
+    }
+
+    [Fact]
+    public async Task A_failure_overtaken_by_a_change_is_not_reported_and_the_next_compile_is()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+
+        build.RequestBuild(LatexBuildTrigger.DependencyChanged);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.False(compiler.Calls[0].Token.IsCancellationRequested);
+        compiler.Calls[0].Complete(LatexCompileStatus.Failed); // it read a half-written file
+        await WaitUntil(() => compiler.Calls.Count == 2);
+        Assert.Equal(0, Count(completed));
+        Assert.Null(build.LastResult);
+
+        compiler.Calls[1].Complete(LatexCompileStatus.Failed); // nothing changed during this one: a real error
+        await WaitUntil(() => Count(completed) == 1);
+        Assert.Same(compiler.Calls[1].Result, completed[0]);
+    }
+
+    [Theory]
+    [InlineData(LatexCompileStatus.TimedOut)]
+    [InlineData(LatexCompileStatus.EngineUnavailable)]
+    public async Task A_problem_that_no_half_written_file_causes_is_reported_also_while_files_change(LatexCompileStatus status)
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n");
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: new FakeTimeProvider());
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+
+        build.RequestBuild(LatexBuildTrigger.DependencyChanged);
+        compiler.Calls[0].Complete(status);
+
+        await WaitUntil(() => Count(completed) == 1);
+        Assert.Equal(status, completed[0].Status);
+        Assert.True(completed[0].SourcesChanged);
+    }
+
+    [Fact]
+    public async Task A_change_the_watcher_has_not_reported_yet_marks_the_result_and_builds_again()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n\\input{a}\n");
+        File.WriteAllText(temp.File("a.tex"), "a");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+
+        File.WriteAllText(temp.File("a.tex"), "a longer text");
+        compiler.Calls[0].Complete(LatexCompileStatus.Succeeded);
+
+        await WaitUntil(() => Count(completed) == 1);
+        Assert.True(completed[0].SourcesChanged);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => compiler.Calls.Count == 2);
+        compiler.Calls[1].Complete(LatexCompileStatus.Succeeded);
+        await WaitUntil(() => Count(completed) == 2);
+        Assert.False(completed[1].SourcesChanged);
+    }
+
+    [Fact]
+    public async Task A_file_the_document_newly_names_is_watched_before_it_is_compiled()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n");
+        File.WriteAllText(temp.File("b.tex"), "b");
+        var compiler = new FakeCompiler();
+        var watcher = new FakeWatcher();
+        await using var service = new LatexBuildService(compiler, watcher, timeProvider: new FakeTimeProvider());
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n\\input{b}\n");
+        build.RequestBuild(LatexBuildTrigger.Manual);
+
+        await WaitUntil(() => compiler.Calls.Count == 1);
+        Assert.Contains(temp.File("b.tex"), watcher.Watched);
+    }
+
+    [Fact]
+    public async Task A_save_that_names_another_root_does_not_wait_for_the_running_compile()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("part.tex"), "% !TEX root = one.tex\n");
+        File.WriteAllText(temp.File("one.tex"), "\\documentclass{article}\n");
+        File.WriteAllText(temp.File("two.tex"), "\\documentclass{article}\n");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("part.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+
+        File.WriteAllText(temp.File("part.tex"), "% !TEX root = two.tex\n");
+        build.RequestBuild(LatexBuildTrigger.Saved);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitUntil(() => compiler.Calls.Count == 2);
+        Assert.Equal(temp.File("two.tex"), compiler.Calls[1].Root);
+        await WaitUntil(() => compiler.Calls[0].Token.IsCancellationRequested); // no open document needs it any more
+        compiler.Calls[0].Complete(LatexCompileStatus.Cancelled);
+        compiler.Calls[1].Complete(LatexCompileStatus.Succeeded);
+        await WaitUntil(() => Count(completed) == 1);
+        Assert.Equal(temp.File("two.tex"), completed[0].RootPath);
+        Assert.Equal(temp.File("two.tex"), build.Root.RootPath);
+    }
+
+    [Fact]
+    public async Task Shutdown_cancels_the_running_compile_and_drops_the_change_waiting_behind_it()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+        build.RequestBuild(LatexBuildTrigger.DependencyChanged);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.False(compiler.Calls[0].Token.IsCancellationRequested);
+
+        Task closing = service.DisposeAsync().AsTask();
+        Assert.True(compiler.Calls[0].Token.IsCancellationRequested);
+        compiler.Calls[0].Complete(LatexCompileStatus.Cancelled);
+        await closing.WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Single(compiler.Calls);
     }
 
     [Fact]
@@ -291,6 +474,28 @@ public class LatexBuildServiceTests
         File.WriteAllText(temp.File("refs.bib"), "@book{a,}\n@book{b,}");
 
         await changed.Task.WaitAsync(Wait, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The results a build reports, in order; read them with <see cref="Count"/> or after waiting for it.</summary>
+    private static List<LatexCompileResult> Record(ILatexBuild build)
+    {
+        var completed = new List<LatexCompileResult>();
+        build.Completed += (_, r) =>
+        {
+            lock (completed)
+            {
+                completed.Add(r);
+            }
+        };
+        return completed;
+    }
+
+    private static int Count(List<LatexCompileResult> completed)
+    {
+        lock (completed)
+        {
+            return completed.Count;
+        }
     }
 
     private static async Task WaitUntil(Func<bool> condition)

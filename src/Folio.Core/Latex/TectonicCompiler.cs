@@ -105,7 +105,14 @@ public sealed record LatexCompileResult(
     IReadOnlyList<string> Dependencies,
     int? ExitCode,
     int FilesDownloaded,
-    LatexCompileTimings Timings);
+    LatexCompileTimings Timings)
+{
+    /// <summary>
+    /// True when a file the document reads changed while this compile ran (set by <see cref="LatexBuildService"/>): the PDF is usable
+    /// but not of the newest state, so do not show it as current. Another compile follows without being asked for.
+    /// </summary>
+    public bool SourcesChanged { get; init; }
+}
 
 /// <summary>Limits for <see cref="TectonicCompiler"/> (ADR 0202).</summary>
 public sealed record TectonicCompilerOptions

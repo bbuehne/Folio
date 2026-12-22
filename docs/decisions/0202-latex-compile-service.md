@@ -67,9 +67,9 @@ them from the root's folder; the parser maps them back. Watching uses the servic
 confirmed content change and atomic saves arrive once.
 
 **Debounce.** Save and dependency changes start a build 500 ms after the last change, and at most 3 s after the first one,
-so an agent that writes continuously still gets builds. Opened and Build start at once. Any new request cancels the
-running compile at once (its content is stale); the next compile starts only after the killed one has finished, so two
-Tectonic processes never share a build folder. Cancelled compiles raise no Completed event.
+so an agent that writes continuously still gets builds. Opened and Build start at once and cancel the running compile; the next
+compile starts only after the killed one has finished, so two Tectonic processes never share a build folder. Cancelled compiles
+raise no Completed event. **Amended 2026-12-21:** a save or a dependency change no longer cancels the running compile (addendum below).
 
 **Log parser (`TectonicLogParser`).** The `.log` is the main source: lines wrapped at 79 characters are joined; TeX's
 open-file stack (`(name` ... `)`) gives the file, counting only tokens with a TeX extension or that resolve to a file; `! ...`
@@ -117,3 +117,25 @@ chapter's empty `.aux` (the fixture project) and is not a user problem; real mis
 - **Threads.** Finding the root and hashing the watched files (up to hundreds) run on the thread pool: `ILatexBuildService.Open` is called
   from there, and a save looks for the root again when its build starts. No lock that the UI thread takes is held meanwhile.
 - **Platforms:** Core and ViewModels. The path rule is for Windows path forms; elsewhere shares are mounted folders and it allows them.
+
+## Addendum 2026-12-21 (folio-5xd.1): changes during a compile
+
+The first version cancelled the running compile on every change. With changes more frequent than a compile takes, no compile ended,
+so the goal of the debounce (an agent that writes continuously still gets builds) was not met.
+
+- **A save or dependency change lets the running compile finish** and starts one more after it: when the debounce has passed, or at
+  once when the 3 s limit has. However many changes arrive, one compile runs and one waits, and the last change is always compiled.
+- **Opening a document and Build still cancel** the running compile and start at once. Closing the last document and shutdown cancel it
+  and drop what waits.
+- **A result is marked when its sources changed** (`LatexCompileResult.SourcesChanged`): a change was reported during the compile, or
+  the size or time of a watched file differs from before it. The second check finds a change the watcher has not reported yet, and
+  starts the next compile itself. A view shows such a PDF, but not as current.
+- **A failure during which a file changed is not reported**; it may come from a half-written file, and the next compile says whether the
+  error is real. So while changes never stop, a real error appears only once they pause for the length of a compile. A timeout and a missing engine
+  are reported, because no half-written file causes them.
+- **The files a document names are watched before each compile**, not only after it, so a file that was added with the last edit is covered.
+- **Root after a save:** it is looked for when the debounce ends, also while a compile runs. A document that names another root moves
+  there without waiting; the old compile is cancelled if no open document needs it.
+- **Limits:** a file known only from Tectonic's own list (a picture, a name built by a macro) is first watched after the compile that
+  read it. A changed time with equal content costs one extra compile.
+- **Platforms:** Core only, no platform service.

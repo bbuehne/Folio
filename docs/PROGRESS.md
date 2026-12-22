@@ -3968,3 +3968,9 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: LaTeX roots are found and hashed off the UI thread; a document that names a file on another network share is not compiled and says so; HTML export embeds only types that fit; `LogTemplatePrivacyTests` scans every log call at Information or above.
 - Open: links in the PDF view open without the prompt; the screenshot answer covers all files (per-file consent needs a protocol change); LaTeX names built by macros are not seen.
 - Not verified: a real network share or mapped drive for LaTeX, and a volume without short names (tested through seams).
+
+### M9: the LaTeX PDF updates while its files keep changing (folio-5xd.1, ADR 0202 addendum)
+
+- Built: a save or a changed file lets the running compile finish and starts one more after it; Build and opening a document still cancel it. A result whose sources changed meanwhile carries `SourcesChanged`; a failure during a change is not reported, the next compile is. Named files are watched before each compile.
+- Tests: Core `LatexBuildServiceTests` with a fake clock, compiler and watcher. Corrected because it asserted the old behaviour: the test that expected a save to cancel the compile now uses Build.
+- Not verified: with the real Tectonic under a writing agent.

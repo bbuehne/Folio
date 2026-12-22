@@ -33,6 +33,12 @@ namespace Folio.Core.Session;
 /// on disk, and restore needs no clock to decide which text is the newest.
 /// </para>
 /// <para>
+/// <b>Failed writes</b> (ADR 0855). A write that could not put a dirty tab's buffer or session.json on disk does not count as
+/// written: it is tried again after <see cref="SessionStoreOptions.RetryDelay"/>, doubling up to
+/// <see cref="SessionStoreOptions.MaxRetryDelay"/>, until it works. <see cref="SessionFlushResult.AtRiskTabIds"/> and
+/// <see cref="SessionFlushResult.ConsecutiveFailures"/> let the shell tell the user.
+/// </para>
+/// <para>
 /// <b>Threading.</b> All members are thread safe. <see cref="Update"/> and <see cref="HotExitEnabled"/> never block on
 /// disk. Writes are serialized and run on the thread pool. <see cref="WriteCompleted"/> is raised on a thread-pool thread.
 /// </para>
@@ -59,6 +65,7 @@ public sealed class SessionStore : IDisposable
     private long _writtenVersion;
     private bool _hotExitEnabled;
     private DateTimeOffset? _firstPendingAt;
+    private int _failures;
     private ITimer? _timer;
     private bool _exited;
     private bool _disposed;
@@ -68,6 +75,12 @@ public sealed class SessionStore : IDisposable
 
     // 1 while a crash flush runs (FlushForCrash is never re-entrant).
     private int _crashFlushing;
+
+    // Buffers a restore could not load. Only touched under _writeGate.
+    private readonly UnreadableBufferStore _unreadable;
+
+    // Time this restore may still spend waiting for blocked files. Only touched under _writeGate.
+    private TimeSpan _restoreWaitLeft;
 
     // Tab id -> buffer referenced by the last session written or restored. Only touched under _writeGate.
     private Dictionary<string, HotExitReference> _lastReferences = new(StringComparer.Ordinal);
@@ -82,6 +95,7 @@ public sealed class SessionStore : IDisposable
         _sessionFile = paths.SessionFile;
         _stateDirectory = Path.GetDirectoryName(_sessionFile)!;
         _bufferDirectory = paths.HotExitDirectory;
+        _unreadable = new UnreadableBufferStore(paths.UnreadableBuffersDirectory, _time);
     }
 
     /// <summary>Path of session.json.</summary>
@@ -130,7 +144,9 @@ public sealed class SessionStore : IDisposable
     /// <summary>
     /// Reads session.json and every buffer it references, verifies them, and checks the referenced files on disk.
     /// Never throws for file problems (they become diagnostics and per-tab outcomes); only cancellation throws.
-    /// Until <see cref="CompleteRestore"/> is called no buffer file that exists now is deleted.
+    /// Until <see cref="CompleteRestore"/> is called no buffer file that exists now is deleted. A file another program holds for a
+    /// moment is waited for (<see cref="RestoreWaits"/>); a buffer that still cannot be loaded is moved to
+    /// <see cref="AppPaths.UnreadableBuffersDirectory"/>, never deleted (ADR 0855).
     /// </summary>
     public async Task<SessionRestoreResult> RestoreAsync(CancellationToken cancellationToken = default)
     {
@@ -147,7 +163,8 @@ public sealed class SessionStore : IDisposable
 
     /// <summary>
     /// Tells the store the restored tabs now exist in memory. Buffer files from the previous session that the next
-    /// written session does not reference may then be deleted.
+    /// written session does not reference may then be deleted: each was restored as a tab, or belongs to no session. Those that
+    /// could not be loaded were moved away by <see cref="RestoreAsync"/>, or are held where they are until they can be.
     /// </summary>
     public void CompleteRestore()
     {
@@ -179,7 +196,7 @@ public sealed class SessionStore : IDisposable
         }
     }
 
-    /// <summary>Writes the latest snapshot now if it has not been written. Runs the work on the thread pool.</summary>
+    /// <summary>Writes the latest snapshot now if it has not been written completely. Runs the work on the thread pool.</summary>
     public Task<SessionFlushResult> FlushAsync(CancellationToken cancellationToken = default) =>
         WriteLatestAsync(exiting: false, cancellationToken);
 
@@ -248,7 +265,7 @@ public sealed class SessionStore : IDisposable
                         SessionFlushResult result = Write(snapshot, hotExit, exiting: false, protectedBuffers: null, cleanup: false);
                         lock (_gate)
                         {
-                            if (result.Succeeded && version > _writtenVersion)
+                            if (IsComplete(result) && version > _writtenVersion)
                             {
                                 _writtenVersion = version;
                                 _firstPendingAt = null;
@@ -405,8 +422,40 @@ public sealed class SessionStore : IDisposable
             delay = TimeSpan.Zero;
         }
 
+        SetTimerLocked(delay);
+    }
+
+    private void SetTimerLocked(TimeSpan delay)
+    {
         _timer ??= _time.CreateTimer(static state => ((SessionStore)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _timer.Change(delay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>True when everything that belongs on disk is there. Tabs hot exit does not cover do not count: trying again cannot help them.</summary>
+    private static bool IsComplete(SessionFlushResult result) => result.Succeeded && result.AtRiskTabIds.Count == 0;
+
+    /// <summary>
+    /// Records what a normal write of <paramref name="version"/> achieved; an incomplete one is scheduled again (unless a newer
+    /// update already scheduled the next write, or the store has exited). Returns the result with the number of failures in a row.
+    /// </summary>
+    private SessionFlushResult NoteWriteLocked(SessionFlushResult result, long version)
+    {
+        if (IsComplete(result))
+        {
+            _failures = 0;
+            _writtenVersion = Math.Max(_writtenVersion, version);
+            return result;
+        }
+
+        _failures++;
+        if (!_exited && !_disposed && _pendingVersion == version)
+        {
+            double factor = Math.Pow(2, Math.Min(_failures - 1, 16));
+            TimeSpan delay = _options.RetryDelay * factor;
+            SetTimerLocked(delay < _options.MaxRetryDelay ? delay : _options.MaxRetryDelay);
+        }
+
+        return result with { ConsecutiveFailures = _failures };
     }
 
     private void OnTimer()
@@ -453,10 +502,7 @@ public sealed class SessionStore : IDisposable
 
             lock (_gate)
             {
-                if (result.Succeeded && version > _writtenVersion)
-                {
-                    _writtenVersion = version;
-                }
+                result = NoteWriteLocked(result, version);
             }
 
             WriteCompleted?.Invoke(this, result);
@@ -532,7 +578,11 @@ public sealed class SessionStore : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             diagnostics.Add(new SessionDiagnostic(SessionDiagnosticCode.SessionWriteFailed, $"The session could not be saved: {ex.Message}"));
-            return new SessionFlushResult(false, false, unprotected, counters.Written, counters.Reused, 0, diagnostics);
+            return new SessionFlushResult(false, false, unprotected, counters.Written, counters.Reused, 0, diagnostics)
+            {
+                // A buffer without a session that names it is not offered at the next start.
+                AtRiskTabIds = hotExit ? [.. snapshot.Windows.SelectMany(w => w.Tabs).Where(t => t.IsDirty).Select(t => t.TabId)] : [],
+            };
         }
 
         _lastReferences = references;
@@ -558,7 +608,10 @@ public sealed class SessionStore : IDisposable
         }
 
         int deleted = cleanup ? DeleteUnreferenced(keep, diagnostics) : 0; // the crash path never deletes (ADR 0800)
-        return new SessionFlushResult(true, true, unprotected, counters.Written, counters.Reused, deleted, diagnostics);
+        return new SessionFlushResult(true, true, unprotected, counters.Written, counters.Reused, deleted, diagnostics)
+        {
+            AtRiskTabIds = [.. diagnostics.Where(d => d is { Code: SessionDiagnosticCode.BufferWriteFailed, TabId: not null }).Select(d => d.TabId!)],
+        };
     }
 
     private SessionTab? PersistTab(
@@ -835,6 +888,12 @@ public sealed class SessionStore : IDisposable
                 continue;
             }
 
+            if (_unreadable.IsHeld(name))
+            {
+                _unreadable.Keep(file); // could not be read or moved at the restore (ADR 0855): never deleted, moved when possible
+                continue;
+            }
+
             if (AtomicFile.TryDelete(file))
             {
                 deleted++;
@@ -872,10 +931,59 @@ public sealed class SessionStore : IDisposable
 
     // ---- restoring ----
 
+    /// <summary>The pauses between attempts to read a file another program holds (about 0.75 s for one file).</summary>
+    private static readonly TimeSpan[] RestoreWaits =
+        [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(400)];
+
+    /// <summary>The longest one restore waits for blocked files in all: many blocked buffers must not hold up the start.</summary>
+    private static readonly TimeSpan MaxRestoreWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>Reads a whole file, waiting a little when another program (antivirus, backup, indexer) holds it.</summary>
+    private byte[] ReadPatiently(string path, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return SharedFile.ReadAllBytes(path);
+            }
+            catch (Exception ex) when (AtomicFile.IsTransientHold(ex) && attempt < RestoreWaits.Length && _restoreWaitLeft >= RestoreWaits[attempt])
+            {
+                _restoreWaitLeft -= RestoreWaits[attempt];
+                cancellationToken.WaitHandle.WaitOne(RestoreWaits[attempt]);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Moves the files of a buffer that could not be loaded out of the reach of the cleanup. Returns where the buffer is now, or null
+    /// when there is no file.
+    /// </summary>
+    private string? KeepUnread(string? fileName)
+    {
+        if (!HotExitBufferFormat.IsBufferFileName(fileName))
+        {
+            return null; // a malformed reference may name anything: never touch it
+        }
+
+        string? kept = null;
+        foreach (string name in new[] { HotExitBufferFormat.PendingName(fileName!), fileName! })
+        {
+            if (File.Exists(BufferPath(name)))
+            {
+                kept = _unreadable.Keep(BufferPath(name));
+            }
+        }
+
+        return kept;
+    }
+
     private SessionRestoreResult Restore(CancellationToken cancellationToken)
     {
+        _restoreWaitLeft = MaxRestoreWait;
         var diagnostics = new List<SessionDiagnostic>();
-        SessionModel? model = ReadSessionFile(diagnostics, out DateTime? sessionWrittenAt);
+        SessionModel? model = ReadSessionFile(diagnostics, out DateTime? sessionWrittenAt, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         var referenced = new HashSet<string>(PathIdentity.Comparer);
@@ -911,11 +1019,13 @@ public sealed class SessionStore : IDisposable
             }
         }
 
+        var lostBuffers = new List<string>();
         List<RecoveredBuffer> recovered = FindRecoverableBuffers(
             model is null ? null : sessionWrittenAt,
             model?.BuffersCommittedAfterSession ?? false,
             referenced,
             out HashSet<string> existing,
+            lostBuffers,
             diagnostics,
             cancellationToken);
 
@@ -925,10 +1035,10 @@ public sealed class SessionStore : IDisposable
         }
 
         _lastReferences = lastReferences;
-        return new SessionRestoreResult(model, windows, model?.ActiveWindowIndex ?? 0, recovered, diagnostics);
+        return new SessionRestoreResult(model, windows, model?.ActiveWindowIndex ?? 0, recovered, diagnostics) { UnreadableBuffers = lostBuffers };
     }
 
-    private SessionModel? ReadSessionFile(List<SessionDiagnostic> diagnostics, out DateTime? sessionWrittenAt)
+    private SessionModel? ReadSessionFile(List<SessionDiagnostic> diagnostics, out DateTime? sessionWrittenAt, CancellationToken cancellationToken)
     {
         sessionWrittenAt = null;
         byte[] bytes;
@@ -948,7 +1058,7 @@ public sealed class SessionStore : IDisposable
                 return null;
             }
 
-            bytes = SharedFile.ReadAllBytes(_sessionFile);
+            bytes = ReadPatiently(_sessionFile, cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -967,10 +1077,12 @@ public sealed class SessionStore : IDisposable
     {
         if (tab.Buffer is { } reference)
         {
-            if (!TryLoadBuffer(reference, allowPending: true, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
+            if (!TryLoadBuffer(reference, allowPending: true, cancellationToken, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
             {
-                diagnostics.Add(new SessionDiagnostic(code, $"The unsaved changes of a tab could not be restored: {reason}", tab.TabId));
-                return new TabRestoreOutcome.BufferUnavailable(tab.Path, reason);
+                string? keptAt = KeepUnread(reference.FileName);
+                diagnostics.Add(new SessionDiagnostic(
+                    code, $"The unsaved changes of a tab could not be restored: {reason}" + (keptAt is null ? "" : $"; the buffer is kept at {keptAt}"), tab.TabId));
+                return new TabRestoreOutcome.BufferUnavailable(tab.Path, reason) { KeptAt = keptAt };
             }
 
             if (!string.Equals(tabId, tab.TabId, StringComparison.Ordinal))
@@ -978,7 +1090,7 @@ public sealed class SessionStore : IDisposable
                 // Content-addressed files cannot be swapped by accident; this is a hand-edited or damaged session.
                 const string mismatch = "the buffer file belongs to a different tab";
                 diagnostics.Add(new SessionDiagnostic(SessionDiagnosticCode.BufferCorrupt, $"The unsaved changes of a tab could not be restored: {mismatch}", tab.TabId));
-                return new TabRestoreOutcome.BufferUnavailable(tab.Path, mismatch);
+                return new TabRestoreOutcome.BufferUnavailable(tab.Path, mismatch) { KeptAt = KeepUnread(reference.FileName) };
             }
 
             DiskState? original = document!.Disk;
@@ -1017,6 +1129,7 @@ public sealed class SessionStore : IDisposable
     private bool TryLoadBuffer(
         HotExitReference reference,
         bool allowPending,
+        CancellationToken cancellationToken,
         out string tabId,
         out TextDocument? document,
         out SessionDiagnosticCode code,
@@ -1049,6 +1162,14 @@ public sealed class SessionStore : IDisposable
                 }
             }
 
+            // An earlier restore could not load it and Folio ended before the next session was written: it may load now (ADR 0855).
+            if (!info.Exists && allowPending && _unreadable.Find(reference.Sha256) is { } kept)
+            {
+                info = new FileInfo(kept);
+                path = kept;
+                fromPending = false;
+            }
+
             if (!info.Exists)
             {
                 code = SessionDiagnosticCode.BufferMissing;
@@ -1062,7 +1183,7 @@ public sealed class SessionStore : IDisposable
                 return false;
             }
 
-            bytes = SharedFile.ReadAllBytes(path);
+            bytes = ReadPatiently(path, cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -1084,7 +1205,7 @@ public sealed class SessionStore : IDisposable
 
         if (!HotExitBufferFormat.TryDeserialize(bytes, out tabId, out document, out string error))
         {
-            reason = "the buffer file is damaged: " + error;
+            reason = error.StartsWith(HotExitBufferFormat.NewerVersionError, StringComparison.Ordinal) ? error : "the buffer file is damaged: " + error;
             return false;
         }
 
@@ -1176,6 +1297,7 @@ public sealed class SessionStore : IDisposable
         bool buffersCommittedAfterSession,
         HashSet<string> referenced,
         out HashSet<string> existing,
+        List<string> lostBuffers,
         List<SessionDiagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
@@ -1238,13 +1360,15 @@ public sealed class SessionStore : IDisposable
             }
 
             var reference = new HotExitReference(name, name[..64], length);
-            if (TryLoadBuffer(reference, allowPending: false, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
+            if (TryLoadBuffer(reference, allowPending: false, cancellationToken, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
             {
                 recovered.Add(new RecoveredBuffer(name, tabId, document!, writtenAt));
             }
             else
             {
-                diagnostics.Add(new SessionDiagnostic(code, $"An unreferenced hot-exit buffer could not be read: {reason}"));
+                string? keptAt = KeepUnread(name); // it may be the only copy of unsaved text (no usable session names it)
+                diagnostics.Add(new SessionDiagnostic(code, $"An unreferenced hot-exit buffer could not be read: {reason}; it is kept at {keptAt}"));
+                lostBuffers.Add(keptAt ?? file);
             }
         }
 

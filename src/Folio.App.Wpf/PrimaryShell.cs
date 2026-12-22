@@ -355,7 +355,23 @@ internal sealed class PrimaryShell
         _crash.WebView2Version = () => webEnvironment.LastCreation?.BrowserVersion;
         windowManager.Editors!.EditorRecovered += (_, _) => _dispatcher.Post(
             () => appViewModel.RecoveryNotice?.ShowEditorRestarted(_logging.CurrentLogFile));
-        session.Attach(appViewModel, _dispatcher);
+        session.CurrentLogFile = () => _logging.CurrentLogFile;
+        SessionCoordinator sessionCoordinator = session.Attach(appViewModel, _dispatcher);
+        // Windows sign-out, restart and shutdown (ADR 0856): the session with the unsaved text is written before WPF shuts Folio down,
+        // or the end is held with a reason when some text is not protected.
+        application.SessionEnding += new Services.SessionEndHandler(
+            new Services.SessionEndActions(
+                sessionCoordinator.DrainForSessionEndAsync,
+                sessionCoordinator.DecideSessionEnd,
+                () => sessionCoordinator.IsExiting,
+                () => appViewModel.ExitAsync(),
+                () => windowManager.MostRecentWindow,
+                () =>
+                {
+                    _shuttingDown = true; // no new open requests
+                    _runMarker.EndClean(); // Windows may end the process before it gets there; this is not a crash
+                }),
+            _logging.LoggerFactory.CreateLogger("Folio.Session")).OnSessionEnding;
         UpdateCoordinator updateCoordinator = appViewModel.AttachUpdates(updates, _logging.LoggerFactory.CreateLogger("Folio.Updates"));
         // Release notes (ADR 0822): shown with the Markdown view in a read-only tab, before an update (from the feed) and after it
         // (the copy that ships with this build). The release page opens in the system browser.

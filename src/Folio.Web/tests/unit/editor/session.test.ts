@@ -3,7 +3,7 @@ import { BridgeRequestError } from '../../../src/bridge/client';
 import type { DocChangedPayload, DocOpenPayload, ErrorReportPayload, TextEdit, ViewMode } from '../../../src/bridge/protocol';
 import { lfSha256 } from '../../../src/bridge/text';
 import type { RenderState } from '../../../src/renderState';
-import { DEFAULT_SETTINGS, EditorSession, type SessionEvents } from '../../../src/editor/session';
+import { DEFAULT_SETTINGS, type DocumentObserver, EditorSession, type SessionEvents } from '../../../src/editor/session';
 import { FakeEditor } from './fakeEditor';
 
 type Sent = { [K in keyof SessionEvents]: { type: K; payload: SessionEvents[K] } }[keyof SessionEvents];
@@ -49,6 +49,46 @@ async function rejection(fn: () => unknown): Promise<BridgeRequestError> {
 
   throw new Error('expected a BridgeRequestError');
 }
+
+describe('EditorSession when something fails during doc.open (ADR 0854)', () => {
+  const observer = (over: Partial<DocumentObserver>): DocumentObserver => ({
+    opened: () => undefined,
+    changed: () => undefined,
+    languageChanged: () => undefined,
+    closed: () => undefined,
+    ...over,
+  });
+  const make = (editor: FakeEditor, sent: Sent[], o: DocumentObserver): EditorSession =>
+    new EditorSession(editor, { emit: (type, payload) => sent.push({ type, payload } as Sent), setRenderState: () => undefined, observer: o });
+  const fail = (): never => {
+    throw new Error('preview broke');
+  };
+
+  it('an observer that throws does not fail the open; typing is still forwarded and the error reported', () => {
+    const editor = new FakeEditor();
+    const sent: Sent[] = [];
+    const session = make(editor, sent, observer({ opened: fail, changed: fail, closed: fail }));
+    expect(session.open(openPayload)).toEqual({ version: 7 });
+    editor.models[0]?.userEdit([edit(1, 1, 1, 1, 'Y')]);
+    expect(changed(sent)).toHaveLength(1);
+    expect(errors(sent).some((e) => e.message.includes('preview broke'))).toBe(true);
+    expect(session.open({ ...openPayload, version: 20 })).toEqual({ version: 20 }); // closing the old one does not throw either
+  });
+
+  it('an open that throws leaves no live document behind', async () => {
+    const editor = new FakeEditor();
+    const sent: Sent[] = [];
+    const session = make(editor, sent, observer({}));
+    editor.scrollToEnd = () => {
+      throw new Error('no view');
+    };
+    expect(() => session.open({ ...openPayload, followEnd: true })).toThrow('no view');
+    expect(session.current).toBeUndefined();
+    expect(editor.model).toBeUndefined();
+    expect(editor.options?.readOnly).toBe(true);
+    expect((await rejection(() => session.getText('d1'))).code).toBe('not_found');
+  });
+});
 
 describe('EditorSession doc.open', () => {
   it('creates a model with the resolved language and the document EOL and answers the version', () => {

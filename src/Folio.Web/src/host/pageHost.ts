@@ -52,7 +52,12 @@ export function bridgeEmitter(client: BridgeClient): EmitFn {
 export function registerDocumentHandlers(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): void {
   client.handle('doc.open', (payload) => {
     // The policy first: the preview renders the document as soon as the session opens it.
-    options.onContentPolicy?.(payload.docId, payload.contentPolicy);
+    try {
+      options.onContentPolicy?.(payload.docId, payload.contentPolicy);
+    } catch (e) {
+      console.error('[preview] the content policy could not be applied', e); // the document opens all the same (ADR 0854); the host enforces the policy
+    }
+
     return session.open(payload);
   });
   client.on('content.policy', (payload) => {

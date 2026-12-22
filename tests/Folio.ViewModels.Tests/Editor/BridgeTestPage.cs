@@ -136,6 +136,17 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, awaited when a <c>doc.open</c> arrives, before the page replaces its model (a keystroke on the old model).</summary>
     public Func<DocOpenPayload, Task>? BeforeOpen { get; set; }
 
+    /// <summary>When it returns an error, <c>doc.open</c> is answered with it (after the model was attached, see
+    /// <see cref="AttachOnFailedOpen"/>).</summary>
+    public Func<DocOpenPayload, BridgeError?>? OpenError { get; set; }
+
+    /// <summary>Whether a <c>doc.open</c> answered with <see cref="OpenError"/> still attached its model: a page that threw after it
+    /// showed the document, or one that finished after the host stopped waiting. False: the page keeps what it had.</summary>
+    public bool AttachOnFailedOpen { get; set; } = true;
+
+    /// <summary>With <see cref="OpenError"/>: awaited before the error goes out (a keystroke on the model that was attached).</summary>
+    public Func<DocOpenPayload, Task>? BeforeOpenError { get; set; }
+
     /// <summary>When set, awaited after the page answered a <c>doc.open</c> (a keystroke on the new model).</summary>
     public Func<DocOpenPayload, Task>? AfterOpen { get; set; }
 
@@ -240,6 +251,9 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             DocId = DocId!, BaseVersion = baseVersion, Version = baseVersion + 1, AltVersionId = baseVersion + 1, Changes = changes, Origin = origin,
         };
     }
+
+    /// <summary>The user edits the model and its version moves, but the <c>doc.changed</c> never reaches the host.</summary>
+    public void TypeUnreported(params TextEdit[] changes) => ApplyLocally(ChangeOrigin.User, changes);
 
     /// <summary>Changes the model without telling the host (an unforwarded Monaco event).</summary>
     public void ChangeSilently(string lfText)
@@ -388,13 +402,29 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                     await beforeOpen(open);
                 }
 
+                BridgeError? openError = OpenError?.Invoke(open);
                 int seq;
                 lock (_gate)
                 {
-                    Text = open.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-                    Version = open.Version;
-                    DocId = open.DocId;
+                    if (openError is null || AttachOnFailedOpen)
+                    {
+                        Text = open.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+                        Version = open.Version;
+                        DocId = open.DocId;
+                    }
+
                     seq = ++Opens;
+                }
+
+                if (openError is not null)
+                {
+                    if (BeforeOpenError is { } beforeError)
+                    {
+                        await beforeError(open);
+                    }
+
+                    await ReplyErrorAsync(request, openError);
+                    break;
                 }
 
                 await ReplyAsync(request, new DocOpenResult { Version = open.Version }, BridgeJsonContext.Default.DocOpenResult);
@@ -492,6 +522,10 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 await ReplyAsync(request, regions, BridgeJsonContext.Default.ViewRegionsResult);
                 break;
             }
+
+            case "doc.flush" or "doc.getText" when DocId is null:
+                await ReplyErrorAsync(request, new BridgeError { Code = ErrorCode.NotFound, Message = "no document is open in this page" });
+                break;
 
             case "doc.flush":
             {

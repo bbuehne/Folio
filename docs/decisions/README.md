@@ -321,6 +321,9 @@ Status meanings:
 | [0849](0849-print-scripted-html-pages-as-shown.md) | Print and PDF of scripted HTML pages: the isolated view prints its own page, after a bounded settle | Accepted | 2026-12-18 |
 | [0851](0851-edit-menu-undo-redo-cut-copy-paste-select-all.md) | Edit menu: Undo, Redo, Cut, Copy, Paste and Select All routed to the focused surface | Accepted (revisit) | 2026-12-20 |
 | [0853](0853-a-save-never-destroys-a-version-it-did-not-see.md) | A save never destroys a version Folio did not see: the check before every save, the guard in the write, late events, undo past an outside change | Accepted (revisit) | 2026-12-21 |
+| [0854](0854-typing-the-page-has-not-handed-over.md) | Typing reaches Core also when the page fails to open, or the edit comes before the open is confirmed | Accepted (revisit) | 2026-12-21 |
+| [0855](0855-unsaved-text-is-kept-until-it-is-safe.md) | A hot-exit buffer that cannot be read is kept and named; a failed backup is retried and shown | Accepted (revisit) | 2026-12-21 |
+| [0856](0856-windows-sign-out-restart-and-shutdown.md) | Windows sign-out, restart and shutdown: write the unsaved text first, or hold with a reason and ask | Accepted (revisit) | 2026-12-21 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

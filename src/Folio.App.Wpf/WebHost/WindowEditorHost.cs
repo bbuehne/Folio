@@ -181,7 +181,27 @@ internal sealed class WindowEditorHost : IDisposable
     }
 
     /// <summary>Shows why an editor could not start, in place of it.</summary>
-    public void ShowFailure(TabEditor editor, string message)
+    public void ShowFailure(TabEditor editor, string message) => AddFailure(editor,
+        "The editor could not start: " + message + Environment.NewLine +
+        "The document is still open in Folio; Save, Revert and Close work. Details are in the log.");
+
+    /// <summary>Shows in place of the page that it could not open the document (after one retry, ADR 0854).</summary>
+    public void ShowOpenFailure(TabEditor editor, string message) => AddFailure(editor,
+        "The editor could not open this document: " + message + Environment.NewLine +
+        "Folio still has the document and anything you typed that it could read; Save, Save As and Close work. " +
+        "To edit it again, close the tab and open the document again. Details are in the log.");
+
+    /// <summary>Removes the failure text: a later try opened the document.</summary>
+    public void ClearFailure(TabEditor editor)
+    {
+        if (_failures.Remove(editor, out TextBlock? failure))
+        {
+            _panel?.Children.Remove(failure);
+            Update();
+        }
+    }
+
+    private void AddFailure(TabEditor editor, string message)
     {
         if (!_editors.Contains(editor) || _failures.ContainsKey(editor))
         {
@@ -190,8 +210,7 @@ internal sealed class WindowEditorHost : IDisposable
 
         var text = new TextBlock
         {
-            Text = "The editor could not start: " + message + Environment.NewLine +
-                "The document is still open in Folio; Save, Revert and Close work. Details are in the log.",
+            Text = message,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(24),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -506,8 +525,7 @@ internal sealed class WindowEditorHost : IDisposable
         foreach (TabEditor editor in _editors.ToArray())
         {
             // Editors already being released (a moved tab's, draining) are left to finish; the rest belong to tabs
-            // that closed with the window.
-
+            // that closed with the window, whose pages were drained before the user was asked (CloseGuard, ADR 0854).
             _ = _service.ReleaseAsync(editor, drain: false);
         }
     }
@@ -548,7 +566,8 @@ internal sealed class WindowEditorHost : IDisposable
         // Closed or moved to another window: the WebView goes. Which one is not known yet (the view models remove the
         // tab before adding it to its new window), so decide on the next dispatcher turn. A moved tab's editor is by then
         // being drained and released (ReleaseMovedTab, or the target window's Acquire; ADR 0141) and gets a new editor in
-        // its new window from Core's text and saved view state (ADR 0130). A closed tab's editor is disposed at once.
+        // its new window from Core's text and saved view state (ADR 0130). A closed tab's editor is disposed at once: closing already
+        // asked its page for the last edits (CloseGuard, ADR 0854), and what happens to them is decided.
         foreach (TabEditor editor in _editors.Where(ed => !ed.IsReleased && !_model.Tabs.Contains(ed.Tab)).ToArray())
         {
             editor.Hide();

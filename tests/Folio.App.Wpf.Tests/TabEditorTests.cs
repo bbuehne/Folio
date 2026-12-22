@@ -265,6 +265,48 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.False(tab.IsDirty);
     });
 
+    /// <summary>
+    /// A page that cannot open the document (ADR 0854): the reopen is tried twice, then the window shows why in place of the page,
+    /// nobody can type into it, and the text typed before is in Core. The page is broken from outside: creating the page's
+    /// version map throws, and an out-of-step event makes the host reopen it.
+    /// </summary>
+    [Fact]
+    public Task A_page_that_cannot_open_the_document_is_replaced_by_the_failure_panel_and_no_text_is_lost() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        DocumentTabViewModel tab = await OpenAsync(shell, WriteFile("broken.md", "one\n"));
+        TabEditor editor = await RenderedAsync(shell, tab);
+        await TypeAtStartAsync(editor, "Y");
+        await UntilAsync(() => tab.IsDirty, "the typed text in Core");
+
+        string outOfStep = JsonSerializer.Serialize(new
+        {
+            v = 1, id = "w-test-1", kind = "event", type = "doc.changed",
+            payload = new
+            {
+                docId = editor.Session.DocId, baseVersion = 900, version = 901, altVersionId = 901, origin = "host",
+                changes = new[] { new { range = new { startLine = 1, startColumn = 1, endLine = 1, endColumn = 1 }, text = "" } },
+            },
+        });
+        await Cdp.EvaluateAsync(editor.View,
+            "(() => { const set = Map.prototype.set; Map.prototype.set = function (k, v) { " +
+            "if (typeof k === 'number' && typeof v === 'number') throw new Error('broken by the test'); return set.call(this, k, v); }; " +
+            "window.chrome.webview.postMessage(" + outOfStep + "); return 1; })()");
+
+        await UntilAsync(() => editor.Session.OpenFailure is not null, "the failure to be reported");
+        Assert.Contains("broken by the test", string.Join(" ", _logs.Messages), StringComparison.Ordinal);
+        Assert.Equal(Visibility.Collapsed, editor.View.Visibility);
+        var panel = (EditorHostPanel)shell.Window.Content;
+        var failure = Assert.Single(panel.Children.OfType<System.Windows.Controls.TextBlock>());
+        Assert.Contains("could not open this document", failure.Text, StringComparison.Ordinal);
+        Assert.Equal(Visibility.Visible, failure.Visibility);
+        shell.Host.Update(); // showing the tab again does not bring the page back
+        Assert.Equal(Visibility.Collapsed, editor.View.Visibility);
+        Assert.Equal("Yone\n", tab.Document.Text);
+        Assert.True(await tab.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("Yone\n", await File.ReadAllTextAsync(tab.FilePath!, TestContext.Current.CancellationToken));
+    });
+
     [Fact]
     public Task A_view_mode_change_reaches_the_page_and_a_restored_mode_is_applied_after_open() => ui.RunAsync(async () =>
     {

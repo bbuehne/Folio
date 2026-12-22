@@ -18,6 +18,12 @@ public interface ISessionPersistence
     /// <summary>Writes <paramref name="finalSnapshot"/> as the session to restore next time and stops accepting updates.</summary>
     Task<SessionFlushResult> ExitAsync(SessionSnapshot finalSnapshot, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Writes <paramref name="snapshot"/> now and blocks for at most <paramref name="timeout"/>: Windows is ending the session and
+    /// the process may be gone right after (ADR 0856). Keeps accepting updates. Null when it was not written in time or failed.
+    /// </summary>
+    SessionFlushResult? WriteNow(SessionSnapshot snapshot, TimeSpan timeout);
+
     /// <summary>The restored tabs now exist in memory; buffers the next session does not reference may be deleted.</summary>
     void CompleteRestore();
 

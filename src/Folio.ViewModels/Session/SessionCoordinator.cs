@@ -21,6 +21,11 @@ public sealed record SessionRestoreReport(int WindowsRestored, int TabsRestored,
     public static SessionRestoreReport Empty { get; } = new(0, 0, 0, []);
 }
 
+/// <summary>Whether Folio lets Windows end the session (<see cref="SessionCoordinator.DecideSessionEnd"/>).</summary>
+/// <param name="Allow">True: nothing unsaved is at risk, Folio may be closed at once.</param>
+/// <param name="BlockReason">Otherwise the short reason Windows shows next to Folio's name.</param>
+public sealed record SessionEndDecision(bool Allow, string? BlockReason);
+
 /// <summary>
 /// Connects the view models to the session store (SPEC 5.1 session restore and hot exit; ADR 0080 to 0082, 0100 to
 /// 0102): recreates windows and tabs from a <see cref="SessionRestoreResult"/>, keeps the store's snapshot current as
@@ -46,6 +51,7 @@ public sealed class SessionCoordinator : IDisposable
     private bool _started;
     private bool _queued;
     private bool _exiting;
+    private bool _exitConfirmed;
     private bool _disposed;
 
     /// <summary>Creates the coordinator and attaches it to <paramref name="app"/>. Nothing is observed until <see cref="Start"/> or <see cref="RestoreAsync"/>.</summary>
@@ -180,6 +186,11 @@ public sealed class SessionCoordinator : IDisposable
         if (result.Diagnostics.Any(d => d.Code is SessionDiagnosticCode.CorruptSessionFile or SessionDiagnosticCode.UnreadableSessionFile))
         {
             notices.Add("The saved session could not be read, so the previous windows and tabs were not restored.");
+        }
+
+        foreach (string path in result.UnreadableBuffers)
+        {
+            notices.Add("Some unsaved text from an earlier session could not be read." + KeptCopy(path));
         }
 
         // A buffer written after the session (crash between the two writes) is newer than what the session says for
@@ -348,6 +359,38 @@ public sealed class SessionCoordinator : IDisposable
                 + string.Join(Environment.NewLine + Environment.NewLine, report.Notices));
     }
 
+    /// <summary>Failed writes in a row before the user is told (ADR 0855): with the store's pauses about 6 s, so a hiccup shows nothing.</summary>
+    internal const int FailuresBeforeNotice = 3;
+
+    /// <summary>
+    /// Takes the result of a store write (any thread): after repeated failures the windows show that unsaved text is not
+    /// protected, and in which tabs; the notice goes when a write works or nothing is at risk any more (ADR 0855).
+    /// </summary>
+    /// <param name="result">What the store reported.</param>
+    /// <param name="logFile">This process's log file for the notice's button, or null for the log folder.</param>
+    public void NoteWriteResult(SessionFlushResult result, string? logFile = null)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        _dispatcher.Post(() =>
+        {
+            if (_disposed || _app.RecoveryNotice is not { } notice)
+            {
+                return;
+            }
+
+            var ids = result.AtRiskTabIds.ToHashSet(StringComparer.Ordinal);
+            string[] titles = [.. _app.Windows.SelectMany(w => w.Tabs).Where(t => t.IsDirty && ids.Contains(TabIdOf(t))).Select(t => t.Title)];
+            if (titles.Length == 0)
+            {
+                notice.ClearUnsavedTextNotProtected();
+            }
+            else if (result.ConsecutiveFailures >= FailuresBeforeNotice)
+            {
+                notice.ShowUnsavedTextNotProtected(titles, logFile);
+            }
+        });
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -397,6 +440,7 @@ public sealed class SessionCoordinator : IDisposable
             exited = _persistence.HotExitEnabled
                 ? await ExitWithHotExitAsync(cancellationToken).ConfigureAwait(true)
                 : await ExitWithoutHotExitAsync(cancellationToken).ConfigureAwait(true);
+            _exitConfirmed = exited;
             return exited;
         }
         finally
@@ -409,70 +453,174 @@ public sealed class SessionCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Exit writes at most. The windows still take typing while the exit writes, so what changed meanwhile is written again (ADR 0854);
+    /// each pass takes milliseconds, and nobody types through this many.
+    /// </summary>
+    private const int MaxExitPasses = 5;
+
     private async Task<bool> ExitWithHotExitAsync(CancellationToken cancellationToken)
     {
-        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
-        SessionFlushResult? result = await TryExitWriteAsync(BuildSnapshot(), cancellationToken).ConfigureAwait(true);
+        // Tabs the user answered "Don't save" for: still dirty, and they must not come back.
+        var discarded = new HashSet<DocumentTabViewModel>();
+        var accepted = new HashSet<DocumentTabViewModel>(); // the user agreed to close although their page does not answer
+        for (int pass = 1; ; pass++)
+        {
+            DocumentTabViewModel[] unanswered = [.. (await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true)).Where(t => !accepted.Contains(t) && !discarded.Contains(t))];
+            if (!await CloseGuard.ConfirmUnansweredAsync(unanswered, _app.Dialogs).ConfigureAwait(true))
+            {
+                return false;
+            }
 
-        DocumentTabViewModel[] unprotected;
-        if (result is { Succeeded: true })
-        {
-            var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
-            unprotected = [.. all.Where(t => t.IsDirty && ids.Contains(TabIdOf(t)))];
-        }
-        else
-        {
-            // The session file was not written: the previous one may not describe these tabs. Nothing is protected.
-            unprotected = [.. all.Where(t => t.IsDirty)];
+            accepted.UnionWith(unanswered);
+            Dictionary<DocumentTabViewModel, (TextDocument, bool)> written = TabStates();
+            SessionFlushResult? result = await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+
+            DocumentTabViewModel[] unprotected;
+            if (result is { Succeeded: true })
+            {
+                var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
+                unprotected = [.. written.Keys.Where(t => t.IsDirty && !discarded.Contains(t) && ids.Contains(TabIdOf(t)))];
+            }
+            else
+            {
+                // The session file was not written: the previous one may not describe these tabs. Nothing is protected.
+                unprotected = [.. written.Keys.Where(t => t.IsDirty && !discarded.Contains(t))];
+                if (unprotected.Length > 0)
+                {
+                    await _app.Dialogs.ShowErrorAsync(
+                        "Unsaved changes could not be kept",
+                        "Folio could not save its session, so unsaved changes would be lost when it closes. Choose what to do with them next.")
+                        .ConfigureAwait(true);
+                }
+            }
+
             if (unprotected.Length > 0)
             {
-                await _app.Dialogs.ShowErrorAsync(
-                    "Unsaved changes could not be kept",
-                    "Folio could not save its session, so unsaved changes would be lost when it closes. Choose what to do with them next.")
-                    .ConfigureAwait(true);
+                _log.LogInformation("Exit: {Count} dirty tabs are not protected by hot exit; asking", unprotected.Length);
+                bool confirmed;
+                try
+                {
+                    confirmed = await CloseGuard.ConfirmAsync(unprotected, _app.Dialogs, cancellationToken).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _persistence.Resume(); // The exit write stopped the store; it must accept updates (or the rewrite) again.
+                }
+
+                if (!confirmed)
+                {
+                    return false;
+                }
+
+                // Saved tabs are clean now; tabs still dirty were answered "Don't save".
+                discarded.UnionWith(unprotected.Where(t => t.IsDirty));
+                continue; // write what the answers left
             }
-        }
 
-        if (unprotected.Length == 0)
-        {
-            return true;
-        }
+            await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true);
+            if (!ChangedSince(written, discarded))
+            {
+                return true;
+            }
 
-        _log.LogInformation("Exit: {Count} dirty tabs are not protected by hot exit; asking", unprotected.Length);
-        bool confirmed;
-        try
-        {
-            confirmed = await CloseGuard.ConfirmAsync(unprotected, _app.Dialogs, cancellationToken).ConfigureAwait(true);
-        }
-        finally
-        {
-            _persistence.Resume(); // The exit write stopped the store; it must accept updates (or the rewrite) again.
-        }
+            if (pass >= MaxExitPasses)
+            {
+                _log.LogWarning("Exit: the documents still changed after {Passes} writes; closing with the last one", pass);
+                return true;
+            }
 
-        if (!confirmed)
-        {
-            return false;
+            _log.LogInformation("Exit: a document changed while the session was written; writing it again");
+            _persistence.Resume();
         }
-
-        // Saved tabs are clean now; tabs still dirty were answered "Don't save" and must not come back.
-        var discarded = unprotected.Where(t => t.IsDirty).ToHashSet();
-        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
-        return true;
     }
 
     private async Task<bool> ExitWithoutHotExitAsync(CancellationToken cancellationToken)
     {
-        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
-        if (!await CloseGuard.ConfirmAsync(all, _app.Dialogs, cancellationToken).ConfigureAwait(true))
+        var discarded = new HashSet<DocumentTabViewModel>();
+        for (int pass = 1; ; pass++)
         {
-            return false;
+            DocumentTabViewModel[] open = [.. OpenTabs().Where(t => !discarded.Contains(t))];
+            if (!await CloseGuard.ConfirmAsync(open, _app.Dialogs, cancellationToken).ConfigureAwait(true))
+            {
+                return false;
+            }
+
+            // Every dirty tab left was answered "Don't save" (ADR 0082): write the layout without their text.
+            discarded.UnionWith(open.Where(t => t.IsDirty));
+            Dictionary<DocumentTabViewModel, (TextDocument, bool)> written = TabStates();
+            await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+            await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true);
+            if (!ChangedSince(written, discarded) || pass >= MaxExitPasses)
+            {
+                return true;
+            }
+
+            _persistence.Resume(); // Something was typed meanwhile: ask about it, then write again.
+        }
+    }
+
+    /// <summary>True while the exit flow runs, perhaps with a prompt open.</summary>
+    public bool IsExiting => _exiting;
+
+    /// <summary>
+    /// Windows ends the session (sign-out, restart, shutdown; ADR 0856): asks every page for its last edits, for at most
+    /// <paramref name="bound"/>. Run it before <see cref="DecideSessionEnd"/>. UI thread; never shows UI.
+    /// </summary>
+    public Task DrainForSessionEndAsync(TimeSpan bound) => CloseGuard.DrainAsync(OpenTabs(), bound);
+
+    /// <summary>
+    /// Decides whether the Windows session may end now (ADR 0856). Writes the session with the unsaved text (hot exit) first,
+    /// blocking for at most <paramref name="writeBound"/>. The answer is no when a document has unsaved text that is not on disk:
+    /// hot exit is off, the document is too large for it, or the write failed. UI thread; never shows UI, never throws.
+    /// </summary>
+    public SessionEndDecision DecideSessionEnd(TimeSpan writeBound)
+    {
+        if (!_started || _exitConfirmed || _disposed)
+        {
+            return new SessionEndDecision(true, null); // not restored yet (the last session is still on disk), or already written by the exit
         }
 
-        // Every dirty tab left was answered "Don't save" (ADR 0082): write the layout without their text.
-        var discarded = all.Where(t => t.IsDirty).ToHashSet();
-        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
-        return true;
+        DocumentTabViewModel[] dirty = [.. OpenTabs().Where(t => t.IsDirty)];
+        SessionFlushResult? result = null;
+        try
+        {
+            result = _persistence.WriteNow(BuildSnapshot(), writeBound);
+            UpdatesSent++;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Session end: writing the session failed");
+        }
+
+        DocumentTabViewModel[] atRisk = dirty;
+        if (_persistence.HotExitEnabled && result is { Succeeded: true })
+        {
+            var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
+            atRisk = [.. dirty.Where(t => ids.Contains(TabIdOf(t)))];
+        }
+
+        _log.LogInformation(
+            "Session end: session written {Written}, {Dirty} documents with unsaved changes, {AtRisk} of them not protected",
+            result is { Succeeded: true }, dirty.Length, atRisk.Length);
+        return atRisk.Length switch
+        {
+            0 => new SessionEndDecision(true, null),
+            1 => new SessionEndDecision(false, $"\"{(atRisk[0].Title.Length > 100 ? atRisk[0].Title[..100] + "..." : atRisk[0].Title)}\" has unsaved changes."),
+            int n => new SessionEndDecision(false, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n} documents have unsaved changes.")),
+        };
     }
+
+    private DocumentTabViewModel[] OpenTabs() => [.. _app.Windows.SelectMany(w => w.Tabs)];
+
+    /// <summary>What an exit write is about to cover: every open tab with its text and dirty state.</summary>
+    private Dictionary<DocumentTabViewModel, (TextDocument Document, bool IsDirty)> TabStates() =>
+        OpenTabs().ToDictionary(t => t, t => (t.Document, t.IsDirty));
+
+    /// <summary>Whether a tab the user did not discard is new, or differs from what the exit write covered.</summary>
+    private bool ChangedSince(Dictionary<DocumentTabViewModel, (TextDocument Document, bool IsDirty)> written, HashSet<DocumentTabViewModel> discarded) =>
+        OpenTabs().Any(t => !discarded.Contains(t)
+            && (!written.TryGetValue(t, out (TextDocument Document, bool IsDirty) state) || !ReferenceEquals(state.Document, t.Document) || state.IsDirty != t.IsDirty));
 
     /// <summary>Runs the store's exit write; returns null (and logs) when it threw instead of reporting a result.</summary>
     private async Task<SessionFlushResult?> TryExitWriteAsync(SessionSnapshot snapshot, CancellationToken cancellationToken)
@@ -620,14 +768,14 @@ public sealed class SessionCoordinator : IDisposable
             case TabRestoreOutcome.BufferUnavailable lost when lost.Path is not null:
             {
                 (TextDocument? doc, string? problem) = await LoadAsync(lost.Path, cancellationToken).ConfigureAwait(false);
-                string notice = $"Your unsaved changes to \"{Name(lost.Path)}\" were lost: {SavedCopyProblem(lost.Reason)}.";
+                string notice = $"Your unsaved changes to \"{Name(lost.Path)}\" could not be restored: {SavedCopyProblem(lost.Reason)}.";
                 return doc is null
-                    ? basePlan with { Notices = [Notice(lost.Path, $"{notice} The file could not be reopened either ({problem}).")] }
-                    : basePlan with { Document = doc, Notices = [Notice(lost.Path, notice + " The file was reopened as it is on disk, without those changes.")] };
+                    ? basePlan with { Notices = [Notice(lost.Path, $"{notice} The file could not be reopened either ({problem}).") + KeptCopy(lost)] }
+                    : basePlan with { Document = doc, Notices = [Notice(lost.Path, notice + " The file was reopened as it is on disk, without those changes.") + KeptCopy(lost)] };
             }
 
             case TabRestoreOutcome.BufferUnavailable lostUntitled:
-                return basePlan with { Notices = [$"The unsaved text of an untitled document was lost: {SavedCopyProblem(lostUntitled.Reason)}."] };
+                return basePlan with { Notices = [$"The unsaved text of an untitled document could not be restored: {SavedCopyProblem(lostUntitled.Reason)}." + KeptCopy(lostUntitled)] };
 
             default:
                 return basePlan;
@@ -673,12 +821,19 @@ public sealed class SessionCoordinator : IDisposable
     /// <summary>One restore notice about a file: what happened (naming the file), then its full path on its own line.</summary>
     private static string Notice(string path, string text) => text + Environment.NewLine + path;
 
+    /// <summary>Where the copy is that could not be used (ADR 0855), as the end of a notice; empty when there is none.</summary>
+    private static string KeptCopy(TabRestoreOutcome.BufferUnavailable lost) => lost.KeptAt is { } path ? KeptCopy(path) : string.Empty;
+
+    private static string KeptCopy(string path) =>
+        Environment.NewLine + "Folio did not delete that copy. It stays there for about 30 days. A text editor shows its text after a short header:" + Environment.NewLine + path;
+
     private static string Name(string path) => System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path;
 
     /// <summary>Why Folio's saved copy of unsaved text could not be used, in words for the user. Core's reasons are free text
     /// (<see cref="TabRestoreOutcome.BufferUnavailable.Reason"/>); unknown ones are kept in brackets, never hidden.</summary>
     private static string SavedCopyProblem(string reason) => reason switch
     {
+        _ when reason.Contains("newer version", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was written by a newer version of Folio, which can read it",
         _ when reason.Contains("missing", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was missing",
         _ when reason.Contains("hash", StringComparison.OrdinalIgnoreCase)
             || reason.Contains("size", StringComparison.OrdinalIgnoreCase)

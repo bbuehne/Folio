@@ -34,6 +34,12 @@ internal interface IEditorPageLink
     /// </summary>
     Task<PageEditOutcome> ReplaceThroughPageAsync(PageReplacement replacement, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Brings edits the page has not sent yet into Core (<see cref="BridgeSession.DrainAsync"/>); false when the page did not confirm
+    /// within <paramref name="timeout"/>, so Core may lack the last typing.
+    /// </summary>
+    Task<bool> DrainAsync(TimeSpan timeout) => Task.FromResult(true);
+
     /// <summary>Opens the diff view (<see cref="BridgeSession.OpenDiffAsync"/>).</summary>
     Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken);
 

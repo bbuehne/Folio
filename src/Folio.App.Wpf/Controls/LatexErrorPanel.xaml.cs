@@ -29,6 +29,7 @@ public partial class LatexErrorPanel : UserControl
             TargetNullValue = Visibility.Collapsed,
         });
         List.PreviewKeyDown += OnListKeyDown;
+        _ = new ListFocusKeeper(List);
         List.Open = _ => OpenSelected();
         List.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(OnListClick), handledEventsToo: true);
     }

@@ -1,12 +1,24 @@
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Links;
 
 namespace Folio.ViewModels.Links;
 
-/// <summary>One row of the Problems list (folio-d64.10, ADR 0845): a broken link, a missing image or anchor, or a letter-case note.</summary>
-public sealed class ProblemRowViewModel
+/// <summary>One row of the Problems list (folio-d64.10, ADR 0845): a broken link, a missing image or anchor, or a letter-case note.
+/// The row stays while its problem stays, also when it moves to another line (ADR 0861).</summary>
+public sealed class ProblemRowViewModel : ObservableObject
 {
+    /// <summary>
+    /// How a problem finds its row after an update: the same broken target of the same kind in the same document, first with the
+    /// same source line text, then with any (the text around the link was rewritten). The line number is no part of it.
+    /// </summary>
+    internal static readonly ListSyncKey<ProblemRowViewModel, LinkProblem>[] Keys =
+    [
+        new(r => WithContext(r.Problem), WithContext),
+        new(r => (r.Problem.SourcePath, r.Problem.Kind, r.Problem.Target), p => (p.SourcePath, p.Kind, p.Target)),
+    ];
+
     internal ProblemRowViewModel(LinkProblem problem, Func<ProblemRowViewModel, Task> open)
     {
         Problem = problem ?? throw new ArgumentNullException(nameof(problem));
@@ -15,7 +27,7 @@ public sealed class ProblemRowViewModel
     }
 
     /// <summary>The problem the row shows.</summary>
-    public LinkProblem Problem { get; }
+    public LinkProblem Problem { get; private set; }
 
     /// <summary>The document's file name.</summary>
     public string FileName => LinkRowText.FileName(Problem.SourceRelativePath);
@@ -49,11 +61,31 @@ public sealed class ProblemRowViewModel
 
     /// <summary>Opens the document (or goes to its tab) and puts the caret on the link.</summary>
     public IAsyncRelayCommand OpenCommand { get; }
+
+    /// <summary>The problem as the newest check found it (another line, another text around the link).</summary>
+    internal void Update(LinkProblem problem)
+    {
+        if (!Problem.Equals(problem))
+        {
+            Problem = problem;
+            OnPropertyChanged(string.Empty); // every text of the row comes from the problem
+        }
+    }
+
+    private static object WithContext(LinkProblem p) => (p.SourcePath, p.Kind, p.Target, p.Context);
 }
 
-/// <summary>One row of the Backlinks list (folio-d64.10, ADR 0845): a place in another workspace document that links to the current one.</summary>
-public sealed class BacklinkRowViewModel
+/// <summary>One row of the Backlinks list (folio-d64.10, ADR 0845): a place in another workspace document that links to the current one.
+/// The row stays while its link stays, also when it moves to another line (ADR 0861).</summary>
+public sealed class BacklinkRowViewModel : ObservableObject
 {
+    /// <summary>How a link finds its row after an update; as for <see cref="ProblemRowViewModel.Keys"/>.</summary>
+    internal static readonly ListSyncKey<BacklinkRowViewModel, Backlink>[] Keys =
+    [
+        new(r => WithContext(r.Backlink), WithContext),
+        new(r => (r.Backlink.SourcePath, r.Backlink.Target, r.Backlink.Fragment), b => (b.SourcePath, b.Target, b.Fragment)),
+    ];
+
     internal BacklinkRowViewModel(Backlink backlink, Func<BacklinkRowViewModel, Task> open)
     {
         Backlink = backlink ?? throw new ArgumentNullException(nameof(backlink));
@@ -62,7 +94,7 @@ public sealed class BacklinkRowViewModel
     }
 
     /// <summary>The link the row shows.</summary>
-    public Backlink Backlink { get; }
+    public Backlink Backlink { get; private set; }
 
     /// <summary>The linking document's file name.</summary>
     public string FileName => LinkRowText.FileName(Backlink.SourceRelativePath);
@@ -84,6 +116,18 @@ public sealed class BacklinkRowViewModel
 
     /// <summary>Opens the linking document (or goes to its tab) and puts the caret on the link.</summary>
     public IAsyncRelayCommand OpenCommand { get; }
+
+    /// <summary>The link as the newest check found it (another line, another text around it).</summary>
+    internal void Update(Backlink backlink)
+    {
+        if (!Backlink.Equals(backlink))
+        {
+            Backlink = backlink;
+            OnPropertyChanged(string.Empty); // every text of the row comes from the link
+        }
+    }
+
+    private static object WithContext(Backlink b) => (b.SourcePath, b.Target, b.Fragment, b.Context);
 }
 
 internal static class LinkRowText

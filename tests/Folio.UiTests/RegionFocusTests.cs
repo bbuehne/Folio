@@ -138,7 +138,7 @@ public partial class RegionFocusTests
             // Entering the page is asynchronous (WPF focus on the host first, then the browser's MoveFocus): let it settle.
             if (now is null) Retry.WhileFalse(() => (now = RegionOf(app)) is not null, TimeSpan.FromSeconds(2), Poll);
             bool inPage = now is not null && PageRegions.Contains(now);
-            if (inPage && outside) return now!;
+            if (inPage && outside) return SettledRegion(app);
             if (!inPage) outside = true;
             trail.Add($"{now ?? "no region"} ({Describe(app)})");
             last = now;
@@ -146,6 +146,29 @@ public partial class RegionFocusTests
 
         throw new InvalidOperationException(
             $"{(backwards ? "Shift+Tab" : "Tab")} did not enter the page; the keyboard is in {RegionOf(app) ?? "no region"}. Stops: {string.Join(" -> ", trail)}");
+    }
+
+    /// <summary>
+    /// The region the keyboard rests in: the same one for a second. The browser gets the focus on the element that had it last
+    /// and then moves it to the first or last one, so the first region seen may be the old one (CI run 50975500142).
+    /// </summary>
+    private static string SettledRegion(FolioApp app)
+    {
+        const int Needed = 10; // looks in a row, Poll apart
+        string? region = RegionOf(app);
+        int same = 0;
+        bool settled = Retry.WhileFalse(
+            () =>
+            {
+                string? now = RegionOf(app);
+                same = now is not null && now == region ? same + 1 : 0;
+                region = now;
+                return same >= Needed;
+            },
+            FolioApp.Timeout,
+            Poll).Result;
+        Assert.True(settled, $"The keyboard does not come to rest after entering the page; it is in {region ?? "no region"} ({Describe(app)}).");
+        return region!;
     }
 
     /// <summary>Presses Tab until the keyboard is in <paramref name="region"/>; fails if it reaches a region out of order.</summary>

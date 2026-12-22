@@ -324,6 +324,15 @@ Status meanings:
 | [0854](0854-typing-the-page-has-not-handed-over.md) | Typing reaches Core also when the page fails to open, or the edit comes before the open is confirmed | Accepted (revisit) | 2026-12-21 |
 | [0855](0855-unsaved-text-is-kept-until-it-is-safe.md) | A hot-exit buffer that cannot be read is kept and named; a failed backup is retried and shown | Accepted (revisit) | 2026-12-21 |
 | [0856](0856-windows-sign-out-restart-and-shutdown.md) | Windows sign-out, restart and shutdown: write the unsaved text first, or hold with a reason and ask | Accepted (revisit) | 2026-12-21 |
+| [0857](0857-links-in-html-documents-ask-before-the-browser-opens.md) | A link in an HTML document asks before it opens the browser or mail program | Accepted (owner decision q70, 2026-12-21: ask, with an "Always" option); the details below are Accepted (revisit) | 2026-12-21 |
+| [0858](0858-watching-runs-per-place.md) | Files are watched per drive or share, so a place that does not answer holds up only its own files | Accepted (revisit) | 2026-12-21 |
+| [0859](0859-side-panels-share-the-window-width-with-the-document.md) | The side panels share the window's width with the document | Accepted (revisit) | 2026-12-21 |
+| [0860](0860-status-texts-are-announced-through-one-mechanism.md) | Status texts are announced through one mechanism | Accepted (revisit) | 2026-12-21 |
+| [0861](0861-lists-are-updated-in-place.md) | Lists that follow an agent's writes are updated in place | Accepted (revisit) | 2026-12-21 |
+| [0862](0862-a-markdown-render-has-a-time-limit.md) | A Markdown render has a time limit, and a document that hit it is tried again with care | Accepted (revisit) | 2026-12-21 |
+| [0863](0863-the-table-view-limits-columns-and-cells.md) | The CSV/TSV table view limits columns and cells, not only rows | Accepted (revisit) | 2026-12-21 |
+| [0864](0864-a-blocks-time-limit-counts-its-own-work.md) | The time limit of a diagram, chart or other async block counts its own work | Accepted (revisit) | 2026-12-21 |
+| [0865](0865-a-crashed-page-is-loaded-again-a-few-times.md) | A crashed page is loaded again a few times, then only when asked | Accepted (revisit) | 2026-12-21 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

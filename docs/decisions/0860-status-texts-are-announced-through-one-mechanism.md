@@ -1,7 +1,7 @@
 # 0860. Status texts are announced through one mechanism
 
 - **Status:** Accepted (revisit)
-- **Date:** 2026-12-22
+- **Date:** 2026-12-21
 - **Task:** folio-927.1, folio-927.2
 
 ## Context

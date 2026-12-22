@@ -1,7 +1,7 @@
 # 0864. The time limit of a diagram, chart or other async block counts its own work
 
 - **Status:** Accepted (revisit)
-- **Date:** 2026-12-22
+- **Date:** 2026-12-21
 - **Task:** folio-927.8
 - **Builds on:** [ADR 0260](0260-async-block-seam-and-scoped-sanitization.md), [ADR 0290](0290-mermaid-runs-on-the-page-lazily-one-at-a-time.md),
   [ADR 0300](0300-charts-rendered-to-svg-in-a-worker-json-specs-only.md)

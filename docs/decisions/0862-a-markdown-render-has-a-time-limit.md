@@ -1,7 +1,7 @@
 # 0862. A Markdown render has a time limit, and a document that hit it is tried again with care
 
 - **Status:** Accepted (revisit)
-- **Date:** 2026-12-22
+- **Date:** 2026-12-21
 - **Task:** folio-927.6
 - **Builds on:** [ADR 0213](0213-markdown-parse-in-a-worker.md), [ADR 0214](0214-live-preview-worker-coalescing-and-block-patching.md),
   [ADR 0215](0215-render-completed-render-state-and-preview-threshold.md)

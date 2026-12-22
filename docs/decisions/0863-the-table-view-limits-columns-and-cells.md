@@ -1,7 +1,7 @@
 # 0863. The CSV/TSV table view limits columns and cells, not only rows
 
 - **Status:** Accepted (revisit)
-- **Date:** 2026-12-22
+- **Date:** 2026-12-21
 - **Task:** folio-927.7
 - **Builds on:** [ADR 0251](0251-table-header-row-and-column-sorting.md), [ADR 0252](0252-table-worker-row-cap-and-render-state.md)
 

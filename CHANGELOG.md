@@ -6,6 +6,10 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.14] - 2026-12-21
+
+A safety release: saves, unsaved text and file watching no longer fail silently, and links in HTML documents ask first.
+
 ### Added
 - **A clear message when the editor page and Folio do not match.** If the editor page is a different version from Folio, or Folio never answers it, you see "This part of Folio is out of date" with what to do (restart Folio; if it keeps happening, reinstall or update) instead of a blank editor. (folio-chl)
 

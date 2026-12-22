@@ -1,3 +1,4 @@
+using Folio.Core.Logging;
 using Folio.Core.Watching;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -129,7 +130,7 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
                 catch (Exception ex)
                 {
                     // A subscriber's failure must not stop change delivery to the others.
-                    _log.LogError(ex, "Handling a change of the dependency {Path} failed", change.Path);
+                    _log.LogError(ex, "Handling a change of the dependency {Path} failed", LogPrivacy.HashPath(change.Path));
                 }
             }
         }

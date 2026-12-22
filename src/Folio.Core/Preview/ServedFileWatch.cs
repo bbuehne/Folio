@@ -1,3 +1,4 @@
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Microsoft.Extensions.Logging;
@@ -126,7 +127,7 @@ public sealed class FolderEntryWatcher : IFolderEntryWatcher, IAsyncDisposable
             catch (Exception ex)
             {
                 // A subscriber's failure must not stop delivery to the others.
-                _log.LogError(ex, "Handling a change of the served file {Path} failed", path);
+                _log.LogError(ex, "Handling a change of the served file {Path} failed", LogPrivacy.HashPath(path));
             }
         }
     }

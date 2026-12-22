@@ -1,0 +1,79 @@
+// Folio.Snap manifest for the 0.9.14 safety release: the link prompt of HTML documents (ADR 0857), its notice and its list in
+// Settings, and the question before a save over a newer version (ADR 0853). Run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m9 --manifest tools/Folio.Snap/m9-safety.snap.json
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      "name": "link-prompt",
+      "files": [ { "path": "../../fixtures/html/isolation/navigation.html" } ],
+      "viewMode": "rendered",
+      "captureWindow": "ShellDialog",
+      "afterLoad": [
+        { "step": "invoke", "name": "External link (system browser)", "inPage": true, "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "DialogAddress", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // A long address scrolls in its box; the site stays readable above it.
+      "name": "link-prompt-long",
+      "files": [ { "name": "report.html", "base64": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPlJlcG9ydDwvdGl0bGU+PGgxPlJlcG9ydDwvaDE+PHA+PGEgaHJlZj0iaHR0cHM6Ly9hLXJhdGhlci1sb25nLXN1YmRvbWFpbi1uYW1lLmRvY3VtZW50cy5leGFtcGxlLmNvbS9yZXBvcnRzLzIwMjYvZGVjZW1iZXIvcXVhcnRlcmx5P2ZpZWxkMD12YWx1ZS1udW1iZXItMCZmaWVsZDE9dmFsdWUtbnVtYmVyLTEmZmllbGQyPXZhbHVlLW51bWJlci0yJmZpZWxkMz12YWx1ZS1udW1iZXItMyZmaWVsZDQ9dmFsdWUtbnVtYmVyLTQmZmllbGQ1PXZhbHVlLW51bWJlci01JmZpZWxkNj12YWx1ZS1udW1iZXItNiZmaWVsZDc9dmFsdWUtbnVtYmVyLTcmZmllbGQ4PXZhbHVlLW51bWJlci04JmZpZWxkOT12YWx1ZS1udW1iZXItOSZmaWVsZDEwPXZhbHVlLW51bWJlci0xMCZmaWVsZDExPXZhbHVlLW51bWJlci0xMSZmaWVsZDEyPXZhbHVlLW51bWJlci0xMiZmaWVsZDEzPXZhbHVlLW51bWJlci0xMyZmaWVsZDE0PXZhbHVlLW51bWJlci0xNCZmaWVsZDE1PXZhbHVlLW51bWJlci0xNSZmaWVsZDE2PXZhbHVlLW51bWJlci0xNiZmaWVsZDE3PXZhbHVlLW51bWJlci0xNyZmaWVsZDE4PXZhbHVlLW51bWJlci0xOCZmaWVsZDE5PXZhbHVlLW51bWJlci0xOSZmaWVsZDIwPXZhbHVlLW51bWJlci0yMCZmaWVsZDIxPXZhbHVlLW51bWJlci0yMSZmaWVsZDIyPXZhbHVlLW51bWJlci0yMiZmaWVsZDIzPXZhbHVlLW51bWJlci0yMyZmaWVsZDI0PXZhbHVlLW51bWJlci0yNCZmaWVsZDI1PXZhbHVlLW51bWJlci0yNSZmaWVsZDI2PXZhbHVlLW51bWJlci0yNiZmaWVsZDI3PXZhbHVlLW51bWJlci0yNyZmaWVsZDI4PXZhbHVlLW51bWJlci0yOCZmaWVsZDI5PXZhbHVlLW51bWJlci0yOSNzdW1tYXJ5Ij5PcGVuIHRoZSByZXBvcnQ8L2E+PC9wPg==" } ],
+      "viewMode": "rendered",
+      "captureWindow": "ShellDialog",
+      "afterLoad": [
+        { "step": "invoke", "name": "Open the report", "inPage": true, "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "DialogAddress", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      "name": "link-prompt-mail",
+      "files": [ { "name": "contact.html", "base64": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPkNvbnRhY3Q8L3RpdGxlPjxoMT5Db250YWN0PC9oMT48cD48YSBocmVmPSJtYWlsdG86dGVhbUBleGFtcGxlLmNvbT9jYz1sZWFkQGV4YW1wbGUuY29tJnN1YmplY3Q9SGVsbG8mYm9keT1UZXh0Ij5Xcml0ZSB0byB1czwvYT48L3A+" } ],
+      "viewMode": "rendered",
+      "captureWindow": "ShellDialog",
+      "afterLoad": [
+        { "step": "invoke", "name": "Write to us", "inPage": true, "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "DialogAddress", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // After a Cancel the document's links are ignored for a while, and the view says so when one is clicked.
+      "name": "link-ignored-notice",
+      "files": [ { "path": "../../fixtures/html/isolation/navigation.html" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "invoke", "name": "External link (system browser)", "inPage": true, "timeoutSeconds": 30 },
+        { "step": "invoke", "id": "CancelButton", "timeoutSeconds": 20 },
+        { "step": "invoke", "name": "External link (system browser)", "inPage": true, "timeoutSeconds": 30 },
+        { "step": "waitElement", "nameContains": "You cancelled a link", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      "name": "settings-link-sites",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_privacy", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "Settings_LinkSitesNew", "text": "https://example.com", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "Settings_LinkSitesAdd", "timeoutSeconds": 20 },
+        { "step": "scrollIntoView", "id": "Settings_LinkSitesNew", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Another program wrote the file while the tab had unsaved changes: saving asks.
+      "name": "save-newer-version",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "watchMode.default": "monitored" },
+      "captureWindow": "ShellDialog",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "easily.", "replaceWith": "easily, reworded." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" },
+        { "step": "command", "id": "file.save" }
+      ]
+    }
+  ]
+}

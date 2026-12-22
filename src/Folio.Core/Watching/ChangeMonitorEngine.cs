@@ -1,3 +1,4 @@
+using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -212,7 +213,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 if (!logged)
                 {
                     logged = true;
-                    _log.LogError(ex, "The exclude filter of the watch on {Root} failed for {Path}; that folder is skipped", root, path);
+                    _log.LogError(ex, "The exclude filter of the watch on {Root} failed for {Path}; that folder is skipped", LogPrivacy.HashPath(root), LogPrivacy.HashPath(path));
                 }
 
                 return true;
@@ -317,7 +318,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {
             // A name that cannot be handled: look at everything this watcher covers instead.
-            _log.LogError(ex, "Handling a change notification for {Path} failed", rawEvent.Path);
+            _log.LogError(ex, "Handling a change notification for {Path} failed", LogPrivacy.HashPath(rawEvent.Path));
             RescanSlot(slot);
         }
     }
@@ -374,7 +375,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 slot.NextRetryAt = now + pause;
                 if (slot.EarlyErrors == 2)
                 {
-                    _log.LogWarning("The watcher of {Directory} fails right after it starts; the folder is polled", slot.Directory); // once per episode
+                    _log.LogWarning("The watcher of {Directory} fails right after it starts; the folder is polled", LogPrivacy.HashPath(slot.Directory)); // once per episode
                 }
             }
         }
@@ -519,7 +520,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 }
                 catch (Exception ex) when (!_cancellation.IsCancellationRequested)
                 {
-                    _log.LogError(ex, "Looking at the watched folder {Path} failed", folder.Key);
+                    _log.LogError(ex, "Looking at the watched folder {Path} failed", LogPrivacy.HashPath(folder.Key));
                     folder.RescanDue = false; // listed again with the backoff, not at once
                     folder.DueAt = null;
                     ScheduleRelist(folder, now, failed: true);
@@ -844,7 +845,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         entry.ReadAttempts++;
         if (unexpected is not null && entry.ReadAttempts == 1)
         {
-            _log.LogError(unexpected, "Reading the watched file {Path} failed unexpectedly; it is tried again", entry.Key); // once per episode
+            _log.LogError(unexpected, "Reading the watched file {Path} failed unexpectedly; it is tried again", LogPrivacy.HashPath(entry.Key)); // once per episode
         }
 
         if (entry.ReadAttempts >= _options.MaxReadAttempts)
@@ -1204,7 +1205,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
         catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {
-            _log.LogWarning("Looking at {Path} failed unexpectedly: {Message}", path, ex.Message);
+            _log.LogWarning("Looking at {Path} failed unexpectedly: {Type}", LogPrivacy.HashPath(path), ex.GetType().Name);
             return FileStat.Unknown;
         }
     }
@@ -1220,7 +1221,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             if (folder.ListAttempts == 0)
             {
-                _log.LogError(ex, "Listing the watched folder {Path} failed unexpectedly; it is tried again", path); // once per episode
+                _log.LogError(ex, "Listing the watched folder {Path} failed unexpectedly; it is tried again", LogPrivacy.HashPath(path)); // once per episode
             }
 
             return new TreeListing([], [path]);
@@ -1235,7 +1236,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
         catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {
-            _log.LogWarning("Could not tell what drive {Path} is on: {Message}", path, ex.Message);
+            _log.LogWarning("Could not tell what drive {Path} is on: {Type}", LogPrivacy.HashPath(path), ex.GetType().Name);
             return false; // a watcher is tried, and polling covers the path anyway
         }
     }
@@ -1248,7 +1249,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
         catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {
-            _log.LogWarning("Could not resolve the link {Path}: {Message}", path, ex.Message);
+            _log.LogWarning("Could not resolve the link {Path}: {Type}", LogPrivacy.HashPath(path), ex.GetType().Name);
             return null;
         }
     }
@@ -1298,7 +1299,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             // No watcher (folder missing, share without notifications, handle quota, anything else): poll until a retry works.
             if (ex is not (IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException))
             {
-                _log.LogError(ex, "Watching {Directory} could not start; it is polled", slot.Directory);
+                _log.LogError(ex, "Watching {Directory} could not start; it is polled", LogPrivacy.HashPath(slot.Directory));
             }
 
             slot.Handle = null;
@@ -1318,7 +1319,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
         catch (Exception ex)
         {
-            _log.LogWarning("Stopping the watcher of {Directory} failed: {Message}", slot.Directory, ex.Message);
+            _log.LogWarning("Stopping the watcher of {Directory} failed: {Type}", LogPrivacy.HashPath(slot.Directory), ex.GetType().Name);
         }
     }
 

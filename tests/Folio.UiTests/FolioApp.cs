@@ -7,6 +7,7 @@ using FlaUI.Core.Tools;
 using FlaUI.UIA3;
 using Folio.Core.Ipc;
 using Folio.Core.Paths;
+using Xunit;
 
 namespace Folio.UiTests;
 
@@ -621,16 +622,20 @@ internal sealed class FolioApp : IDisposable
         item.AsMenuItem().Invoke();
     }
 
-    /// <summary>Closes the app gracefully, killing it if it does not exit in time.</summary>
+    /// <summary>
+    /// Closes every window of the app and waits for it to exit. One that does not exit is killed and fails the run at its end
+    /// (<see cref="CleanExitFixture"/>): FlaUI's Close asks only the main window, then kills silently (folio-b7t).
+    /// </summary>
     public void Dispose()
     {
         try
         {
             if (!Application.HasExited)
             {
-                Application.Close();
-                if (!Retry.WhileFalse(() => Application.HasExited, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100)).Success)
+                using Process process = Process.GetProcessById(Application.ProcessId);
+                if (!AppExit.TryClose(process, TimeSpan.FromSeconds(15), out string openWindows))
                 {
+                    CleanExitFixture.Report($"{TestContext.Current.Test?.TestDisplayName ?? "(no test)"}: open windows: {(openWindows.Length > 0 ? openWindows : "none")}");
                     Application.Kill();
                 }
             }

@@ -1,6 +1,6 @@
-// The preview font warm-up (folio-3h5, ADR 0807): a hidden sample laid out once and removed in the same task.
+// The preview font warm-up (folio-3h5, ADR 0807): a hidden sample laid out in parts, each removed in its own task.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { warmPreviewFonts, warmPreviewFontsWhenIdle } from '../../../src/render/fontWarmup';
+import { FONT_WARMUP_PARTS, warmPreviewFontsWhenIdle } from '../../../src/render/fontWarmup';
 
 function pane(): HTMLElement {
   const el = document.createElement('div');
@@ -10,57 +10,83 @@ function pane(): HTMLElement {
   return el;
 }
 
+/** Records a copy of every sample at the moment its layout is forced. */
+function recordSamples(p: HTMLElement): { host: HTMLElement; inPane: boolean }[] {
+  const seen: { host: HTMLElement; inPane: boolean }[] = [];
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset['folioFontWarmup'] !== undefined) seen.push({ host: this.cloneNode(true) as HTMLElement, inPane: p.contains(this) });
+    return new DOMRect();
+  });
+  return seen;
+}
+
 afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
-  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe('warmPreviewFonts', () => {
-  it('lays out a hidden sample with the pane classes outside the pane and removes it again', () => {
+describe('warmPreviewFontsWhenIdle', () => {
+  it('lays out hidden samples with the pane classes outside the pane and removes them again', async () => {
     const p = pane();
-    const seen: { cls: string; hidden: string | null; visibility: string; inPane: boolean; tags: string[] }[] = [];
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.dataset['folioFontWarmup'] !== undefined) {
-        seen.push({
-          cls: this.className,
-          hidden: this.getAttribute('aria-hidden'),
-          visibility: this.style.visibility,
-          inPane: p.contains(this),
-          tags: [...this.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()),
-        });
-      }
+    const seen = recordSamples(p);
+    await warmPreviewFontsWhenIdle(p);
+    expect(seen).toHaveLength(FONT_WARMUP_PARTS);
+    for (const { host, inPane } of seen) {
+      expect(host.className).toBe('folio-pane folio-pane-preview');
+      expect(host.getAttribute('aria-hidden')).toBe('true');
+      expect(host.style.visibility).toBe('hidden');
+      expect(inPane).toBe(false);
+    }
 
-      return new DOMRect();
-    });
-    warmPreviewFonts(p);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.cls).toBe('folio-pane folio-pane-preview');
-    expect(seen[0]?.hidden).toBe('true');
-    expect(seen[0]?.visibility).toBe('hidden');
-    expect(seen[0]?.inPane).toBe(false);
-    expect(seen[0]?.tags).toEqual(expect.arrayContaining(['article', 'h1', 'p', 'strong', 'em', 'code', 'pre', 'table', 'th', 'td']));
+    const tags = seen.flatMap(({ host }) => [...host.querySelectorAll('*')]).map((e) => e.tagName.toLowerCase());
+    expect(tags).toEqual(expect.arrayContaining(['article', 'h1', 'p', 'strong', 'em', 'code', 'pre', 'table', 'th', 'td']));
     expect(document.querySelector('[data-folio-font-warmup]')).toBeNull();
     expect(document.body.children).toHaveLength(1);
   });
 
-  it('runs once when idle', () => {
-    vi.useFakeTimers();
+  it('shows the other scripts in every weight and slant, not only in body text', async () => {
     const p = pane();
-    const options: (IdleRequestOptions | undefined)[] = [];
-    const idle = vi.fn((cb: () => void, o?: IdleRequestOptions) => {
-      options.push(o);
-      cb();
+    const seen = recordSamples(p);
+    await warmPreviewFontsWhenIdle(p);
+    for (const selector of ['p', 'strong', 'em', 'strong > em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p > code', '.fi', '.fb']) {
+      const text = seen
+        .flatMap(({ host }) => [...host.querySelectorAll(selector)])
+        .map((e) => e.textContent)
+        .join('');
+      for (const sample of ['ABC', 'العربية', '日本語', '한국어', '📄']) expect(text, `${sample} in ${selector}`).toContain(sample);
+    }
+  });
+
+  it('goes on in the next idle callback when the idle time is used up', async () => {
+    const p = pane();
+    const seen = recordSamples(p);
+    const idle: { run: IdleRequestCallback; options: IdleRequestOptions | undefined }[] = [];
+    vi.stubGlobal('requestIdleCallback', (run: IdleRequestCallback, options?: IdleRequestOptions) => idle.push({ run, options }));
+    const done = warmPreviewFontsWhenIdle(p, 500);
+    for (let i = 0; i < FONT_WARMUP_PARTS; i++) {
+      expect(idle).toHaveLength(i + 1);
+      expect(seen).toHaveLength(i);
+      expect(idle[i]?.options).toEqual({ timeout: 500 });
+      idle[i]?.run({ didTimeout: false, timeRemaining: () => 0 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    await done;
+    expect(idle).toHaveLength(FONT_WARMUP_PARTS);
+    expect(seen).toHaveLength(FONT_WARMUP_PARTS);
+  });
+
+  it('lays out several parts in one callback while it has idle time left', async () => {
+    const seen = recordSamples(pane());
+    const callbacks = vi.fn((run: IdleRequestCallback) => {
+      const until = seen.length + 5;
+      run({ didTimeout: false, timeRemaining: () => (seen.length < until ? 50 : 0) });
       return 1;
     });
-    vi.stubGlobal('requestIdleCallback', idle);
-    try {
-      warmPreviewFontsWhenIdle(p, 500);
-      expect(idle).toHaveBeenCalledTimes(1);
-      expect(options).toEqual([{ timeout: 500 }]);
-      expect(document.querySelector('[data-folio-font-warmup]')).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    vi.stubGlobal('requestIdleCallback', callbacks);
+    await warmPreviewFontsWhenIdle(document.body);
+    expect(seen).toHaveLength(FONT_WARMUP_PARTS);
+    expect(callbacks).toHaveBeenCalledTimes(Math.ceil(FONT_WARMUP_PARTS / 5));
   });
 });

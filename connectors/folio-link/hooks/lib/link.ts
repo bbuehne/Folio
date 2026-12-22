@@ -326,6 +326,11 @@ export class Link {
 
   // ---- what the person is told ----------------------------------------------------------------------------------------
 
+  /** Whether CC-Docket is here and said that it is not open to other mods. */
+  get isShut(): boolean {
+    return this.docket === 'shut'
+  }
+
   /** One short line for the status area. The surface puts the mod's name before it. */
   get status(): string {
     switch (this.docket) {
@@ -380,7 +385,7 @@ export class Link {
       if (this.lastError !== '') {
         lines.push(`Folio's last message: ${this.lastError}`)
       }
-    } else if (this.phase === 'none' && this.docket === 'open') {
+    } else if (this.phase === 'none' && this.docket === 'open' && this.hasQueue) {
       lines.push(this.idleText())
     }
 

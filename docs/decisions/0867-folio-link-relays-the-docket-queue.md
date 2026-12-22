@@ -42,6 +42,8 @@ project's, which it would lock and where a program named `folio` could lie.
 
 **Hello** is protocol 3 with `root` from the docket's `session.project`, then 2 without it on `invalid` or `unsupportedProtocol`.
 The name is the project folder's. `/clear` and a resume say `bye` and `hello` again under the new id.
+CC-Docket reads its settings a moment after a session begins and says "shut" until then (seen in a real session after `/clear`), so
+a "shut" at the beginning is asked about again after 0.5, 2 and 5 seconds, and then at the end of a turn.
 
 **The session comes first.** Nothing is awaited in a hook except at the session's end, where the mod waits at most 700 ms for
 the bridge. Every failure goes to the debug log. One status line; a transcript line only for a permission wait and for a stop.

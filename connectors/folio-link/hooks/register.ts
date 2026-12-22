@@ -9,6 +9,11 @@ import { placesOf, whyNotOpened } from './lib/places.ts'
 
 /** How long a session that ends waits for the bridge to say goodbye. All mods share about 1.5 s then. */
 const GOODBYE_MS = 700
+/**
+ * CC-Docket reads its settings a moment after a session begins and says "shut" until then, so a "shut" at the beginning is
+ * asked about again after these waits. After the last one the end of a turn asks, as always.
+ */
+const LOOK_AGAIN_MS = [500, 2_000, 5_000]
 /** A bridge that does not end by itself after its input closed is ended. */
 const LINGER_MS = 10_000
 
@@ -28,6 +33,7 @@ const openBridge = ($: EngineInterface, client: string, folioPath: string, start
   const endings = new Map<number, Promise<void>>()
   let isWatching = false
   let watched = 0
+  let begun = 0
   let stream: AsyncIterator<DocketQueue> | undefined
 
   const debug = (text: string): void => $.ui.log(text, { to: 'debug' })
@@ -290,6 +296,23 @@ const openBridge = ($: EngineInterface, client: string, folioPath: string, start
     }
   }
 
+  /** Follows the queue of a session that begins. */
+  const watchFromTheStart = async (): Promise<void> => {
+    const mine = ++begun
+    // Not awaited: where the docket is open, this runs as long as the session.
+    inBackground(watch)
+
+    for (const wait of LOOK_AGAIN_MS) {
+      await $.clock.sleep(wait)
+
+      if (mine !== begun || isWatching || !link.isShut) {
+        return
+      }
+
+      inBackground(watch)
+    }
+  }
+
   /** Drops the stream and asks for the queue anew: after /clear the session has another id. */
   const watchAnew = async (): Promise<void> => {
     const old = stream
@@ -298,10 +321,10 @@ const openBridge = ($: EngineInterface, client: string, folioPath: string, start
     stream = undefined
     // Not awaited: a stream that waits for a change ends only when it gets one.
     void Promise.resolve(old?.return?.()).catch(() => undefined)
-    await watch()
+    await watchFromTheStart()
   }
 
-  inBackground(watch)
+  inBackground(watchFromTheStart)
 
   return {
     turnEnded: async answer => {

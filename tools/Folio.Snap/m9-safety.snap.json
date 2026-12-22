@@ -47,6 +47,24 @@
         { "step": "invoke", "id": "Settings_LinkSitesAdd", "timeoutSeconds": 20 },
         { "step": "scrollIntoView", "id": "Settings_LinkSitesNew", "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // Another program wrote the file while the tab had unsaved changes: Save asks (ADR 0853). Reached by closing the tab and
+      // choosing Save, because a command step waits until its dialog is closed.
+      "name": "save-newer-version",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "watchMode.default": "monitored" },
+      "captureWindow": "ShellDialog",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "easily.", "replaceWith": "easily, reworded." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" },
+        { "step": "invoke", "id": "CloseTabButton" },
+        { "step": "invoke", "id": "SaveButton", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "CancelButton", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

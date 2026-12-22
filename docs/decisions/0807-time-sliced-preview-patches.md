@@ -363,6 +363,12 @@ render-complete. It counts, it does not time. With the other scripts in body tex
 reduced to Latin text.
 `slicedRender.spec.ts` is unchanged, its 400 ms limit included.
 
+*(2026-12-22, after CI run 51103315149 failed this check once)* The browser may drop one set of fallback fonts when it collects
+garbage between the warm-up and the render, and maps those four files again: with a forced collection 9 of 16 runs, the same with
+the sample left in the page, so Folio cannot prevent it. The files were read moments before, so this should cost little. The spec now
+measures up to three times, each in a new renderer process, and one of them has to map nothing. Dropped fonts come and go; a style or
+script missing from the warm-up fails all three (tried with all scripts missing, and with bold italic missing).
+
 **Result** (Edge, 4x, the 1.5 MiB document; two runs before, two after):
 | | Before | After |
 |---|---|---|

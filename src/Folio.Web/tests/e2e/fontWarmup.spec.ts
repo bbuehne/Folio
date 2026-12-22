@@ -3,8 +3,13 @@
  * already used every font the preview's text styles need, for Latin and for the other scripts of its sample. Counted in a
  * browser trace, not timed: mapping a font file takes a few milliseconds at most on a development machine, but the first
  * slice of slicedRender.spec.ts, whose bold headings needed four, once took 1109 ms on a CI runner.
+ *
+ * The browser may drop one set of fallback fonts when it collects garbage between the warm-up and the render, and then maps
+ * those files again (CI run 51103315149; with a forced collection 9 of 16 runs, also with the sample left in the page). That
+ * comes and goes, while a style or script the warm-up does not show is missing every time. So the render is measured up to
+ * three times, each in a renderer process of its own, and one of them has to map nothing at all.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { FONT_WARMUP_MEASURE, FONT_WARMUP_PARTS } from '../../src/render/fontWarmup';
 import { openEditorPage, waitRendered } from './harness';
 
@@ -31,7 +36,15 @@ interface TraceEvent {
 const MATCHED = 'FontDataManager::onMatchFamilyStyle';
 const MAPPED = 'FontDataManager - using mapped file';
 
-test('a first render maps no font file, whatever weight, slant or script its text has', async ({ page }) => {
+interface FontUse {
+  /** Families looked up during the render. */
+  matched: unknown[];
+  /** Font files mapped during the render. */
+  mapped: number;
+}
+
+/** Opens the editor page in `page`, waits for the warm-up and renders the document; returns the fonts that the render had to get. */
+async function fontsOfFirstRender(page: Page): Promise<FontUse> {
   const cdp = await page.context().newCDPSession(page);
   const events: TraceEvent[] = [];
   cdp.on('Tracing.dataCollected', (e) => {
@@ -81,6 +94,16 @@ test('a first render maps no font file, whatever weight, slant or script its tex
   // renamed the event.
   expect(main.filter((e) => e.name === MAPPED && e.ts < start.ts).length).toBeGreaterThan(3);
   const during = main.filter((e) => e.ts >= start.ts && e.ts <= end.ts);
-  expect(during.filter((e) => e.name === MATCHED).map((e) => e.args['family_name'])).toEqual([]);
-  expect(during.filter((e) => e.name === MAPPED)).toHaveLength(0);
+  return { matched: during.filter((e) => e.name === MATCHED).map((e) => e.args['family_name']), mapped: during.filter((e) => e.name === MAPPED).length };
+}
+
+test('a first render maps no font file, whatever weight, slant or script its text has', async ({ browser }) => {
+  const attempts: FontUse[] = [];
+  do {
+    // A new context gets a new renderer process, which has no fonts from the attempt before.
+    const context = await browser.newContext();
+    attempts.push(await fontsOfFirstRender(await context.newPage()));
+    await context.close();
+  } while (attempts.length < 3 && attempts.every((a) => a.matched.length + a.mapped > 0));
+  expect(attempts, 'every first render had to get fonts').toContainEqual({ matched: [], mapped: 0 });
 });

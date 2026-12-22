@@ -319,3 +319,6 @@ launch could reach it. Now the client that just connected is served, and the ins
 until it works or the server is disposed. A launch waits up to 10 s, so it sees several attempts. When no instance of the server is
 left, only a first instance (`FirstPipeInstance`) is accepted, because another program could have taken the name meanwhile. Failures
 are logged by type and code, without the exception's text, at the 1st, 2nd, 4th, 8th... in a row.
+
+The message that tells a `--wait` client that its documents were closed has a limit of 2 s, like the other last messages: a client that
+does not read (suspended) is disconnected instead of holding up Folio's exit. When it runs again it finds the connection gone and exits with 5.

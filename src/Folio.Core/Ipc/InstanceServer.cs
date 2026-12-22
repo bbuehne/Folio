@@ -478,11 +478,22 @@ public sealed class InstanceServer : IAsyncDisposable
             if (finished == completion.Completed)
             {
                 await stopWatching.CancelAsync().ConfigureAwait(false);
-                await _channel.SendAsync(
-                    IpcProtocol.MessageTypes.Completed,
-                    new CompletedPayload { RequestId = request.RequestId },
-                    IpcJsonContext.Default.CompletedPayload,
-                    CancellationToken.None).ConfigureAwait(false);
+
+                // Not the shutdown token: closing the last tab may be what ends Folio, and the client should still hear it. But
+                // a suspended client never reads, and Folio's exit waits for this connection (folio-927.10).
+                using var sendTimeout = new CancellationTokenSource(LingerTimeout);
+                try
+                {
+                    await _channel.SendAsync(
+                        IpcProtocol.MessageTypes.Completed,
+                        new CompletedPayload { RequestId = request.RequestId },
+                        IpcJsonContext.Default.CompletedPayload,
+                        sendTimeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new IpcException("A waiting client did not take the message that its documents were closed; it was disconnected.");
+                }
             }
             else if (finished == watch)
             {

@@ -96,6 +96,25 @@ public sealed class InstanceServerTests : IAsyncLifetime
         Assert.True(request.Completion.IsCompleted);
     }
 
+    /// <summary>folio-927.10: a suspended <c>folio --wait</c> does not read its pipe; its tab closes because Folio exits.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Wait_AClientThatDoesNotRead_DoesNotHoldUpShutdown(bool completed)
+    {
+        await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity);
+        await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\work","targets":[{"path":"C:\\work\\a.md"}],"newWindow":false,"wait":true}}""");
+        Assert.Equal("opened", (await ReceiveAsync(pipe))!.Value.Type);
+        OpenRequest request = await _shell.NextRequestAsync();
+
+        if (completed)
+        {
+            request.Completion!.Complete();
+        }
+
+        await Server.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15), Ct);
+    }
+
     [Fact]
     public async Task Wait_ShellCompletingBeforeTheHandlerReturns_StillDelivers()
     {

@@ -6,12 +6,12 @@ using Xunit;
 namespace Folio.Core.Tests.Logging;
 
 /// <summary>
-/// The logging privacy policy (ADR 0055) checked over the source (folio-yzu.5): a log call at Information or above that names a path or
+/// The logging privacy policy (ADR 0055) checked over the source (folio-yzu.5): a log call at Information or above, or one whose level is chosen when it runs, that names a path or
 /// an address passes it through <see cref="LogPrivacy"/>. Crash reports copy log lines, so this covers them too.
 /// </summary>
 public sealed class LogTemplatePrivacyTests
 {
-    private static readonly Regex Call = new(@"\.Log(Information|Warning|Error|Critical)\(", RegexOptions.CultureInvariant);
+    private static readonly Regex Call = new(@"\.Log(Information|Warning|Error|Critical)?\(", RegexOptions.CultureInvariant);
 
     private static readonly Regex Placeholder = new(@"\{(\w+)(?:[,:][^}]*)?\}", RegexOptions.CultureInvariant);
 
@@ -155,6 +155,7 @@ public sealed class LogTemplatePrivacyTests
     [InlineData("_log.LogInformation(\n    \"open {What}\",\n    document.FilePath);", true)]
     [InlineData("_log.LogError(e, \"{Count} of {File}\", Count(a, b), change?.Path);", true)]
     [InlineData("_log.LogInformation(\"open {Path}\", LogPrivacy.HashPath(path));", false)]
+    [InlineData("_log.Log(kind switch { 1 => LogLevel.Error, _ => LogLevel.Information }, \"{Kind} {Uri}\", kind, activity.Uri);", true)]
     [InlineData("_log.LogDebug(\"open {Path}\", path);", false)]
     [InlineData("_log.LogInformation(\"{Count} (a, b) files\", count);", false)]
     public void The_scan_sees_what_it_must(string code, bool reported) => Assert.Equal(reported, Violations("x.cs", code).Any());

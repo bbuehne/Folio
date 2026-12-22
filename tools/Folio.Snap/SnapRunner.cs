@@ -644,7 +644,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         Task exited = folio.WaitForExitAsync(limit.Token);
         try
         {
-            if (await Task.WhenAny(work, exited).ConfigureAwait(false) == exited && !work.IsCompleted)
+            if (await Task.WhenAny(work, exited).ConfigureAwait(false) == exited && !work.IsCompleted && !limit.IsCancellationRequested)
             {
                 await limit.CancelAsync().ConfigureAwait(false);
                 throw new SnapException($"{step}: Folio exited with code {SafeExitCode(folio)} before answering.{StdErrSuffix()}");

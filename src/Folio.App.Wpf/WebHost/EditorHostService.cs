@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Logging;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
@@ -364,7 +365,7 @@ internal sealed class EditorHostService : IAsyncDisposable
                         or PdfViewActivityKind.PageReady => LogLevel.Debug,
                     _ => LogLevel.Information,
                 },
-                "PDF view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, activity.Uri, activity.Detail);
+                "PDF view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, LogPrivacy.SiteOf(activity.Uri), activity.Detail);
             PdfActivity?.Invoke(view, activity);
         };
         return view;
@@ -410,7 +411,7 @@ internal sealed class EditorHostService : IAsyncDisposable
                     // A hostile page can trigger these in a loop: informational, not warnings that flood the log.
                     _ => LogLevel.Information,
                 },
-                "HTML view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, activity.Uri, activity.Detail);
+                "HTML view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, LogPrivacy.SiteOf(activity.Uri), activity.Detail);
             HtmlActivity?.Invoke(view, activity);
         };
         return view;
@@ -477,7 +478,7 @@ internal sealed class EditorHostService : IAsyncDisposable
                     WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed => LogLevel.Debug,
                     _ => LogLevel.Warning,
                 },
-                "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, activity.Uri, activity.Detail);
+                "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, LogPrivacy.SiteOf(activity.Uri), activity.Detail);
             if (activity.Kind == WebHostActivityKind.Recovered)
             {
                 // Only reported after a process failure (EditorWebView.OnProcessFailed): tell the user (ADR 0800).

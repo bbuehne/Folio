@@ -94,6 +94,7 @@ internal sealed class ShellDialog : Window
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
                 Width = 480,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                 MaxHeight = 140,
                 Margin = new Thickness(0, 0, 0, 4),
             };

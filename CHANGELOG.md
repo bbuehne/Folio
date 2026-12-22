@@ -16,6 +16,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **CSV and TSV tables with very many columns stay responsive**, also when only one broken line is that long. The first 1,000 columns are shown, the line above the table says how many there are, and a button shows more. Tables of more than 100 columns start with fewer rows; "Show more" adds them. (folio-927.7, ADR 0863)
 - **Documents with many diagrams or charts show all of them.** The time limit of a diagram now counts only its own drawing, not the time it waits for the ones before it. This also holds for export and print. Diagrams of a document you have left no longer hold up the next one. (folio-927.8, ADR 0864)
 - **A page that keeps crashing no longer reloads for ever.** The editor, the HTML view and the PDF view try again up to three times within five minutes, then say what happened and offer **Try again**. Your text, unsaved changes included, stays in Folio, and Save, Save As and Close work at once in the meantime. Tabs in the background load again when you show them. (folio-927.9, ADR 0865)
+- **A running Folio stays reachable for new launches** when Windows is short of resources for a moment. It tries again until it can take the next launch; before, opening a file from Explorer or the command line could time out until Folio was restarted. (folio-927.10, ADR 0041)
 
 ## [0.9.15] - 2026-12-21
 

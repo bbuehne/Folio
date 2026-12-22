@@ -4057,3 +4057,8 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `PageRecoveryTests` (test clock), `BridgeEndpointTests`, `BridgeSessionOpenFailureTests`, one real-WebView2 test in `TabEditorTests` (renderers ended once, two tabs). The HTML and PDF notices and their Try again were checked once by a temporary test that is not in the suite.
 - Not verified: the end of the browser process (only its shared path); several real crashes in a row; the look of the notice by eye; Folio.exe.
 - Unchanged: a page that does not answer is only logged.
+
+### M9: Folio stays reachable, and other processes cannot hold it up (folio-927.10, ADR 0041 and 0202 amendments)
+
+- Built: the instance server tries again when the next pipe instance cannot be created (50 ms, doubling to 2 s) and serves the client that had just connected.
+- Tests: `InstanceServerTests` (creation fails three times; shutdown while it keeps failing; the pauses).

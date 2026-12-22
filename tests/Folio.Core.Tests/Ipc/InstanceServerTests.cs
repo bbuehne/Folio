@@ -245,6 +245,65 @@ public sealed class InstanceServerTests : IAsyncLifetime
         Assert.True(ex is IOException or UnauthorizedAccessException, ex.GetType().FullName);
     }
 
+    /// <summary>folio-927.10: Windows can refuse a further pipe instance for a moment (memory, handles).</summary>
+    [Fact]
+    public async Task APipeInstanceThatCannotBeCreated_IsTriedAgain_AndTheConnectedClientIsServed()
+    {
+        InstanceIdentity identity = NewIdentity();
+        var shell = new FakeShell();
+        var errors = new ConcurrentQueue<Exception>();
+        int calls = 0;
+        await using InstanceServer server = InstanceServer.Start(identity.PipeName, shell.HandleAsync, new InstanceServerOptions
+        {
+            ConnectionError = errors.Enqueue,
+            CreatePipe = (name, first) => Interlocked.Increment(ref calls) is 2 or 3 or 4
+                ? throw new IOException(@"No resources for C:\secret\place")
+                : CurrentUserPipe.CreateServer(name, first),
+        });
+
+        for (int i = 0; i < 3; i++)
+        {
+            await using InstanceClient client = await ConnectAsync(identity);
+            Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(), Guard, Ct));
+            await shell.NextRequestAsync();
+        }
+
+        Assert.False(server.Completion.IsCompleted);
+        Assert.NotEmpty(errors);
+        Assert.DoesNotContain(errors, e => e.ToString().Contains("secret", StringComparison.Ordinal)); // goes to the log: no paths
+    }
+
+    [Fact]
+    public void RetryPause_Grows_AndIsCapped()
+    {
+        Assert.Equal([50, 100, 200, 400, 800, 1600, 2000, 2000], Enumerable.Range(1, 8).Select(i => InstanceServer.RetryPause(i).TotalMilliseconds));
+        Assert.Equal(2000, InstanceServer.RetryPause(int.MaxValue).TotalMilliseconds);
+    }
+
+    [Fact]
+    public async Task ShutdownWhileNoPipeInstanceCanBeCreated_EndsAtOnce()
+    {
+        InstanceIdentity identity = NewIdentity();
+        var shell = new FakeShell();
+        int calls = 0;
+        InstanceServer server = InstanceServer.Start(identity.PipeName, shell.HandleAsync, new InstanceServerOptions
+        {
+            CreatePipe = (name, first) => Interlocked.Increment(ref calls) > 1 ? throw new UnauthorizedAccessException() : CurrentUserPipe.CreateServer(name, first),
+        });
+        await using (InstanceClient client = await ConnectAsync(identity))
+        {
+            Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(), Guard, Ct));
+        }
+
+        for (long t0 = Environment.TickCount64; Volatile.Read(ref calls) < 4 && Environment.TickCount64 - t0 < 15_000;)
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await server.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.True(server.Completion.IsCompletedSuccessfully);
+    }
+
     [Fact]
     public async Task PipeNameIsFreedOnDispose()
     {

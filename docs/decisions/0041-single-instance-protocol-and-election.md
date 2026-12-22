@@ -311,3 +311,11 @@ non-elevated squatter against a real elevated client (needs UAC on a dev machine
 - SECURITY_INFORMATION (LABEL_SECURITY_INFORMATION rights): https://learn.microsoft.com/en-us/windows/win32/secauthz/security-information
 - NamedPipeServerStreamAcl.Create: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.namedpipeserverstreamacl.create
 - Mutex: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex
+
+## Amendment (2026-12-21, folio-927.10): the next pipe instance is tried again
+
+Creating the next listening instance could fail once (short of memory or handles) and end the accept loop: Folio kept running, but no
+launch could reach it. Now the client that just connected is served, and the instance is tried again after 50 ms, doubling up to 2 s,
+until it works or the server is disposed. A launch waits up to 10 s, so it sees several attempts. When no instance of the server is
+left, only a first instance (`FirstPipeInstance`) is accepted, because another program could have taken the name meanwhile. Failures
+are logged by type and code, without the exception's text, at the 1st, 2nd, 4th, 8th... in a row.

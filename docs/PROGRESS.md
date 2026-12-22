@@ -4036,3 +4036,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `workerBackend.test.ts` (stub worker, fake timers), `previewStalled.test.ts`, `exporter.test.ts`; Playwright `preview.spec.ts` with a worker that never ends.
 - Not verified locally: the Playwright test (CI runs it); Folio.exe, print and the Explorer pane with such a document.
 - Known: a list of several MiB needs minutes (its cost grows faster than its size), so it can reach the limit on a slow machine.
+
+### M9: very wide CSV and TSV tables stay responsive (folio-927.7, ADR 0863)
+
+- Built: the table view limits columns (1,000 at first) and cells (200,000 at first) as well as rows, says what is left out and offers more of each. The worker returns only what is shown and its numeric check looks only at fields that exist. All columns of tables up to 1,000 columns are shown; above 100 columns they start with fewer rows.
+- Tests: `table.node.test.ts` (a line and a header with a million fields, 400 columns, sort before the limits), `tableView.test.ts`, `sort.node.test.ts`; Playwright `csv.spec.ts`.
+- Not verified locally: the Playwright test (CI runs it); the look of the new button by eye.
+- Left out: a limit for the length of one cell's text.

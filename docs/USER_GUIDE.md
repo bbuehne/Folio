@@ -41,6 +41,8 @@ If a Markdown document takes far too long to show (half a minute for a small one
 
 ![A sortable CSV table](screenshots/guide/csv-table-light.png)
 
+A big table shows its first 2,000 rows and 1,000 columns, and fewer rows when it has more than 100 columns. The lines above and below the table say how much is shown, with buttons for more. Sorting always uses all rows.
+
 ![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
 
 Markdown, HTML and LaTeX files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
@@ -254,7 +256,7 @@ Cut, Paste, Undo and Redo are not available for a read-only document, such as th
 
 **Replace** (Ctrl+H, or Edit > Replace) replaces in the source, in the editor's find widget. From the rendered view it switches to Split view first, and starts with the text in the find bar. Ctrl+Z undoes a replace; the file changes only when you save. Replace is not available for a read-only document; the menu item says why.
 
-The rendered view's find bar does not search diagrams, the bodies of closed sections (`<details>`), or CSV rows that are not shown yet. It counts at most 10,000 matches.
+The rendered view's find bar does not search diagrams, the bodies of closed sections (`<details>`), or CSV rows and columns that are not shown yet. It counts at most 10,000 matches.
 
 ## Folders, Quick Open, Find in Files and outline
 

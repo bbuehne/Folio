@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TableBuilder, type TableRequest } from '../../../src/csv/table';
+import { DEFAULT_TABLE_LIMITS, TableBuilder, type TableLimits, type TableRequest } from '../../../src/csv/table';
 import { TableView } from '../../../src/csv/tableView';
 
-function setup(): { view: TableView; changed: ReturnType<typeof vi.fn>; render: (text: string, over?: Partial<TableRequest>, docId?: string) => void; root: HTMLElement } {
+function setup(limits?: TableLimits): { view: TableView; changed: ReturnType<typeof vi.fn>; render: (text: string, over?: Partial<TableRequest>, docId?: string) => void; root: HTMLElement } {
   document.body.replaceChildren();
   const changed = vi.fn();
-  const view = new TableView(document, { changed });
+  const view = new TableView(document, { changed }, limits);
   document.body.append(view.element);
   const builder = new TableBuilder();
   const render = (text: string, over: Partial<TableRequest> = {}, docId = 'd1'): void => {
     const o = view.optionsFor(docId);
-    view.apply(docId, builder.build({ id: 1, text, format: 'csv', headerRow: o.headerRow, sort: o.sort, limit: o.limit, locale: 'en', ...over }));
+    view.apply(docId, builder.build({ id: 1, text, format: 'csv', headerRow: o.headerRow, sort: o.sort, limits: o.limits, locale: 'en', ...over }));
   };
 
   return { view, changed, render, root: view.element };
@@ -109,18 +109,69 @@ describe('TableView', () => {
   it('caps the rows, says so and shows more on request', () => {
     const { render, root, view, changed } = setup();
     const text = `n\n${Array.from({ length: 30 }, (_, i) => String(i)).join('\n')}`;
-    render(text, { limit: 10 });
+    render(text, { limits: { ...DEFAULT_TABLE_LIMITS, rows: 10 } });
     expect(cells(root)).toHaveLength(10);
     const more = root.querySelector('.folio-csv-more') as HTMLElement;
     expect(more.hidden).toBe(false);
     expect(more.textContent).toContain('Showing the first 10 of 30 rows.');
-    const before = view.optionsFor('d1').limit;
+    const before = view.optionsFor('d1').limits.rows;
     (more.querySelector('button') as HTMLButtonElement).click();
-    expect(view.optionsFor('d1').limit).toBeGreaterThan(before);
+    expect(view.optionsFor('d1').limits.rows).toBeGreaterThan(before);
     expect(changed).toHaveBeenCalled();
-    render(text, { limit: 100 });
+    render(text, { limits: { ...DEFAULT_TABLE_LIMITS, rows: 100 } });
     expect(cells(root)).toHaveLength(30);
     expect(more.hidden).toBe(true);
+  });
+
+  it('one very long line does not make the table huge: it says how many columns are shown and offers more (ADR 0863)', () => {
+    const { render, root, view, changed } = setup();
+    const text = `id,name\n1,Ann\n2${',x'.repeat(2499)}\n3,Bob\n`;
+    render(text);
+    const summary = root.querySelector('.folio-csv-summary') as HTMLElement;
+    const more = root.querySelector('[data-folio-csv-more-columns]') as HTMLButtonElement;
+    expect(summary.textContent).toContain('3 rows, 2,500 columns, showing the first 1,000 columns');
+    expect(more.hidden).toBe(false);
+    expect(more.textContent).toBe('Show 1,000 more columns');
+    expect(heads(root)).toHaveLength(1000);
+    expect(root.querySelectorAll('tbody td')).toHaveLength(3000);
+    expect(cells(root).map((r) => r[1])).toEqual(['Ann', 'x', 'Bob']); // every row is there
+    more.click();
+    more.click();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(view.optionsFor('other').limits.columns).toBe(1000); // per document
+    render(text);
+    expect(heads(root)).toHaveLength(2500);
+    expect(summary.textContent).not.toContain('showing');
+    expect(more.hidden).toBe(true);
+  });
+
+  it('a table wide enough to reach the cell limit starts with fewer rows; more columns keep the rows, more rows add rows', () => {
+    const { render, root } = setup({ rows: 2000, columns: 4, cells: 12 });
+    const text = Array.from({ length: 11 }, (_, r) => Array.from({ length: 5 }, (_c, c) => `r${String(r)}c${String(c)}`).join(',')).join('\n');
+    const more = root.querySelector('.folio-csv-more') as HTMLElement;
+    const columns = root.querySelector('[data-folio-csv-more-columns]') as HTMLButtonElement;
+    render(text);
+    expect(cells(root)).toEqual([1, 2, 3].map((r) => [0, 1, 2, 3].map((c) => `r${String(r)}c${String(c)}`)));
+    expect(more.textContent).toBe('Showing the first 3 of 10 rows. Show 7 more');
+    expect(columns.textContent).toBe('Show 1 more column');
+    columns.click();
+    render(text);
+    expect(heads(root)).toHaveLength(5);
+    expect(cells(root)).toHaveLength(10);
+    expect(more.hidden).toBe(true);
+  });
+
+  it('a sort by a column applies to the whole table, not only to the rows shown', () => {
+    const { render, root, view } = setup({ rows: 2000, columns: 2, cells: 4 });
+    const text = 'a,b,c\n1,x,3\n9,y,3\n5,z,3\n';
+    render(text);
+    expect(cells(root)).toEqual([['1', 'x'], ['9', 'y']]);
+    const button = root.querySelector('thead button') as HTMLButtonElement;
+    button.click();
+    button.click();
+    expect(view.optionsFor('d1').sort).toEqual({ column: 0, direction: 'desc' });
+    render(text);
+    expect(cells(root)).toEqual([['9', 'y'], ['5', 'z']]);
   });
 
   it('patches rows by index: untouched rows keep their elements', () => {

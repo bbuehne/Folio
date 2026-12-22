@@ -40,7 +40,7 @@ import { whenImagesSettled } from './imageSettle';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { RenderTimeoutError, RETRY_PENDING_MS, RETRY_QUIET_MAX_MS, RETRY_QUIET_MS, retryPauseMs } from './renderLimit';
 import { TableView } from '../csv/tableView';
-import type { TableBackend, TableResponse } from '../csv/table';
+import { emptyResponse, type TableBackend, type TableResponse } from '../csv/table';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 import { NO_CONTENT } from './urlPolicy';
@@ -233,25 +233,6 @@ function withImages(blocks: BlockRunResult | Promise<BlockRunResult> | undefined
   if (images === undefined) return blocks;
   return Promise.all([blocks, images]).then(([result]) => result ?? { blocks: 0, errors: 0 });
 }
-
-/** Stand-in response for a failed table render. */
-const EMPTY_TABLE: TableResponse = {
-  id: 0,
-  delimiter: ',',
-  header: null,
-  headerLines: null,
-  rows: [],
-  startLines: [],
-  endLines: [],
-  totalRows: 0,
-  columns: 0,
-  ragged: false,
-  numeric: [],
-  truncated: false,
-  lineCount: 1,
-  parseMs: 0,
-  sortMs: 0,
-};
 
 export class LivePreview {
   readonly #root: HTMLElement;
@@ -1037,14 +1018,14 @@ export class LivePreview {
     if (backend === undefined || view === undefined) return;
     const options = view.optionsFor(request.docId);
     backend
-      .render({ id: request.id, text, format, headerRow: options.headerRow, sort: options.sort, limit: options.limit })
+      .render({ id: request.id, text, format, headerRow: options.headerRow, sort: options.sort, limits: options.limits })
       .then(
         (response) => {
           this.#onTableResult(request, response);
         },
         (e: unknown) => {
           const message = e instanceof Error ? e.message : String(e);
-          this.#onTableResult(request, { ...EMPTY_TABLE, id: request.id, error: message });
+          this.#onTableResult(request, emptyResponse(request.id, message));
         },
       );
   }

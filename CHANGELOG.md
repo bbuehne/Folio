@@ -13,6 +13,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **The folder tree stays calm in big folders.** When a program saves through a temporary file, only that one row comes and goes. Before, every row after it was moved too, thousands of updates in a large folder. (folio-927.4, ADR 0861)
 - **Problems, Backlinks, the LaTeX problems and the Outline keep your place while a file is being written.** The selected row, the keyboard and the scroll position stay, also when lines move. If the selected problem is fixed, the next one is selected. (folio-927.5, ADR 0861)
 - **The preview recovers when a document takes far too long to show.** It now says so instead of waiting without end, the text stays as it is, and the preview tries again when the document changes. Export and print say so too. (folio-927.6, ADR 0862)
+- **CSV and TSV tables with very many columns stay responsive**, also when only one broken line is that long. The first 1,000 columns are shown, the line above the table says how many there are, and a button shows more. Tables of more than 100 columns start with fewer rows; "Show more" adds them. (folio-927.7, ADR 0863)
 
 ## [0.9.15] - 2026-12-21
 

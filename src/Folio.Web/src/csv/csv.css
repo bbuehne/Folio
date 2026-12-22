@@ -119,7 +119,8 @@
   color: var(--folio-md-muted);
 }
 
-.folio-csv-more button {
+.folio-csv-more button,
+.folio-csv-bar button {
   font: inherit;
   color: var(--folio-md-link);
   background: transparent;

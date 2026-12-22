@@ -37,6 +37,14 @@ public sealed class BridgeSessionTests : IAsyncDisposable
             return Task.CompletedTask;
         }));
         _commands.Register(new FolioCommand("tab.next", "Next Tab", "Tab", "Ctrl+Tab", (_, _) => Task.CompletedTask));
+        foreach (string id in new[] { "test.noShortcut", CommandIds.MarkdownCopyRichText })
+        {
+            _commands.Register(new FolioCommand(id, id, "Test", null, (_, _) =>
+            {
+                _executed.Add(id);
+                return Task.CompletedTask;
+            }));
+        }
     }
 
     private DocumentTabViewModel Tab => _tab!;
@@ -503,6 +511,22 @@ public sealed class BridgeSessionTests : IAsyncDisposable
         await StartAsync("x");
         await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = "file.save" });
         await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _executed.Count == 1, "the command"));
+    }
+
+    [Fact]
+    public async Task Command_invoke_runs_only_what_the_page_sends()
+    {
+        await StartAsync("x");
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = "test.noShortcut" });
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke,
+            new CommandInvokePayload { CommandId = "file.save", Args = new Dictionary<string, string> { ["path"] = "other" } });
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke,
+            new CommandInvokePayload { CommandId = "file.save", Args = new Dictionary<string, string> { ["from"] = "page" } });
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = CommandIds.MarkdownCopyRichText });
+
+        // In order: once the last has run, the first two were refused.
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _executed.Contains(CommandIds.MarkdownCopyRichText), "the last command"));
+        Assert.Equal(["file.save", CommandIds.MarkdownCopyRichText], _executed);
     }
 
     [Fact]

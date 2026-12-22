@@ -2,6 +2,7 @@ using System.Globalization;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Preview;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Focus;
 using Folio.ViewModels.Shell;
 using CoreSettings = Folio.Core.Settings.FolioSettings;
 using WireEditorSettings = Folio.Core.Bridge.Protocol.EditorSettings;
@@ -74,6 +75,12 @@ public sealed class EditorHostContext
     /// <summary>Chords the page forwards as <c>command.invoke</c>. Fixed for the process: the command table does not
     /// change at runtime in M1 (a user keybinding table would need a new message, ADR 0123).</summary>
     public IReadOnlyList<ForwardedShortcut> ForwardedShortcuts { get; }
+
+    /// <summary>Whether the page may run <paramref name="commandId"/> with <paramref name="args"/>: only what the page itself sends, the
+    /// commands of <see cref="ForwardedShortcuts"/> and Copy as Rich Text, with no argument but the region a key came from (ADR 0025).</summary>
+    public bool PageMayInvoke(string commandId, IReadOnlyDictionary<string, string>? args) =>
+        (commandId == CommandIds.MarkdownCopyRichText || ForwardedShortcuts.Any(s => s.CommandId == commandId))
+        && (args is null || args.Keys.All(key => key == FocusRegions.FromArgument));
 
     public string Locale { get; }
 

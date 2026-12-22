@@ -1000,6 +1000,12 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
+        if (!_context.PageMayInvoke(payload.CommandId, payload.Args))
+        {
+            _log.LogWarning("command.invoke from the editor of {Title} was refused: not a command the page sends", _tab.Title);
+            return;
+        }
+
         try
         {
             CommandExecutionResult result = await _commands.ExecuteAsync(payload.CommandId, payload.Args).ConfigureAwait(true);

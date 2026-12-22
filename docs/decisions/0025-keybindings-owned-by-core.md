@@ -21,6 +21,9 @@ later must behave the same (SPEC 3.2).
 - Editor-local keys (Ctrl+B/I/K Markdown helpers, find/replace, multi-cursor)
   stay in Monaco unless the table says otherwise.
 
+- *(2026-12-21, folio-927.14)* The host accepts `command.invoke` only for the commands in the list it gave the page and for Copy as
+  Rich Text (ADR 0622), and only with the argument `from`. Anything else is logged and not run.
+
 ## Consequences
 
 - One source of truth for shortcuts; changing a binding in settings applies to

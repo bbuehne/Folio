@@ -30,6 +30,8 @@ public partial class ProblemsPanel : UserControl
         ProblemList.MouseDoubleClick += OnListDoubleClick;
         BacklinkList.MouseDoubleClick += OnListDoubleClick;
         PreviewKeyDown += OnPreviewKeyDown;
+        _ = new ListFocusKeeper(ProblemList);
+        _ = new ListFocusKeeper(BacklinkList);
     }
 
     /// <summary>The user closed the panel (its Close button or Escape); the window closes it.</summary>

@@ -54,7 +54,10 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
     private string _backlinksSummary = string.Empty;
     private string? _statusText;
     private string? _lastBacklinksFor;
+    private string? _backlinksShownFor;
     private LinkIndexSnapshot? _shownSnapshot;
+    private ProblemRowViewModel? _selectedProblem;
+    private BacklinkRowViewModel? _selectedBacklink;
 
     internal ProblemsPanelViewModel(IProblemsHost host, IUiDispatcher dispatcher)
     {
@@ -70,6 +73,23 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>Links to the current document from other workspace documents, by document and line.</summary>
     public ReadOnlyObservableCollection<BacklinkRowViewModel> Backlinks { get; }
+
+    /// <summary>
+    /// The selected problem. It stays selected while the documents change; when the problem is gone, the row that took its place
+    /// is selected (ADR 0861).
+    /// </summary>
+    public ProblemRowViewModel? SelectedProblem
+    {
+        get => _selectedProblem;
+        set => SetProperty(ref _selectedProblem, value);
+    }
+
+    /// <summary>The selected backlink; it follows updates as <see cref="SelectedProblem"/> does.</summary>
+    public BacklinkRowViewModel? SelectedBacklink
+    {
+        get => _selectedBacklink;
+        set => SetProperty(ref _selectedBacklink, value);
+    }
 
     /// <summary>The section shown.</summary>
     public LinksSection Section
@@ -187,8 +207,8 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
 
         DropIndex();
         _shownSnapshot = null;
-        _problems.Clear();
-        _backlinks.Clear();
+        ClearProblems();
+        ClearBacklinks();
         _lastBacklinksFor = null;
         if (_activated)
         {
@@ -292,12 +312,14 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
         if (!ReferenceEquals(snapshot, _shownSnapshot))
         {
             _shownSnapshot = snapshot;
-            _problems.Clear();
-            foreach (LinkProblem problem in snapshot.Problems)
-            {
-                _problems.Add(new ProblemRowViewModel(problem, OpenAsync));
-            }
-
+            SelectedProblem = ListSync.Update(
+                _problems,
+                snapshot.Problems,
+                ProblemRowViewModel.Keys,
+                samePlace: (row, problem) => row.Problem.Line == problem.Line,
+                create: problem => new ProblemRowViewModel(problem, OpenAsync),
+                update: (row, problem) => row.Update(problem),
+                selected: SelectedProblem);
             ErrorCount = snapshot.Problems.Count(p => !p.IsNote);
             NoteCount = snapshot.Problems.Count - ErrorCount;
             _lastBacklinksFor = null;
@@ -311,16 +333,38 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
     {
         string? active = _host.ActiveFilePath;
         _lastBacklinksFor = active;
-        _backlinks.Clear();
+        if (active is null || _index is null || !PathIdentity.Equals(active, _backlinksShownFor))
+        {
+            ClearBacklinks(); // another document's links: a new list, nothing selected
+        }
+
         if (active is null || _index is null)
         {
             return;
         }
 
-        foreach (Backlink backlink in snapshot.BacklinksTo(active))
-        {
-            _backlinks.Add(new BacklinkRowViewModel(backlink, OpenAsync));
-        }
+        _backlinksShownFor = active;
+        SelectedBacklink = ListSync.Update(
+            _backlinks,
+            snapshot.BacklinksTo(active),
+            BacklinkRowViewModel.Keys,
+            samePlace: (row, backlink) => row.Backlink.Line == backlink.Line,
+            create: backlink => new BacklinkRowViewModel(backlink, OpenAsync),
+            update: (row, backlink) => row.Update(backlink),
+            selected: SelectedBacklink);
+    }
+
+    private void ClearProblems()
+    {
+        _problems.Clear();
+        SelectedProblem = null;
+    }
+
+    private void ClearBacklinks()
+    {
+        _backlinks.Clear();
+        SelectedBacklink = null;
+        _backlinksShownFor = null;
     }
 
     private void UpdateTexts()

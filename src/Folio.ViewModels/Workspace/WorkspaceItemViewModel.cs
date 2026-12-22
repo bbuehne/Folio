@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Folio.Core.Paths;
 using Folio.Core.Workspace;
 
 namespace Folio.ViewModels.Workspace;
@@ -192,9 +191,6 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     }
 
     internal ObservableCollection<WorkspaceItemViewModel> MutableChildren => _children;
-
-    internal bool Matches(WorkspaceTreeEntry entry) =>
-        (Kind == WorkspaceItemKind.Folder) == entry.IsDirectory && string.Equals(_name, entry.Name, PathIdentity.Comparison);
 
     /// <summary>Takes the new listing's facts (a change of letter case, attributes, a moved parent).</summary>
     internal void Update(WorkspaceTreeEntry entry)

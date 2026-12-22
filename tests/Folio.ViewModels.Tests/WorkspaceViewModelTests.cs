@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Threading.Channels;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
@@ -252,6 +253,91 @@ public sealed class WorkspaceViewModelTests : IDisposable
         await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), created, FolderEntryChangeKind.Deleted, false));
         await workspace.WhenIdleAsync(Ct);
         Assert.Equal(["a.md"], Names(docs.Children));
+    }
+
+    /// <summary>Applies the disk's state to the tree as the folder watch would, and returns the collection changes it took.</summary>
+    private async Task<List<NotifyCollectionChangedEventArgs>> ChangesOfRelistAsync(WorkspaceViewModel workspace, string changed)
+    {
+        var changes = new List<NotifyCollectionChangedEventArgs>();
+        void Count(object? sender, NotifyCollectionChangedEventArgs e) => changes.Add(e);
+        var rows = (INotifyCollectionChanged)workspace.Items;
+        rows.CollectionChanged += Count;
+        workspace.OnFolderChange(new FolderEntryChange(DateTimeOffset.UtcNow, _root, changed, FolderEntryChangeKind.Created, false));
+        await workspace.WhenIdleAsync(Ct);
+        rows.CollectionChanged -= Count;
+        return changes;
+    }
+
+    [Fact]
+    public async Task A_save_through_a_temp_file_in_a_big_folder_changes_one_row_when_it_appears_and_one_when_it_goes()
+    {
+        for (int i = 0; i < 3000; i++)
+        {
+            Write($"file{i:D4}.md");
+        }
+
+        WorkspaceViewModel workspace = await OpenAsync();
+        WorkspaceItemViewModel[] before = [.. workspace.Items];
+        Assert.Equal(3000, before.Length);
+        before[1500].IsSelected = true;
+        string temp = Path.Combine(_root, "file0001.md.tmp"); // sorts near the top: nearly every row is after it
+
+        File.WriteAllText(temp, "new text\n");
+        NotifyCollectionChangedEventArgs added = Assert.Single(await ChangesOfRelistAsync(workspace, temp));
+        Assert.Equal((NotifyCollectionChangedAction.Add, 2), (added.Action, added.NewStartingIndex));
+
+        File.Move(temp, before[1].FullPath, overwrite: true);
+        NotifyCollectionChangedEventArgs removed = Assert.Single(await ChangesOfRelistAsync(workspace, temp));
+        Assert.Equal((NotifyCollectionChangedAction.Remove, 2), (removed.Action, removed.OldStartingIndex));
+
+        Assert.Equal(before, workspace.Items); // the same row objects in the same order
+        Assert.Same(before[1500], workspace.SelectedItem);
+    }
+
+    [Fact]
+    public async Task A_mixed_batch_of_adds_removes_and_renames_gives_the_tree_a_fresh_listing_gives()
+    {
+        foreach (string folder in new[] { "alpha", "docs", "old", "zeta" })
+        {
+            Write(folder + "/inside.md");
+        }
+
+        for (int i = 0; i < 200; i++)
+        {
+            Write($"f{i:D3}.md");
+        }
+
+        WorkspaceViewModel workspace = await OpenAsync();
+        Dictionary<string, WorkspaceItemViewModel> before = workspace.Items.ToDictionary(i => i.Name);
+        before["docs"].IsExpanded = true;
+        await workspace.WhenIdleAsync(Ct);
+        before["f100.md"].IsSelected = true;
+
+        for (int i = 0; i < 200; i += 20)
+        {
+            File.Delete(Path.Combine(_root, $"f{i + 1:D3}.md"));
+            Write($"f{i + 2:D3}b.md");
+            File.Move(Path.Combine(_root, $"f{i + 3:D3}.md"), Path.Combine(_root, $"renamed{i:D3}.md"));
+        }
+
+        File.Move(Path.Combine(_root, "f190.md"), Path.Combine(_root, "F190.md")); // letter case only
+        Directory.Move(Path.Combine(_root, "old"), Path.Combine(_root, "new"));
+        List<NotifyCollectionChangedEventArgs> changes = await ChangesOfRelistAsync(workspace, Path.Combine(_root, "f002b.md"));
+
+        IReadOnlyList<WorkspaceTreeEntry> fresh = new WorkspaceTreeLister(_root).List(_root, cancellationToken: Ct);
+        Assert.Equal(fresh.Select(e => (e.IsDirectory, e.Name, e.FullPath)), workspace.Items.Select(i => (i.IsFolder, i.Name, i.FullPath)));
+        Assert.Equal(10 + 10 + (2 * 10) + 2, changes.Count); // a delete or an add is one change, a rename two, the letter case none
+        Assert.DoesNotContain(changes, c => c.Action is NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Reset);
+        foreach (WorkspaceItemViewModel row in workspace.Items.Where(i => before.ContainsKey(i.Name)))
+        {
+            Assert.Same(before[row.Name], row);
+        }
+
+        Assert.Same(before["f190.md"], workspace.Items.Single(i => i.Name == "F190.md"));
+        Assert.True(before["docs"].IsExpanded);
+        Assert.Equal(["inside.md"], Names(before["docs"].Children));
+        Assert.Same(before["f100.md"], workspace.SelectedItem);
+        Assert.True(before["f100.md"].IsSelected);
     }
 
     [Fact]

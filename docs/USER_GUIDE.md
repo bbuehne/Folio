@@ -214,7 +214,7 @@ Both commands are in the Command Palette ("Activity", "Follow Changes"). Follow 
 - **Note** (letter case): the link works on Windows, but the file's name differs in upper and lower case (
 eadme.md for README.md), so it would break on a case-sensitive system such as Linux or most web servers.
 
-Enter or a double click on a row opens the file at the link (a file shown only rendered switches to Split, so you see the line). The list updates by itself as you or an agent save, create, rename or delete files; only the files that changed are read again.
+Enter or a double click on a row opens the file at the link (a file shown only rendered switches to Split, so you see the line). The list updates by itself as you or an agent save, create, rename or delete files; only the files that changed are read again. The row you selected stays selected, also when its line moves; if its problem is fixed, the next one is selected.
 
 **Backlinks** lists the places in other files of the folder that link to the file in the active tab, with the line and its text; Enter opens one. It follows the tab you switch to. "Backlinks" in the Command Palette opens the panel on this tab.
 
@@ -277,11 +277,11 @@ Only the matched text changes. The file keeps its encoding, byte order mark, lin
 
 Folio leaves a file alone, and says why, when it changed since the search (an agent may have rewritten it: search again), is read-only, cannot be saved exactly as it was read, looks binary, or is too large. If one file cannot be written, the others still are. The summary lists every file as changed, skipped or failed; Enter or a double click opens it.
 
-**Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes.
+**Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes. It does not change open tabs: use Ctrl+Z in each tab. So after a replace that changed only open tabs there is no such button. If a replace changed nothing, because every file was skipped for example, the one before it can still be undone, and the button says **Undo previous Replace in Files**.
 
 ![Replace in Files: the preview](screenshots/m8/replace-in-files-preview-light.png)
 
-**Outline** (View > Outline) lists the headings of the active Markdown or HTML document, or the sections of a LaTeX document (`\part` down to `\subparagraph`, starred forms included; a `\section[short]{long}` shows the long title). Click one to move both views there. For LaTeX, a click moves the source editor; the PDF view does not follow yet.
+**Outline** (View > Outline) lists the headings of the active Markdown or HTML document, or the sections of a LaTeX document (`\part` down to `\subparagraph`, starred forms included; a `\section[short]{long}` shows the long title). Click one to move both views there. While the document changes, the list keeps your place and the keyboard. For LaTeX, a click moves the source editor; the PDF view does not follow yet.
 
 ![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)
 

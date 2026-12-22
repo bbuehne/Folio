@@ -22,6 +22,7 @@
                        controls:LiveAnnounce.Setting="Polite" />
             <controls:LatexProblemList x:Name="List" MaxHeight="180" BorderThickness="0" Background="Transparent"
                      ItemsSource="{Binding Diagnostics}"
+                     SelectedItem="{Binding SelectedDiagnostic, Mode=TwoWay}"
                      KeyboardNavigation.TabNavigation="Once"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      AutomationProperties.AutomationId="LatexProblems"

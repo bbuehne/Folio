@@ -50,7 +50,7 @@
                         <TextBlock DockPanel.Dock="Top" Margin="6,6,10,6" Style="{StaticResource SmallText}" Text="{Binding ProblemsSummary}"
                                    AutomationProperties.AutomationId="ProblemsSummary" AutomationProperties.Name="{Binding ProblemsSummary}"
                                    controls:LiveAnnounce.Setting="Polite" />
-                        <ListBox x:Name="ProblemList" ItemsSource="{Binding Problems}" SelectionMode="Single"
+                        <ListBox x:Name="ProblemList" ItemsSource="{Binding Problems}" SelectedItem="{Binding SelectedProblem, Mode=TwoWay}" SelectionMode="Single"
                                  BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RowStyle}"
                                  AutomationProperties.AutomationId="ProblemsList" AutomationProperties.Name="Problems by file and line"
                                  AutomationProperties.HelpText="Enter opens the file at the link."
@@ -89,7 +89,7 @@
                         <TextBlock DockPanel.Dock="Top" Margin="6,6,10,6" Style="{StaticResource SmallText}" Text="{Binding BacklinksSummary}"
                                    AutomationProperties.AutomationId="BacklinksSummary" AutomationProperties.Name="{Binding BacklinksSummary}"
                                    controls:LiveAnnounce.Setting="Polite" />
-                        <ListBox x:Name="BacklinkList" ItemsSource="{Binding Backlinks}" SelectionMode="Single"
+                        <ListBox x:Name="BacklinkList" ItemsSource="{Binding Backlinks}" SelectedItem="{Binding SelectedBacklink, Mode=TwoWay}" SelectionMode="Single"
                                  BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RowStyle}"
                                  AutomationProperties.AutomationId="BacklinksList" AutomationProperties.Name="Files that link to the current file"
                                  AutomationProperties.HelpText="Enter opens the linking file at the link."

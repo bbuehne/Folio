@@ -4,7 +4,9 @@
  *
  * - It follows the session as a {@link DocumentObserver}: the list is rebuilt from the live model text a short while after
  *   the last edit (Markdown parses on the main thread, so edits are coalesced), and at once on open and on a language
- *   change. A result for text that has since changed is dropped.
+ *   change. A result for text that has since changed is dropped. An update of the same document changes the list in place
+ *   (ADR 0861): a heading that is still there keeps its element, and with it the focus, the current mark and the scroll
+ *   position, also when it moved to another line.
  * - Markdown, HTML and LaTeX have an outline (`outlineKindFor`); for other documents the panel and its toggle are hidden.
  * - The panel is closed until the user opens it, and the choice is remembered in `localStorage`. While it is closed it takes
  *   no room: a small button floats at the top-right corner of the page, and Alt+Shift+O toggles it. Open, it takes the
@@ -50,6 +52,8 @@ export class OutlinePanel implements DocumentObserver {
   #ticket = 0;
   #entries: readonly OutlineEntry[] = [];
   #kind: OutlineKind | undefined;
+  /** The list shows another document (or language): the next build starts it anew instead of updating it. */
+  #fresh = true;
   #disposed = false;
 
   constructor(options: OutlinePanelOptions) {
@@ -166,8 +170,10 @@ export class OutlinePanel implements DocumentObserver {
   // ---- DocumentObserver ---------------------------------------------------------------------------
 
   opened(doc: ObservedDocument): void {
+    const kind = outlineKindFor(doc.languageId);
+    if (this.#doc?.docId !== doc.docId || this.#kind !== kind) this.#fresh = true;
     this.#doc = doc;
-    this.#kind = outlineKindFor(doc.languageId);
+    this.#kind = kind;
     this.#entries = [];
     this.#dirty = true;
     this.#apply();
@@ -186,6 +192,7 @@ export class OutlinePanel implements DocumentObserver {
     if (this.#doc?.docId !== doc.docId) return;
     this.#doc = doc;
     this.#kind = outlineKindFor(doc.languageId);
+    this.#fresh = true;
     this.#entries = [];
     this.#dirty = true;
     this.#apply();
@@ -195,6 +202,7 @@ export class OutlinePanel implements DocumentObserver {
   closed(): void {
     this.#doc = undefined;
     this.#kind = undefined;
+    this.#fresh = true;
     this.#entries = [];
     this.#dirty = false;
     this.#ticket++;
@@ -246,37 +254,57 @@ export class OutlinePanel implements DocumentObserver {
   }
 
   #show(result: OutlineResult, version: number): void {
-    const doc = this.#host.ownerDocument;
-    this.#list.replaceChildren();
-    this.#entries = [];
+    if (this.#fresh) this.#list.replaceChildren();
+    this.#fresh = false;
     this.#status.textContent = '';
     this.#panel.dataset['folioOutlineState'] = result.status;
     this.#panel.dataset['folioOutlineVersion'] = String(version);
 
     if (result.status === 'ok') {
-      this.#entries = result.entries;
+      this.#update(result.entries, result.kind === 'latex' ? 'level ' : 'H');
       if (result.entries.length === 0) this.#status.textContent = 'No headings';
-      result.entries.forEach((entry, index) => {
-        const item = doc.createElement('li');
-        item.className = 'folio-outline-row';
-        const button = doc.createElement('button');
-        button.type = 'button';
-        button.className = 'folio-outline-item';
-        button.dataset['index'] = String(index);
-        button.dataset['depth'] = String(entry.depth);
-        button.dataset['line'] = String(entry.line);
-        button.style.setProperty('--folio-outline-level', String(entry.level));
-        const empty = entry.text === '';
-        button.textContent = empty ? '(empty heading)' : entry.text;
-        if (empty) button.classList.add('folio-outline-empty');
-        button.title = `${empty ? 'Empty heading' : entry.text} (${result.kind === 'latex' ? 'level ' : 'H'}${String(entry.depth)}, line ${String(entry.line)})`;
-        item.append(button);
-        this.#list.append(item);
-      });
-    } else if (result.status === 'too-large') {
-      this.#status.textContent = 'The outline is not built for very large documents.';
-    } else if (result.status === 'failed') {
-      this.#status.textContent = `The outline could not be built: ${result.message}`;
+      return;
+    }
+
+    this.#update([], '');
+    if (result.status === 'too-large') this.#status.textContent = 'The outline is not built for very large documents.';
+    else if (result.status === 'failed') this.#status.textContent = `The outline could not be built: ${result.message}`;
+  }
+
+  /** Makes the list show `entries`, keeping the rows of headings that are still there. `levelName` stands before the level in titles. */
+  #update(entries: readonly OutlineEntry[], levelName: string): void {
+    const doc = this.#host.ownerDocument;
+    const rows = [...this.#list.children] as HTMLLIElement[];
+    const kept = matchHeadings(rows.map(headingOf), entries);
+    const focused = rows.findIndex((row) => row.contains(doc.activeElement));
+    const focusedElement = focused < 0 ? null : (doc.activeElement as HTMLElement);
+
+    const staying = new Set(kept.filter((old) => old !== undefined));
+    rows.forEach((row, old) => {
+      if (!staying.has(old)) row.remove();
+    });
+    const now = entries.map((entry, index) => {
+      const old = kept[index];
+      const row = (old === undefined ? undefined : rows[old]) ?? newRow(doc);
+      fillRow(row, entry, index, levelName);
+      // Inserting an element that is already in its place would take the focus from it.
+      const there = this.#list.children[index];
+      if (there !== row) this.#list.insertBefore(row, there ?? null);
+      return row;
+    });
+    this.#entries = entries;
+
+    if (focusedElement === null || doc.activeElement === focusedElement) return;
+    // The focused heading was moved or is gone: the row that took its place, else the last one; the panel's button for an empty list.
+    let before = focused;
+    if (!staying.has(focused)) {
+      do before--;
+      while (before >= 0 && !staying.has(before));
+      const previous = before < 0 ? undefined : rows[before];
+      const place = previous === undefined ? 0 : now.indexOf(previous) + 1;
+      (now[Math.min(place, now.length - 1)]?.querySelector('button') ?? this.#close).focus({ preventScroll: true });
+    } else {
+      focusedElement.focus({ preventScroll: true });
     }
   }
 
@@ -335,6 +363,80 @@ export class OutlinePanel implements DocumentObserver {
     e.preventDefault();
     e.stopPropagation();
   };
+}
+
+function newRow(doc: Document): HTMLLIElement {
+  const row = doc.createElement('li');
+  row.className = 'folio-outline-row';
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = 'folio-outline-item';
+  row.append(button);
+  return row;
+}
+
+function fillRow(row: HTMLLIElement, entry: OutlineEntry, index: number, levelName: string): void {
+  const button = row.querySelector('button');
+  if (button === null) return;
+  const empty = entry.text === '';
+  const label = empty ? '(empty heading)' : entry.text;
+  button.dataset['index'] = String(index);
+  button.dataset['depth'] = String(entry.depth);
+  button.dataset['line'] = String(entry.line);
+  button.style.setProperty('--folio-outline-level', String(entry.level));
+  if (button.textContent !== label) button.textContent = label;
+  button.classList.toggle('folio-outline-empty', empty);
+  button.title = `${empty ? 'Empty heading' : entry.text} (${levelName}${String(entry.depth)}, line ${String(entry.line)})`;
+}
+
+type Heading = Pick<OutlineEntry, 'depth' | 'text' | 'line'>;
+
+/** What a row shows, read back from it. */
+function headingOf(row: Element): Heading {
+  const button = row.querySelector('button');
+  const empty = button?.classList.contains('folio-outline-empty') === true;
+  return { depth: Number(button?.dataset['depth']), text: empty ? '' : (button?.textContent ?? ''), line: Number(button?.dataset['line']) };
+}
+
+/**
+ * For each heading in `now` the position in `before` of the heading it is, or `undefined` for a new one. Headings are the same
+ * when level and text are the same, then when the text is; the line is no part of it. Equal headings ("Example" in every
+ * section) are matched as one edit leaves them: those before the edit are on their old line, the rest are counted from the end.
+ * The same rule as the host's lists (`ListSync`, ADR 0861).
+ */
+export function matchHeadings(before: readonly Heading[], now: readonly Heading[]): (number | undefined)[] {
+  const kept: (number | undefined)[] = now.map(() => undefined);
+  const used = new Set<number>();
+  for (const key of [(h: Heading) => `${String(h.depth)} ${h.text}`, (h: Heading) => h.text]) {
+    const groups = new Map<string, { readonly old: number[]; readonly next: number[] }>();
+    before.forEach((h, i) => {
+      if (used.has(i)) return;
+      const k = key(h);
+      const group = groups.get(k);
+      if (group === undefined) groups.set(k, { old: [i], next: [] });
+      else group.old.push(i);
+    });
+    now.forEach((h, i) => {
+      if (kept[i] === undefined) groups.get(key(h))?.next.push(i);
+    });
+    for (const { old, next } of groups.values()) {
+      const count = Math.min(old.length, next.length);
+      const keep = (o: number | undefined, n: number | undefined): void => {
+        if (o === undefined || n === undefined) return;
+        kept[n] = o;
+        used.add(o);
+      };
+      let head = 0;
+      while (head < count && before[old[head] ?? -1]?.line === now[next[head] ?? -1]?.line) {
+        keep(old[head], next[head]);
+        head++;
+      }
+
+      for (let tail = 1; tail <= count - head; tail++) keep(old.at(-tail), next.at(-tail));
+    }
+  }
+
+  return kept;
 }
 
 function readOpen(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined): boolean {

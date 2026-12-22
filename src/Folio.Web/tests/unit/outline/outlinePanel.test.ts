@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentObserver, ObservedDocument } from '../../../src/editor/session';
 import { extractOutline, type OutlineEntry, type OutlineKind, type OutlineResult } from '../../../src/outline/extract';
-import { OUTLINE_STORAGE_KEY, OutlinePanel, combineObservers } from '../../../src/outline/outlinePanel';
+import { OUTLINE_STORAGE_KEY, OutlinePanel, combineObservers, matchHeadings } from '../../../src/outline/outlinePanel';
 
 function memoryStorage(initial?: string): Pick<Storage, 'getItem' | 'setItem'> & { value: string | null } {
   const store: { value: string | null } = { value: initial ?? null };
@@ -286,6 +286,110 @@ describe('outline panel', () => {
     await flush();
     expect(labels()).toEqual(['One', 'Two', 'Three']);
     expect(aside().dataset['folioOutlineVersion']).toBe('2');
+  });
+
+  /** The document changes and the list is brought up to date. */
+  async function rewrite(text: string): Promise<void> {
+    live.text = text;
+    live.version++;
+    panel.changed(observed(live));
+    await vi.advanceTimersByTimeAsync(300);
+    await flush();
+  }
+
+  it('keeps the element, focus and current mark of a heading whose line moved (ADR 0861)', async () => {
+    live.text = '# One\n\n## Same\n\n# Two\n\n## Same\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    const before = items();
+    before[3]?.click();
+    before[3]?.focus();
+    let blurred = 0;
+    before[3]?.addEventListener('blur', () => blurred++);
+
+    await rewrite('intro\n\n# One\n\n## New\n\n## Same\n\n# Two\n\n## Same\n');
+
+    expect(labels()).toEqual(['One', 'New', 'Same', 'Two', 'Same']);
+    expect([0, 2, 3, 4].map((i) => items()[i] === before[[0, -1, 1, 2, 3][i] ?? -1])).toEqual([true, true, true, true]);
+    expect(items().map((b) => [b.dataset['index'], b.dataset['line']])).toEqual([['0', '3'], ['1', '5'], ['2', '7'], ['3', '9'], ['4', '11']]);
+    expect(items()[4]?.title).toBe('Same (H2, line 11)');
+    expect(items()[4]?.getAttribute('aria-current')).toBe('location');
+    expect(document.activeElement).toBe(before[3]);
+    expect(blurred).toBe(0); // it never lost the focus
+    items()[4]?.click();
+    expect(navigated.at(-1)).toMatchObject({ index: 4, entry: { text: 'Same', line: 11 } });
+  });
+
+  it('moves the focus to the heading that took the place of a removed one, and marks none current', async () => {
+    live.text = '# A\n\n# B\n\n# C\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    items()[1]?.click();
+    items()[1]?.focus();
+
+    await rewrite('# A\n\n# C\n');
+    expect(document.activeElement).toBe(items()[1]);
+    expect(document.activeElement?.textContent).toBe('C');
+    expect(host.querySelectorAll('[aria-current]')).toHaveLength(0);
+
+    await rewrite('# A\n\n# Renamed\n'); // the heading was rewritten in place
+    expect(document.activeElement?.textContent).toBe('Renamed');
+
+    await rewrite('# A\n');
+    expect(document.activeElement?.textContent).toBe('A');
+
+    await rewrite('nothing\n');
+    expect(document.activeElement).toBe(host.querySelector('#folio-outline-close')); // the keyboard stays in the panel
+  });
+
+  it('keeps the focus on a heading that moved past another, and leaves a focus elsewhere alone', async () => {
+    live.text = '# A\n\n# B\n\n# C\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    const c = items()[2];
+    c?.focus();
+    await rewrite('# C\n\n# A\n\n# B\n');
+    expect(labels()).toEqual(['C', 'A', 'B']);
+    expect(items()[0]).toBe(c);
+    expect(document.activeElement).toBe(c);
+
+    c?.blur();
+    await rewrite('# A\n');
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('starts another document with a new list', async () => {
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    const first = items()[0];
+    first?.click();
+    panel.opened(observed(live, 'markdown', 'd1')); // the same document again (a resync): the rows stay
+    await flush();
+    expect(items()[0]).toBe(first);
+    panel.opened(observed(live, 'markdown', 'd2'));
+    await flush();
+    expect(labels()).toEqual(['One', 'Two']);
+    expect(items()[0]).not.toBe(first);
+    expect(host.querySelectorAll('[aria-current]')).toHaveLength(0);
+  });
+
+  it.each([
+    ['shifted', [10, 15, 20], [0, 1, 2]],
+    ['first gone in place', [10, 15], [1, 2]],
+    ['last gone', [5, 10], [0, 1]],
+    ['one appended', [5, 10, 15, 20], [0, 1, 2, undefined]],
+    ['one inserted', [5, 8, 11, 16], [0, undefined, 1, 2]],
+  ])('tells equal headings apart: %s', (_name, lines, expected) => {
+    const same = (line: number): { depth: number; text: string; line: number } => ({ depth: 2, text: 'Example', line });
+    expect(matchHeadings([5, 10, 15].map(same), lines.map(same))).toEqual(expected);
+  });
+
+  it('recognises a heading whose level changed', () => {
+    expect(matchHeadings([{ depth: 1, text: 'A', line: 1 }], [{ depth: 2, text: 'A', line: 4 }])).toEqual([0]);
   });
 
   it('coalesces a burst of edits into one build', async () => {

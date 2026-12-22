@@ -245,6 +245,13 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     /// <summary>The panel's rows: errors first, then warnings.</summary>
     public ObservableCollection<LatexDiagnosticItem> Diagnostics { get; } = [];
 
+    /// <summary>
+    /// The selected problem. It stays selected from compile to compile; when the problem is gone, the row that took its place is
+    /// selected (ADR 0861).
+    /// </summary>
+    [ObservableProperty]
+    public partial LatexDiagnosticItem? SelectedDiagnostic { get; set; }
+
     /// <summary>Errors of the newest compile.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DiagnosticsSummary), nameof(HasDiagnostics))]
@@ -1064,12 +1071,14 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     private void SetDiagnostics(IReadOnlyList<LatexDiagnostic> diagnostics)
     {
-        Diagnostics.Clear();
-        foreach (LatexDiagnosticItem item in LatexDiagnosticItem.Order(diagnostics))
-        {
-            Diagnostics.Add(item);
-        }
-
+        SelectedDiagnostic = ListSync.Update(
+            Diagnostics,
+            LatexDiagnosticItem.Order(diagnostics),
+            LatexDiagnosticItem.Keys,
+            samePlace: (row, diagnostic) => row.Line == diagnostic.Line,
+            create: diagnostic => new LatexDiagnosticItem(diagnostic),
+            update: (row, diagnostic) => row.Update(diagnostic),
+            selected: SelectedDiagnostic);
         ErrorCount = Diagnostics.Count(d => d.IsError);
         WarningCount = Diagnostics.Count - ErrorCount;
     }

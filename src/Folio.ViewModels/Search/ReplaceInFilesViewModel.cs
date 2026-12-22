@@ -53,6 +53,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
     private string _note = string.Empty;
     private int _checkedReplacements;
     private int _checkedFiles;
+    private bool _undoIsForPrevious;
     private bool _disposed;
 
     internal ReplaceInFilesViewModel(IFindInFilesHost host, IUiDispatcher dispatcher, FindInFilesLimits? limits = null)
@@ -155,8 +156,23 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _errorText, value);
     }
 
-    /// <summary>True when the last replace wrote files on disk that Undo Replace in Files can restore (until Folio closes).</summary>
+    /// <summary>
+    /// True when the latest replace that changed something wrote files on disk that Undo Replace in Files can restore (until
+    /// Folio closes). False after a replace that changed only open tabs: Ctrl+Z in each tab undoes that one, and an older
+    /// replace is not offered in its place (folio-927.3).
+    /// </summary>
     public bool CanUndo => _undo is { CanUndo: true } && !IsBusy;
+
+    /// <summary>
+    /// The undo button's text. It says "previous" when the replace whose summary is shown changed nothing, so the undo belongs
+    /// to the one before it.
+    /// </summary>
+    public string UndoText => _undoIsForPrevious ? "Undo previous Replace in Files" : "Undo Replace in Files";
+
+    /// <summary>The undo button's tooltip: which files it restores.</summary>
+    public string UndoToolTip => _undoIsForPrevious
+        ? "This replace changed nothing. Restores the files on disk the replace before it changed, unless they changed since. Open tabs: use Ctrl+Z in the tab."
+        : "Restores the files on disk this replace changed, unless they changed since. Open tabs: use Ctrl+Z in the tab.";
 
     /// <summary>Completes when no planning or writing runs (tests).</summary>
     internal Task WhenIdle => _idle.Task;
@@ -289,6 +305,8 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Writes the ticked replacements: files on disk through Core's exact-preservation writer (each checked again right before
     /// its write and refused when it changed since the search), open tabs in their buffers. Then shows the summary.
+    /// The first change it makes, on disk or in a tab, ends the undo of the replace before it; a replace that changed nothing
+    /// leaves that undo as it was (folio-927.3).
     /// </summary>
     public async Task ApplyAsync()
     {
@@ -321,13 +339,10 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
             }
         }
 
-        ReplaceUndoRun? undo = null;
+        bool changed = false;
         if (disk.Count > 0)
         {
-            _undo?.Release();
-            _undo = null;
-            OnPropertyChanged(nameof(CanUndo));
-            undo = _host.UndoStore?.BeginRun();
+            ReplaceUndoRun? undo = _host.UndoStore?.BeginRun();
             int total = disk.Count;
             ProgressText = $"Replacing... 0 of {FindInFilesViewModel.Count(total, "file", "files")}";
             FileReplaceOutcome[] written = await Task.Run(() =>
@@ -357,8 +372,12 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
                 outcomes.Add(new ReplaceSummaryItem(outcome.FullPath, outcome.RelativePath, outcome.Result, outcome.Replacements, outcome.Reason, false));
             }
 
-            _undo = undo is { CanUndo: true } ? undo : null;
-            if (_undo is null)
+            if (written.Any(o => o.Result == FileReplaceResult.Replaced))
+            {
+                changed = true;
+                SetUndo(undo);
+            }
+            else
             {
                 undo?.Release();
             }
@@ -367,7 +386,14 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         // Open tabs: one undoable edit each, on the UI thread.
         foreach (ReplacePreviewFileViewModel row in chosen.Where(r => r.IsOpenInTab))
         {
-            outcomes.Add(await ApplyToTabAsync(row).ConfigureAwait(true));
+            ReplaceSummaryItem outcome = await ApplyToTabAsync(row).ConfigureAwait(true);
+            outcomes.Add(outcome);
+            if (outcome.Result == FileReplaceResult.Replaced && !changed)
+            {
+                // Only tabs changed so far: this is the latest replace now, and it has nothing on disk to restore.
+                changed = true;
+                SetUndo(null);
+            }
         }
 
         foreach (ReplacePreviewFileViewModel row in untouched)
@@ -375,6 +401,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
             outcomes.Add(new ReplaceSummaryItem(row.FullPath, row.RelativePath, FileReplaceResult.Skipped, 0, row.Reason, row.IsOpenInTab));
         }
 
+        SetUndoIsForPrevious(!changed && _undo is not null);
         int skippedUnticked = _previewFiles.Count(f => f.CanReplace && f.CheckedCount == 0);
         ShowSummary(outcomes, skippedUnticked);
         _idle.TrySetResult();
@@ -393,6 +420,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
 
         ReplaceUndoRun run = _undo!;
         _undo = null;
+        SetUndoIsForPrevious(false);
         _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Stage = ReplaceStage.Applying;
         ProgressText = "Undoing Replace in Files...";
@@ -431,7 +459,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         _idle.TrySetResult();
     }
 
-    /// <summary>Done in the summary: back to the search results. Undo stays available until Folio closes or the next replace.</summary>
+    /// <summary>Done in the summary: back to the search results. The undo copies stay until Folio closes or the next replace that changes something.</summary>
     public void Close()
     {
         if (_stage == ReplaceStage.Summary)
@@ -488,6 +516,34 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         _undo?.Release();
         _undo = null;
         _idle.TrySetResult();
+    }
+
+    /// <summary>
+    /// Makes <paramref name="run"/> (null when nothing on disk can be restored) what Undo Replace in Files undoes, and deletes
+    /// the copies of the replace before it. A panel closed while files were written keeps nothing.
+    /// </summary>
+    private void SetUndo(ReplaceUndoRun? run)
+    {
+        _undo?.Release();
+        _undo = null;
+        if (!_disposed && run is { CanUndo: true })
+        {
+            _undo = run;
+        }
+        else
+        {
+            run?.Release();
+        }
+
+        OnPropertyChanged(nameof(CanUndo));
+    }
+
+    private void SetUndoIsForPrevious(bool value)
+    {
+        if (SetProperty(ref _undoIsForPrevious, value, nameof(UndoText)))
+        {
+            OnPropertyChanged(nameof(UndoToolTip));
+        }
     }
 
     /// <summary>A tick changed: recount the totals.</summary>

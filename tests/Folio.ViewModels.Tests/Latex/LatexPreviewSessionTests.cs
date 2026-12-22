@@ -449,6 +449,35 @@ public sealed class LatexPreviewSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_problem_that_is_still_there_after_the_next_compile_keeps_its_row_and_the_selection()
+    {
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        void Fail(params LatexDiagnostic[] problems) => _builds.Opened[0].Complete(Result(LatexCompileStatus.Failed, null, "LaTeX reported errors.", problems));
+        LatexDiagnostic Undefined(int line, string macro) => Error(MainPath, line, "Undefined control sequence") with { Detail = $"l.{line} \\{macro}" };
+        LatexDiagnostic Overfull(int line, string width) => Warning(MainPath, line, $@"Overfull \hbox ({width}pt too wide) in paragraph at lines {line}--{line + 1}");
+        Fail(Undefined(7, "foo"), Undefined(9, "bar"), Overfull(20, "3.5"));
+        LatexDiagnosticItem[] before = [.. session.Diagnostics];
+        session.SelectedDiagnostic = before[1];
+
+        Fail(Undefined(3, "new"), Undefined(9, "foo"), Undefined(11, "bar"), Overfull(22, "12.0")); // two lines and an error added above
+
+        Assert.Equal([null, before[0], before[1], before[2]], session.Diagnostics.Select(d => before.Contains(d) ? d : null));
+        Assert.Equal(["main.tex:3", "main.tex:9", "main.tex:11", "main.tex:22"], session.Diagnostics.Select(d => d.Location));
+        Assert.Equal(@"Error: main.tex:11: Undefined control sequence", before[1].AutomationName);
+        Assert.Contains("12.0pt", before[2].Message, StringComparison.Ordinal);
+        Assert.Same(before[1], session.SelectedDiagnostic);
+        Assert.Equal((3, 1), (session.ErrorCount, session.WarningCount));
+
+        Fail(Undefined(3, "new"), Undefined(9, "foo"), Overfull(22, "12.0")); // the selected one is fixed
+        Assert.Same(before[2], session.SelectedDiagnostic);
+
+        _builds.Opened[0].Complete(Success([1]));
+        await WaitForPdfAsync(1);
+        Assert.Empty(session.Diagnostics);
+        Assert.Null(session.SelectedDiagnostic);
+    }
+
+    [Fact]
     public async Task A_failed_compile_keeps_the_last_good_pdf_marked_stale_and_lists_errors_first()
     {
         LatexPreviewSession session = await InstalledAndBuildingAsync();

@@ -191,6 +191,87 @@ public sealed class ProblemsPanelViewModelTests : IDisposable
         Assert.Equal("No heading or id \"missing\" in b.md.", Assert.Single(_panel.Problems).Message);
     }
 
+    /// <summary>An agent rewrites a file; the panel's lists follow.</summary>
+    private async Task RewriteAsync(string relative, string text)
+    {
+        string path = Write(relative, text);
+        _panel.OnFolderChange(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), path, FolderEntryChangeKind.Changed, false));
+        await IdleAsync();
+    }
+
+    [Fact]
+    public async Task A_problem_whose_line_moved_keeps_its_row_and_the_selection()
+    {
+        Write("a.md", "[one](one.md)\n\n[two](two.md)\n\n[one](one.md)\n"); // the first and the last are equal but for the line
+        _panel.Activate();
+        await IdleAsync();
+        ProblemRowViewModel[] before = [.. _panel.Problems];
+        Assert.Equal([1, 3, 5], before.Select(r => r.Problem.Line));
+        _panel.SelectedProblem = before[2];
+        var raised = new List<string?>();
+        before[2].PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        int collectionChanges = 0;
+        ((System.Collections.Specialized.INotifyCollectionChanged)_panel.Problems).CollectionChanged += (_, _) => collectionChanges++;
+
+        await RewriteAsync("a.md", "# New first line\n\n\n\n[one](one.md)\n\nnow [two](two.md) in a sentence\n\n[one](one.md)\n");
+
+        Assert.Equal(before, _panel.Problems); // the same objects
+        Assert.Equal(["Line 5", "Line 7", "Line 9"], _panel.Problems.Select(r => r.LineText));
+        Assert.Equal("a.md, line 9: Broken link: File not found: one.md", before[2].AccessibleName);
+        Assert.Contains("now ", before[1].Context, StringComparison.Ordinal);
+        Assert.Same(before[2], _panel.SelectedProblem);
+        Assert.Equal([string.Empty], raised); // every text of the row, once
+        Assert.Equal(0, collectionChanges);
+
+        await before[2].OpenCommand.ExecuteAsync(null);
+        Assert.Equal(9, _host.LastTab!.PendingRevealLine); // opens where the problem is now
+    }
+
+    [Fact]
+    public async Task When_the_selected_problem_is_fixed_the_next_one_is_selected_and_nothing_when_none_is_left()
+    {
+        Write("a.md", "[one](one.md)\n[two](two.md)\n[three](three.md)\n");
+        _panel.Activate();
+        await IdleAsync();
+        ProblemRowViewModel three = _panel.Problems[2];
+        _panel.SelectedProblem = _panel.Problems[1];
+
+        await RewriteAsync("a.md", "[one](one.md)\nfixed\n[three](three.md)\n");
+        Assert.Same(three, _panel.SelectedProblem);
+
+        await RewriteAsync("a.md", "all fixed\n");
+        Assert.Empty(_panel.Problems);
+        Assert.Null(_panel.SelectedProblem);
+
+        await RewriteAsync("a.md", "[one](one.md)\n");
+        Assert.Single(_panel.Problems);
+        Assert.Null(_panel.SelectedProblem); // nothing is selected for the user
+    }
+
+    [Fact]
+    public async Task A_backlink_keeps_its_row_and_selection_and_another_document_starts_a_new_list()
+    {
+        string guide = Write("guide.md", "# Guide\n");
+        string other = Write("other.md", "# Other\n");
+        Write("index.md", "[g](guide.md)\n[o](other.md)\n[again](guide.md)\n");
+        _host.ActiveFilePath = guide;
+        _panel.Activate();
+        await IdleAsync();
+        BacklinkRowViewModel[] before = [.. _panel.Backlinks];
+        Assert.Equal(2, before.Length);
+        _panel.SelectedBacklink = before[1];
+
+        await RewriteAsync("index.md", "# Index\n\n[g](guide.md)\n[o](other.md)\n[again](guide.md)\n");
+        Assert.Equal(before, _panel.Backlinks);
+        Assert.Equal(["Line 3", "Line 5"], before.Select(b => b.LineText));
+        Assert.Same(before[1], _panel.SelectedBacklink);
+
+        _host.ActiveFilePath = other;
+        _panel.OnActiveDocumentChanged();
+        Assert.Single(_panel.Backlinks);
+        Assert.Null(_panel.SelectedBacklink);
+    }
+
     [Fact]
     public async Task A_new_folder_replaces_the_index_and_the_limits_are_reported()
     {

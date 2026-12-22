@@ -315,6 +315,134 @@ public sealed class ReplaceInFilesViewModelTests : IDisposable
         Assert.Equal("Restored", vm.Replace.Summary.Single(s => s.RelativePath == "a.md").ResultText);
     }
 
+    /// <summary>A first replace that wrote b.md on disk ("fox" to "cat"), with its summary dismissed.</summary>
+    private async Task<(WindowViewModel Window, FindInFilesViewModel Panel, string OnDisk)> ReplacedOnDiskAsync()
+    {
+        string b = Write("b.md", "fox on disk\n");
+        (WindowViewModel window, FindInFilesViewModel vm) = await SearchAsync("fox");
+        await PreviewAsync(vm, "cat");
+        await vm.Replace.ApplyAsync().WaitAsync(Bound, Ct);
+        Assert.True(vm.Replace.CanUndo);
+        vm.Replace.Close();
+        return (window, vm, b);
+    }
+
+    [Fact]
+    public async Task A_replace_that_changed_only_open_tabs_does_not_offer_the_undo_of_an_older_one()
+    {
+        string a = Write("a.md", "wolf in a tab\n");
+        (WindowViewModel window, FindInFilesViewModel vm, string b) = await ReplacedOnDiskAsync();
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(a, Ct)).Tab!;
+        await SearchAsync("wolf");
+        await PreviewAsync(vm, "lynx");
+        await vm.Replace.ApplyAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("lynx in a tab\n", tab.Document.Text);
+
+        Assert.False(vm.Replace.CanUndo); // the tab's change is undone with Ctrl+Z in the tab
+        await vm.Replace.UndoAsync().WaitAsync(Bound, Ct);
+
+        Assert.Equal("cat on disk\n", Read(b)); // the older replace was not undone in the latest one's name
+        Assert.Equal(ReplaceStage.Summary, vm.Replace.Stage);
+        Assert.StartsWith("Replaced 1 match in 1 file", vm.Replace.SummaryText, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(_undo.Directory) && Directory.EnumerateDirectories(_undo.Directory).Any()); // its copies are gone
+    }
+
+    [Fact]
+    public async Task A_replace_on_disk_and_in_a_tab_undoes_only_its_own_files()
+    {
+        string a = Write("a.md", "wolf in a tab\n");
+        string c = Write("c.md", "wolf on disk\n");
+        (WindowViewModel window, FindInFilesViewModel vm, string b) = await ReplacedOnDiskAsync();
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(a, Ct)).Tab!;
+        await SearchAsync("wolf");
+        await PreviewAsync(vm, "lynx");
+        await vm.Replace.ApplyAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("lynx on disk\n", Read(c));
+        Assert.Equal("Undo Replace in Files", vm.Replace.UndoText);
+
+        await vm.Replace.UndoAsync().WaitAsync(Bound, Ct);
+
+        Assert.Equal("wolf on disk\n", Read(c));
+        Assert.Equal("cat on disk\n", Read(b));
+        Assert.Equal("lynx in a tab\n", tab.Document.Text);
+        Assert.False(vm.Replace.CanUndo);
+    }
+
+    [Fact]
+    public async Task A_replace_that_changed_nothing_keeps_the_undo_of_the_one_before_it_and_names_it()
+    {
+        string stale = Write("a.md", "wolf\n");
+        string open = Write("c.md", "wolf\n");
+        (WindowViewModel window, FindInFilesViewModel vm, string b) = await ReplacedOnDiskAsync();
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(open, Ct)).Tab!;
+        await SearchAsync("wolf");
+        await PreviewAsync(vm, "lynx");
+        File.WriteAllText(stale, "wolf, said the agent\n"); // refused on disk
+        tab.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, "my ")]); // refused in the tab
+        var raised = new List<string?>();
+        vm.Replace.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        await vm.Replace.ApplyAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("Replaced 0 matches in 0 files. 2 files skipped.", vm.Replace.SummaryText);
+
+        Assert.True(vm.Replace.CanUndo);
+        Assert.Equal("Undo previous Replace in Files", vm.Replace.UndoText);
+        Assert.StartsWith("This replace changed nothing.", vm.Replace.UndoToolTip, StringComparison.Ordinal);
+        Assert.Contains(nameof(ReplaceInFilesViewModel.UndoText), raised);
+        Assert.Contains(nameof(ReplaceInFilesViewModel.UndoToolTip), raised);
+
+        await vm.Replace.UndoAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("fox on disk\n", Read(b));
+        Assert.Equal("wolf, said the agent\n", Read(stale));
+        Assert.Equal("my wolf\n", tab.Document.Text);
+        Assert.Equal("Undo Replace in Files", vm.Replace.UndoText);
+        Assert.False(vm.Replace.CanUndo);
+    }
+
+    [Fact]
+    public async Task A_cancelled_preview_keeps_the_undo_of_the_last_replace()
+    {
+        string a = Write("a.md", "wolf\n");
+        (_, FindInFilesViewModel vm, string b) = await ReplacedOnDiskAsync();
+        await SearchAsync("wolf");
+        await PreviewAsync(vm, "lynx");
+        vm.Replace.Cancel();
+
+        Assert.True(vm.Replace.CanUndo);
+        Assert.Equal("Undo Replace in Files", vm.Replace.UndoText);
+        await vm.Replace.UndoAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("fox on disk\n", Read(b));
+        Assert.Equal("wolf\n", Read(a));
+    }
+
+    [Fact]
+    public async Task After_Folio_closes_no_undo_and_no_copies_are_left()
+    {
+        (_, FindInFilesViewModel vm, string b) = await ReplacedOnDiskAsync();
+
+        _undo.Dispose(); // Folio closes
+        using var next = new ReplaceUndoStore(_undo.Directory); // and starts again
+
+        Assert.False(vm.Replace.CanUndo);
+        Assert.False(Directory.Exists(next.Directory) && Directory.EnumerateDirectories(next.Directory).Any());
+        Assert.Equal("cat on disk\n", Read(b));
+    }
+
+    [Fact]
+    public async Task A_panel_closed_during_the_write_keeps_no_undo_copies()
+    {
+        string a = Write("a.md", "fox\n");
+        (_, FindInFilesViewModel vm) = await SearchAsync("fox");
+        await PreviewAsync(vm, "cat");
+
+        Task applying = vm.Replace.ApplyAsync();
+        vm.Replace.Dispose(); // the window closes; the file being written is still finished
+        await applying.WaitAsync(Bound, Ct);
+
+        Assert.Equal("cat\n", Read(a));
+        Assert.False(vm.Replace.CanUndo);
+        Assert.False(Directory.Exists(_undo.Directory) && Directory.EnumerateDirectories(_undo.Directory).Any());
+    }
+
     [Fact]
     public async Task Escape_and_Cancel_go_back_to_the_results_and_a_new_search_ends_the_preview()
     {

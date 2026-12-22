@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-22
+
 ### Fixed
 - **Status messages are read by a screen reader.** Search counts, replace progress, History, Activity, Problems and Inbox status lines, Quick Open and Command Palette status, and error messages in Settings and in dialogs were marked as announcements but WPF never sent them, so a screen reader stayed silent. They now go through one mechanism that reads a message when it changes or appears, once when it changes quickly. Not yet tried with Narrator or NVDA. (folio-927.1, ADR 0860)
 - **A folder that cannot be listed says so to a screen reader.** The row's name in the folder tree now carries the same message as the warning icon and tooltip. (folio-927.2, ADR 0860)

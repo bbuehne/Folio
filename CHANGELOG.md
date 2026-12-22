@@ -9,6 +9,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - **Status messages are read by a screen reader.** Search counts, replace progress, History, Activity, Problems and Inbox status lines, Quick Open and Command Palette status, and error messages in Settings and in dialogs were marked as announcements but WPF never sent them, so a screen reader stayed silent. They now go through one mechanism that reads a message when it changes or appears, once when it changes quickly. Not yet tried with Narrator or NVDA. (folio-927.1, ADR 0860)
 - **A folder that cannot be listed says so to a screen reader.** The row's name in the folder tree now carries the same message as the warning icon and tooltip. (folio-927.2, ADR 0860)
+- **Undo Replace in Files undoes the latest replace only.** After a replace that changed only open tabs, the button could put back files from an older replace. Now it is not shown then; use Ctrl+Z in the tab. A replace that changed nothing no longer takes away the undo of the one before it, and the button then says "Undo previous Replace in Files". (folio-927.3, ADR 0825)
 
 ## [0.9.15] - 2026-12-21
 

@@ -88,7 +88,8 @@ unseen, only the matched bytes change, a file that changed is never overwritten,
   Folio wrote, and only after checking the kept copy's hash; it writes with `AtomicWriter`. Files changed since are left as
   they are and named ("1 file changed after the replace and was left as it is").
 - **Limits (documented, accepted):**
-  - One level per window's panel: the next replace releases the previous run's copies. Undo works once.
+  - One level per window's panel: the next replace that changes something releases the previous run's copies (see the
+    addendum of 2026-12-21). Undo works once.
   - The copies live until Folio closes (the store is disposed with the primary shell). A run left by a Folio that crashed
     is deleted at the next start when its process id is no longer running; nothing is restored automatically.
   - Open tabs are not part of Undo Replace in Files: their change is an ordinary edit, undone with Ctrl+Z in the tab or by
@@ -132,3 +133,24 @@ Save has (ADR 0031) and is accepted on the same terms.
 - Undo for open tabs from the summary (today Ctrl+Z per tab).
 - A wider preview (a resizable panel or a diff editor) if long lines prove hard to judge in the narrow panel: today the row
   keeps only the last words before the change and the right side is clipped.
+
+## Addendum 2026-12-21: undo belongs to the latest replace (folio-927.3)
+
+A replace that changed only open tabs left the copies of an older replace in place, and the summary offered that older undo as
+if it were its own. The rule is now:
+
+- **The latest replace is the last one that changed something**, on disk or in a tab. Its first change ends the undo of the
+  replace before it. If it wrote files, Undo Replace in Files restores those; if it changed only open tabs, the button is not
+  shown, and each row of the summary says that Ctrl+Z in the tab undoes the change.
+- **A replace that changed nothing** (every file skipped, failed or refused, a preview that was cancelled, a query that is not
+  valid) does not discard an undo that is still valid. The earlier run's copies are released only after the new replace has
+  made a change, no longer before it starts. In the summary of such a replace the button reads **"Undo previous Replace in
+  Files"** and its tooltip says that this replace changed nothing.
+- **Half-way states:** writing cannot be cancelled. If some files were written and others failed, it is a replace that changed
+  something, and undo restores the files it wrote. A window closed during the write keeps no copies.
+- **Restart:** unchanged. The copies are deleted when Folio closes, so nothing is offered after a restart.
+
+Considered and not chosen: hiding the button after a replace that changed nothing. The summary is the only place that offers the
+undo, so a refused replace would then have taken away the way back from the one before it.
+
+Platforms: view model logic only; the same on every platform.

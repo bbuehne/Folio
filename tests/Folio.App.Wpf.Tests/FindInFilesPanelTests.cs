@@ -182,7 +182,10 @@ public sealed class FindInFilesPanelTests(WpfUiThread ui) : IDisposable
             Assert.Equal(System.Windows.Automation.AutomationLiveSetting.Assertive, System.Windows.Automation.AutomationProperties.GetLiveSetting(summaryText));
             var list = (ListBox)panel.FindName("SummaryList");
             Assert.Single(list.Items);
-            Assert.True(((Button)panel.FindName("UndoReplaceButton")).IsVisible);
+            var undoButton = (Button)panel.FindName("UndoReplaceButton");
+            Assert.True(undoButton.IsVisible);
+            Assert.Equal("Undo Replace in Files", undoButton.Content);
+            Assert.Equal(vm.Replace.UndoToolTip, undoButton.ToolTip);
 
             ((Button)panel.FindName("DoneButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             host.UpdateLayout();

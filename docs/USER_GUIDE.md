@@ -277,7 +277,7 @@ Only the matched text changes. The file keeps its encoding, byte order mark, lin
 
 Folio leaves a file alone, and says why, when it changed since the search (an agent may have rewritten it: search again), is read-only, cannot be saved exactly as it was read, looks binary, or is too large. If one file cannot be written, the others still are. The summary lists every file as changed, skipped or failed; Enter or a double click opens it.
 
-**Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes.
+**Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes. It does not change open tabs: use Ctrl+Z in each tab. So after a replace that changed only open tabs there is no such button. If a replace changed nothing, because every file was skipped for example, the one before it can still be undone, and the button says **Undo previous Replace in Files**.
 
 ![Replace in Files: the preview](screenshots/m8/replace-in-files-preview-light.png)
 

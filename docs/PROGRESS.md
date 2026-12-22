@@ -4012,3 +4012,8 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `LiveAnnounceTests` (mechanism: after layout, empty, hidden, burst, runs, style, DataTemplate, off, leak; History, Activity, Settings error style, isolated find bar), `LiveTextGuardTests` (XAML and C# scan, fixed names), `WorkspaceTreeListingWarningTests` (row and data-item peers).
 - Not verified: Narrator or NVDA (folio-t6l still open); the real `ListenerExists` path (it is false without a client, the tests use the seam); that a window opening announces sensibly (live texts with content announce on show); scrolling a list with status rows.
 
+### M9: Undo Replace in Files belongs to the latest replace (folio-927.3, ADR 0825 addendum)
+
+- Built: the first change of a replace, on disk or in a tab, ends the undo of the replace before it. After a replace that changed only tabs the button is gone (Ctrl+Z in the tab). A replace that changed nothing keeps the earlier undo and the button says "Undo previous Replace in Files" (`UndoText`, `UndoToolTip`).
+- Tests: `ReplaceInFilesViewModelTests` (tabs only, disk and tab, nothing changed, cancelled preview, the panel closed during the write, closing Folio), `FindInFilesPanelTests` (the button's text and tooltip).
+- Limits: still one level of undo per window.

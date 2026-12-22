@@ -222,9 +222,9 @@
                                AutomationProperties.AutomationId="ReplaceSummaryText" AutomationProperties.Name="{Binding Replace.SummaryText}"
                                controls:LiveAnnounce.Setting="Assertive" />
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="10,6,10,8">
-                        <Button x:Name="UndoReplaceButton" Content="Undo Replace in Files" Padding="12,2"
+                        <Button x:Name="UndoReplaceButton" Content="{Binding Replace.UndoText}" Padding="12,2"
                                 AutomationProperties.AutomationId="ReplaceUndo"
-                                ToolTip="Restores the files on disk this replace changed, unless they changed since. Open tabs: use Ctrl+Z in the tab."
+                                ToolTip="{Binding Replace.UndoToolTip}"
                                 Visibility="{Binding Replace.CanUndo, Converter={StaticResource VisibleWhen}}" />
                         <Button x:Name="DoneButton" Content="Done" Padding="16,2" Margin="6,0,0,0" AutomationProperties.AutomationId="ReplaceDone" />
                     </StackPanel>

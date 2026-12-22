@@ -24,7 +24,8 @@ position and syncs it with the editor.
 | `asyncBlocks.ts` | The worker stage: finds math and code placeholders in the sanitized tree, renders them (cached by content) and checks the output with the scope allowlist. DOM-free. |
 | `math.ts` | KaTeX (loaded on first use) with Folio's options and the inline error box (ADR 0262). DOM-free. |
 | `highlight.ts` | Shiki with the JavaScript engine, the bundled grammars and three themes as CSS variables (ADR 0264, 0265). DOM-free. |
-| `asyncBlockHost.ts` | The page side: runs page renderers per new block, block state, error boxes, timeouts, `pending` / `whenSettled()` (ADR 0260). |
+| `asyncBlockHost.ts` | The page side: runs page renderers per new block, block state, error boxes, the limits on work and waiting, cancelling, `pending` / `whenSettled()` (ADR 0260, 0864). |
+| `blockTurn.ts` | How a renderer with a queue says that a block waits or starts (`BlockClock`), and one job shared by several blocks (`SharedTurn`, ADR 0864). DOM-free. |
 | `pageBlocks.ts`, `math.css`, `code.css` | The math font wait and the code toolbar (copy, line numbers; ADR 0263, 0266) and their styles; imports KaTeX's stylesheet (fonts woff2 only, `vite.config.ts`). |
 | `preview.ts`, `preview.css` (the themes and the `--folio-md-*` variable contract, ADR 0270, 0274) | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). For CSV/TSV documents it renders through the table backend of `../csv/` instead (ADR 0252). |
 

@@ -18,6 +18,7 @@
  * done and error states, the 10 s timeout and the inline error box.
  */
 import type { PageBlockRenderer } from './asyncBlockHost';
+import { type BlockClock, type QueueTurn, SharedTurn } from './blockTurn';
 import type { DataReader } from './chartData';
 import { purifyScope } from './purify';
 import { themeAt } from './themeAt';
@@ -27,8 +28,11 @@ import './vega.css';
 
 /** Renders a spec to an SVG string off the main thread (`vegaBackend.ts`; a fake in tests). */
 export interface ChartBackend {
-  /** `data` answers the spec's data URLs (ADR 0310); absent: every `data.url` is refused. */
-  render(request: { language: ChartLanguage; source: string; theme: ChartTheme; data?: DataReader }): Promise<string>;
+  /**
+   * `data` answers the spec's data URLs (ADR 0310); absent: every `data.url` is refused. `turn`: told when the request waits
+   * for others and when its own work starts; its signal takes the request back (ADR 0864).
+   */
+  render(request: { language: ChartLanguage; source: string; theme: ChartTheme; data?: DataReader }, turn?: QueueTurn): Promise<string>;
   dispose(): void;
 }
 
@@ -160,7 +164,7 @@ export class VegaBlocks {
   readonly #readTheme: (el: Element) => ChartTheme;
   readonly #cache = new Map<string, string>();
   /** Renders in flight, so charts with the same spec on one page ask the worker once. */
-  readonly #inflight = new Map<string, { readonly svg: Promise<string>; readonly data: DataReader | undefined }>();
+  readonly #inflight = new Map<string, { readonly svg: Promise<string>; readonly data: DataReader | undefined; readonly turn: SharedTurn }>();
   readonly #dataReader: (() => DataReader | undefined) | undefined;
   readonly #cacheEntries: number;
   readonly #tokens = new WeakMap<Element, number>();
@@ -196,11 +200,12 @@ export class VegaBlocks {
   renderer(): PageBlockRenderer {
     return {
       kind: 'vega',
-      mount: (el, signal) => this.#mount(el, signal),
+      mount: (el, signal, clock) => this.#mount(el, signal, clock),
     };
   }
 
-  async #svgFor(el: Element, language: ChartLanguage, source: string): Promise<{ svg: string; scheme: ChartScheme }> {
+  /** `block`: the mounted block that waits for the chart; absent: a theme change, which always wants it. */
+  async #svgFor(el: Element, language: ChartLanguage, source: string, block?: { signal: AbortSignal; clock: BlockClock }): Promise<{ svg: string; scheme: ChartScheme }> {
     const theme = this.#readTheme(el);
     const key = `${theme.scheme}\u0000${theme.fg}\u0000${theme.muted}\u0000${theme.border}\u0000${theme.font}\u0000${language}\u0000${source}`;
     const hit = this.#cache.get(key);
@@ -211,14 +216,20 @@ export class VegaBlocks {
     }
 
     let entry = this.#inflight.get(key);
+    const turn = entry?.turn ?? new SharedTurn();
+    if (block === undefined) turn.keep();
+    else turn.join(block.signal, block.clock);
     if (entry === undefined) {
       const data = this.#dataReader?.();
-      entry = { svg: this.#backend.render(data === undefined ? { language, source, theme } : { language, source, theme, data }), data };
-      this.#inflight.set(key, entry);
+      const created = { svg: this.#backend.render(data === undefined ? { language, source, theme } : { language, source, theme, data }, turn), data, turn };
+      entry = created;
+      this.#inflight.set(key, created);
       const forget = (): void => {
-        this.#inflight.delete(key);
+        if (this.#inflight.get(key) === created) this.#inflight.delete(key);
       };
-      entry.svg.then(forget, forget);
+      created.svg.then(forget, forget);
+      // At once: a block mounted from now on must not wait for a request that was taken back.
+      turn.signal.addEventListener('abort', forget, { once: true });
     }
 
     const svg = await entry.svg;
@@ -242,12 +253,12 @@ export class VegaBlocks {
     return { language: el.getAttribute('data-folio-lang') === 'vega-lite' ? 'vega-lite' : 'vega', source: pre.textContent };
   }
 
-  async #mount(el: HTMLElement, signal: AbortSignal): Promise<void> {
+  async #mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock): Promise<void> {
     const spec = this.#sourceOf(el);
     if (spec === null) throw new Error('The chart has no spec.');
     const token = ++this.#token;
     this.#tokens.set(el, token);
-    const { svg, scheme } = await this.#svgFor(el, spec.language, spec.source);
+    const { svg, scheme } = await this.#svgFor(el, spec.language, spec.source, { signal, clock });
     if (signal.aborted || this.#tokens.get(el) !== token) return;
     this.#place(el, svg, scheme);
   }

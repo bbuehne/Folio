@@ -4043,3 +4043,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `table.node.test.ts` (a line and a header with a million fields, 400 columns, sort before the limits), `tableView.test.ts`, `sort.node.test.ts`; Playwright `csv.spec.ts`.
 - Not verified locally: the Playwright test (CI runs it); the look of the new button by eye.
 - Left out: a limit for the length of one cell's text.
+
+### M9: a diagram's time limit counts its own work (folio-927.8, ADR 0864)
+
+- Built: the 10 s limit of a diagram or chart starts when its drawing starts; waiting has its own limit (5 minutes; in an export, 100 s after it was asked for). Diagrams and charts that are no longer in the document leave the queue. A run waits for all pending blocks, so the render-complete signal no longer comes early after an edit.
+- Tests: `blockTurns.test.ts` (host, Mermaid queue with a fake Mermaid, chart worker queue with a stub worker, the preview's signal), `exporter.test.ts`; fake timers.
+- Not verified: real Mermaid and Vega in Edge with these changes (the existing Playwright tests run in CI); a real document with very many diagrams; Folio.exe.
+- Limits: Mermaid draws one diagram after the other and cannot be stopped, so after two diagrams that never end the rest are refused with a message until one ends.

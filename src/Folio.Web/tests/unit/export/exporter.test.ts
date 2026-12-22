@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { BridgeRequestError } from '../../../src/bridge/client';
 import type { ContentPolicy, ExportHtmlResult } from '../../../src/bridge/protocol';
 import { EXPORT_CSP, KATEX_FONT_NOTICE } from '../../../src/export/document';
-import { HtmlExporter, type ExportSource, type HtmlExporterOptions } from '../../../src/export/exporter';
+import { EXPORT_BLOCKS_BY_MS, HtmlExporter, type ExportSource, type HtmlExporterOptions } from '../../../src/export/exporter';
 import type { PageBlockRenderer } from '../../../src/render/asyncBlockHost';
 import type { RenderBackend } from '../../../src/render/preview';
 import { RenderTimeoutError } from '../../../src/render/renderLimit';
@@ -397,5 +397,41 @@ describe('HtmlExporter', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.folio-export-stage')).toBeNull();
     expect((await e.export(source('# b\n'))).html).toContain('<h1');
+  });
+
+  it('a file whose diagrams never get their turn is still finished before the host stops waiting (ADR 0864)', async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = performance.now();
+      const slow: RenderBackend = {
+        render: async (request) => {
+          await new Promise((r) => setTimeout(r, 80_000));
+          return renderer.render(request);
+        },
+        dispose: () => undefined,
+      };
+      const stuck: PageBlockRenderer = {
+        kind: 'mermaid',
+        mount: (_el, _signal, clock) => {
+          clock.queued();
+          return new Promise<void>(() => undefined);
+        },
+      };
+      let took = 0;
+      const run = exporter({ createBackend: () => slow, renderers: [stuck] })
+        .export(source('```mermaid\nflowchart TD\nA-->B\n```\n'))
+        .then((r) => {
+          took = performance.now() - asked;
+          return r;
+        });
+      await vi.advanceTimersByTimeAsync(120_000);
+      const result = await run;
+      expect(result.blockErrors).toBe(1);
+      expect(result.html).toContain('the blocks before it took too long');
+      expect(took).toBeGreaterThanOrEqual(EXPORT_BLOCKS_BY_MS);
+      expect(took).toBeLessThan(110_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

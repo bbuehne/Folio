@@ -12,14 +12,20 @@
  *   left in it, with their own sanitizing (their ADRs).
  *
  * Each block's state is on the element as `data-folio-block-state` (`pending`, `done`, `error`). A
- * renderer that throws, rejects or takes longer than `timeoutMs` turns its block into an inline error
- * box and counts as an error. `run` returns the result synchronously when nothing is pending (so a
- * document without async work completes exactly as before), else a promise that settles when every
- * block of that run has settled. `pending` and {@link whenSettled} expose the same state to anyone else
- * (folio-7aq.18's render-complete signal, tests). `LivePreview` keeps the preview `pending` and holds
- * `render.completed` back until the run settles, and adds the run's errors to `blockErrors`.
+ * renderer that throws, rejects or works longer than `timeoutMs` turns its block into an inline error
+ * box and counts as an error. A renderer that draws one block at a time says so through the block's clock
+ * (`blockTurn.ts`, ADR 0864): the time a block waits for others is not its work, and has its own, much longer
+ * limit (`waitMs`), so every block ends within `waitMs + timeoutMs`. A block that left the document is
+ * cancelled at the next run: its signal is aborted, so it leaves the renderer's queue, and nobody waits for it.
+ *
+ * `run` returns the result synchronously when nothing is pending (so a document without async work completes
+ * exactly as before), else a promise that settles when every block under `root` has settled, those of earlier
+ * runs too. `pending` and {@link whenSettled} expose the same state to anyone else (folio-7aq.18's
+ * render-complete signal, tests). `LivePreview` keeps the preview `pending` and holds `render.completed` back
+ * until the run settles, and adds the run's errors to `blockErrors`.
  */
 import { BLOCK_ATTRIBUTE } from './blockPolicy';
+import type { BlockClock } from './blockTurn';
 
 export const BLOCK_STATE_ATTRIBUTE = 'data-folio-block-state';
 
@@ -28,9 +34,10 @@ export interface PageBlockRenderer {
   readonly kind: string;
   /**
    * Called once for each newly mounted block element of this kind. Return nothing when done, or a
-   * promise. A rejection (or a throw) makes the block an error box with the error's message.
+   * promise. A rejection (or a throw) makes the block an error box with the error's message. `signal` is aborted when
+   * the block is no longer wanted: it left the document, or the host gave it up. `clock`: see {@link BlockClock}.
    */
-  mount(el: HTMLElement, signal: AbortSignal): void | Promise<void>;
+  mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock): void | Promise<void>;
   /**
    * True when the output bakes in the theme's colours: {@link AsyncBlockHost.rerenderThemed} then calls `mount`
    * again on the kind's finished blocks after a theme change (ADR 0293). `mount` must cope with a block it drew.
@@ -41,17 +48,20 @@ export interface PageBlockRenderer {
 export interface BlockRunResult {
   /** Blocks this run mounted. */
   readonly blocks: number;
-  /** Blocks of this run that ended as an error. */
+  /** Blocks that ended as an error: of this run, or of an earlier one that this run waited for. */
   readonly errors: number;
 }
 
 export interface AsyncBlockHostOptions {
   readonly renderers: readonly PageBlockRenderer[];
-  /** A block still pending after this long is an error (default 10 s). */
+  /** A block that works longer than this is an error (default 10 s). Waiting for other blocks does not count. */
   readonly timeoutMs?: number;
+  /** A block whose turn has not come this long after it was mounted is an error (default 5 min). */
+  readonly waitMs?: number;
 }
 
 export const DEFAULT_BLOCK_TIMEOUT_MS = 10_000;
+export const DEFAULT_BLOCK_WAIT_MS = 5 * 60_000;
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -72,6 +82,60 @@ export function showBlockError(el: HTMLElement, kind: string, text: string): voi
 /** Marks an error box the page made (not the worker), so a copy of it (patch.ts clones duplicates) is counted too. */
 export const PAGE_ERROR_ATTRIBUTE = 'data-folio-page-error';
 
+/** The two limits of one block. It counts as working from the start, until its renderer says that it waits. */
+class BlockTimer implements BlockClock {
+  readonly #kind: string;
+  readonly #workMs: number;
+  readonly #waitMs: number;
+  readonly #expired: (error: Error) => void;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #state: 'new' | 'waiting' | 'started' | 'stopped' = 'new';
+
+  constructor(kind: string, workMs: number, waitMs: number, expired: (error: Error) => void) {
+    this.#kind = kind;
+    this.#workMs = workMs;
+    this.#waitMs = waitMs;
+    this.#expired = expired;
+    this.#work();
+  }
+
+  queued(): void {
+    if (this.#state !== 'new') return;
+    this.#state = 'waiting';
+    this.#arm(this.#waitMs, `The ${this.#kind} block was not drawn: the blocks before it took too long.`);
+  }
+
+  started(): void {
+    if (this.#state !== 'waiting') return; // else the work limit runs since the mount, or the block has ended
+    this.#state = 'started';
+    this.#work();
+  }
+
+  stop(): void {
+    this.#state = 'stopped';
+    clearTimeout(this.#timer);
+  }
+
+  #work(): void {
+    this.#arm(this.#workMs, `The ${this.#kind} block did not finish rendering within ${String(this.#workMs / 1000)} s.`);
+  }
+
+  #arm(ms: number, text: string): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#expired(new Error(text));
+    }, ms);
+  }
+}
+
+/** A block whose renderer has not settled. */
+interface ActiveBlock {
+  /** Resolves true when the block ended as an error. */
+  readonly ended: Promise<boolean>;
+  /** Ends it at once, not as an error: its result is not wanted any more. */
+  readonly cancel: () => void;
+}
+
 /** The blocks of one {@link AsyncBlockHost.run} or re-render. */
 class BlockRun {
   /** Every block counted, so {@link prune} can drop the ones that left the document. */
@@ -91,7 +155,7 @@ class BlockRun {
 
   /**
    * Forgets the blocks no longer inside `root` (a cancelled progressive render mounted them, then its content went
-   * away: folio-as6). Their pending work still runs out on its own; nothing waits for it.
+   * away: folio-as6). Nothing waits for them.
    */
   prune(root: Element): void {
     for (const el of this.#els) {
@@ -115,10 +179,10 @@ class BlockRun {
 export class AsyncBlockHost {
   readonly #renderers = new Map<string, PageBlockRenderer>();
   readonly #timeoutMs: number;
-  readonly #pending = new Set<Promise<unknown>>();
+  readonly #waitMs: number;
+  readonly #active = new Map<HTMLElement, ActiveBlock>();
   /** Elements this host mounted, so a cloned element (same attributes, not mounted) is mounted too. */
   readonly #mounted = new WeakSet<Element>();
-  #controller = new AbortController();
   /** The blocks {@link mountWithin} mounted since the last {@link run}, which counts them. */
   #carry: BlockRun | undefined;
   #waiters: (() => void)[] = [];
@@ -126,37 +190,43 @@ export class AsyncBlockHost {
   constructor(options: AsyncBlockHostOptions) {
     for (const r of options.renderers) this.#renderers.set(r.kind, r);
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_BLOCK_TIMEOUT_MS;
+    this.#waitMs = options.waitMs ?? DEFAULT_BLOCK_WAIT_MS;
   }
 
   /** Blocks whose page renderer has not settled yet (all runs). */
   get pending(): number {
-    return this.#pending.size;
+    return this.#active.size;
   }
 
   /** Resolves when no block is pending (at once when none is). */
   whenSettled(): Promise<void> {
-    if (this.#pending.size === 0) return Promise.resolve();
+    if (this.#active.size === 0) return Promise.resolve();
     return new Promise((resolve) => this.#waiters.push(resolve));
   }
 
   /** Abandons pending blocks (the content was cleared): their results are ignored. */
   reset(): void {
     this.#carry = undefined;
-    this.#controller.abort();
-    this.#controller = new AbortController();
+    for (const block of [...this.#active.values()]) block.cancel();
   }
 
   /**
    * Mounts every block under `root` not mounted before. Synchronous result when nothing is left
    * pending, else a promise of it. The result also counts the blocks {@link mountWithin} mounted since the last run
-   * (or reset).
+   * (or reset), and waits for the blocks of earlier runs that are still pending: a small edit must not report the document
+   * complete while its diagrams are being drawn. Pending blocks no longer under `root` are cancelled.
    */
   run(root: Element): BlockRunResult | Promise<BlockRunResult> {
     const run = this.#carry ?? new BlockRun();
     this.#carry = undefined;
     run.prune(root);
-    const signal = this.#controller.signal;
-    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el, signal);
+    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el);
+    // After the new blocks joined their queues: a block rebuilt with the same source then keeps the place of its old copy.
+    for (const [el, block] of [...this.#active]) {
+      if (root.contains(el)) run.wait(el, block.ended);
+      else block.cancel();
+    }
+
     return run.result();
   }
 
@@ -168,15 +238,14 @@ export class AsyncBlockHost {
    */
   mountWithin(nodes: Iterable<Node>): void {
     const run = (this.#carry ??= new BlockRun());
-    const signal = this.#controller.signal;
     for (const node of nodes) {
       if (!(node instanceof Element)) continue;
-      if (node.hasAttribute(BLOCK_ATTRIBUTE)) this.#mountNew(run, node as HTMLElement, signal);
-      for (const el of node.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el, signal);
+      if (node.hasAttribute(BLOCK_ATTRIBUTE)) this.#mountNew(run, node as HTMLElement);
+      for (const el of node.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el);
     }
   }
 
-  #mountNew(run: BlockRun, el: HTMLElement, signal: AbortSignal): void {
+  #mountNew(run: BlockRun, el: HTMLElement): void {
     if (this.#mounted.has(el)) return;
     this.#mounted.add(el);
     const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
@@ -190,7 +259,7 @@ export class AsyncBlockHost {
       return;
     }
 
-    this.#mountOne(run, el, kind, renderer, signal);
+    this.#mountOne(run, el, kind, renderer);
   }
 
   /**
@@ -200,23 +269,34 @@ export class AsyncBlockHost {
    */
   rerenderThemed(root: Element): BlockRunResult | Promise<BlockRunResult> {
     const run = new BlockRun();
-    const signal = this.#controller.signal;
     for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) {
       const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
       const renderer = this.#renderers.get(kind);
       if (renderer?.themed !== true || el.getAttribute(BLOCK_STATE_ATTRIBUTE) !== 'done') continue;
       this.#mounted.add(el);
-      this.#mountOne(run, el, kind, renderer, signal);
+      this.#mountOne(run, el, kind, renderer);
     }
 
     return run.result();
   }
 
-  #mountOne(run: BlockRun, el: HTMLElement, kind: string, renderer: PageBlockRenderer, signal: AbortSignal): void {
+  #mountOne(run: BlockRun, el: HTMLElement, kind: string, renderer: PageBlockRenderer): void {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let expired: (error: Error) => void = () => undefined;
+    // Ends the wait for the renderer: rejected when a limit is reached, resolved when the block is cancelled.
+    const gaveUp = new Promise<void>((resolve, reject) => {
+      expired = reject;
+      signal.addEventListener('abort', () => {
+        resolve();
+      }, { once: true });
+    });
+    const timer = new BlockTimer(kind, this.#timeoutMs, this.#waitMs, expired);
     let result: void | Promise<void>;
     try {
-      result = renderer.mount(el, signal);
+      result = renderer.mount(el, signal, timer);
     } catch (e) {
+      timer.stop();
       showBlockError(el, kind, message(e));
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
       run.add(el, true);
@@ -225,44 +305,47 @@ export class AsyncBlockHost {
 
     run.add(el);
     if (result === undefined) {
+      timer.stop();
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
       return;
     }
 
     el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'pending');
-    run.wait(el, this.#track(el, kind, result, signal));
-  }
-
-  /** Resolves true when the block ended as an error. */
-  #track(el: HTMLElement, kind: string, work: Promise<void>, signal: AbortSignal): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new Error(`The ${kind} block did not finish rendering within ${String(this.#timeoutMs / 1000)} s.`));
-      }, this.#timeoutMs);
-    });
-    const settled = Promise.race([work, timeout]).then(
+    const ended = Promise.race([result, gaveUp]).then(
       () => {
         if (!signal.aborted) el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
         return false;
       },
       (e: unknown) => {
-        if (signal.aborted) return false;
+        if (signal.aborted) return false; // cancelled
         showBlockError(el, kind, message(e));
         el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
+        controller.abort(); // after a timeout: the renderer can drop the block's place, and draws nothing over the box
         return true;
       },
     );
-    const tracked = settled.finally(() => {
-      clearTimeout(timer);
-      this.#pending.delete(tracked);
-      if (this.#pending.size === 0) {
-        const waiters = this.#waiters;
-        this.#waiters = [];
-        for (const w of waiters) w();
-      }
-    });
-    this.#pending.add(tracked);
-    return tracked;
+    const block: ActiveBlock = {
+      ended: ended.finally(() => {
+        timer.stop();
+        this.#forget(el, block);
+      }),
+      cancel: () => {
+        timer.stop();
+        controller.abort();
+        this.#forget(el, block);
+      },
+    };
+    this.#active.set(el, block);
+    run.wait(el, block.ended);
+  }
+
+  /** `block` ended. */
+  #forget(el: HTMLElement, block: ActiveBlock): void {
+    if (this.#active.get(el) !== block) return;
+    this.#active.delete(el);
+    if (this.#active.size > 0) return;
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const w of waiters) w();
   }
 }

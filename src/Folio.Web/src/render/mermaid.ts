@@ -11,7 +11,8 @@
  *    the document's configuration kept) and initializes Mermaid with Folio's fixed site configuration and the
  *    palette read from the preview's `--folio-md-*` variables;
  * 3. renders into an off-screen work element (Mermaid's temporary DOM never enters the preview), one diagram at a
- *    time (Mermaid's configuration is global; a queue keeps renders from interleaving);
+ *    time (Mermaid's configuration is global; a queue keeps renders from interleaving). A diagram that waits in the queue
+ *    is not working yet (`BlockClock`), and leaves the queue when no block wants it any more (ADR 0864);
  * 4. turns the SVG string into DOM with the mermaid scope (`sanitizeMermaidSvg`), runs the scoped DOMPurify pass
  *    (`purifyScopeContent`), and only then adopts it into the page, next to the source (which CSS then hides).
  *
@@ -20,7 +21,8 @@
  * and counts it. A theme change re-renders finished diagrams (`themed: true`, ADR 0293).
  */
 import './mermaid.css';
-import type { PageBlockRenderer } from './asyncBlockHost';
+import { DEFAULT_BLOCK_TIMEOUT_MS, type PageBlockRenderer } from './asyncBlockHost';
+import { type BlockClock, type QueueTurn, SharedTurn } from './blockTurn';
 import { type MermaidPalette, mermaidSiteConfig, normalizePalette, paletteKey, prepareMermaidSource } from './mermaidConfig';
 import { MERMAID_ID_PREFIX } from './mermaidPolicy';
 import { sanitizeMermaidSvg } from './mermaidSvg';
@@ -38,6 +40,29 @@ export interface MermaidBlocksOptions {
   readonly load?: () => Promise<MermaidApi>;
   /** Cached diagrams (default 100). */
   readonly cacheSize?: number;
+  /** A render that takes longer gives up its place to the next diagram (default 10 s). */
+  readonly renderLimitMs?: number;
+}
+
+/**
+ * Mermaid itself also draws one diagram after the other, so a render that never ends holds back every later one, whatever
+ * Folio's queue does. When this many overdue renders are still not finished, the diagrams behind them are refused at once
+ * instead of each taking its full time; when one finishes after all, drawing goes on.
+ */
+const MAX_OVERDUE = 2;
+
+/** A diagram to draw, for one or more blocks. */
+interface Job {
+  readonly turn: QueueTurn;
+  readonly draw: () => Promise<Cached>;
+  readonly resolve: (result: Cached) => void;
+  /** Fails the job; its result is no longer in the cache, so the next mount of the diagram draws it again. */
+  readonly fail: (error: Error) => void;
+}
+
+interface Entry {
+  readonly result: Promise<Cached>;
+  readonly turn: SharedTurn;
 }
 
 type Cached = { readonly diagram: HTMLElement } | { readonly error: string };
@@ -114,9 +139,13 @@ class Lru<V> {
 
 export class MermaidBlocks {
   readonly #load: () => Promise<MermaidApi>;
-  readonly #cache: Lru<Promise<Cached>>;
+  readonly #cache: Lru<Entry>;
+  readonly #renderLimitMs: number;
   #mermaid: Promise<MermaidApi> | undefined;
-  #queue: Promise<unknown> = Promise.resolve();
+  readonly #jobs: Job[] = [];
+  #drawing = false;
+  /** Renders given up on that have not finished yet. */
+  #overdue = 0;
   #counter = 0;
   #work: HTMLElement | undefined;
   #inert: Document | undefined;
@@ -128,6 +157,7 @@ export class MermaidBlocks {
   constructor(options: MermaidBlocksOptions = {}) {
     this.#load = options.load ?? (async () => (await import('mermaid')).default);
     this.#cache = new Lru(options.cacheSize ?? 100);
+    this.#renderLimitMs = options.renderLimitMs ?? DEFAULT_BLOCK_TIMEOUT_MS;
   }
 
   get cacheSize(): number {
@@ -139,11 +169,11 @@ export class MermaidBlocks {
     return {
       kind: 'mermaid',
       themed: true,
-      mount: (el, signal) => this.#mount(el, signal),
+      mount: (el, signal, clock) => this.#mount(el, signal, clock),
     };
   }
 
-  async #mount(el: HTMLElement, signal: AbortSignal): Promise<void> {
+  async #mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock): Promise<void> {
     const source = el.querySelector(SOURCE_SELECTOR)?.textContent;
     if (source === undefined) throw new Error('The diagram source is missing.');
     const generation = (this.#generation.get(el) ?? 0) + 1;
@@ -154,16 +184,24 @@ export class MermaidBlocks {
     const key = `${paletteKey(palette)}\u0000${String(width)}\u0000${source}`;
     let entry = this.#cache.get(key);
     if (entry === undefined) {
-      // The promise is cached at once, so the same diagram twice on a page (or mounted again meanwhile) renders once.
-      const rendering = this.#enqueue(() => this.#render(source, palette, width));
-      entry = rendering;
-      this.#cache.set(key, rendering);
-      rendering.catch(() => {
-        this.#cache.delete(key); // a failed load is not cached: the next mount tries again
+      // Cached at once, so the same diagram twice on a page (or mounted again meanwhile) renders once.
+      const turn = new SharedTurn();
+      turn.join(signal, clock);
+      const result = new Promise<Cached>((resolve, reject) => {
+        const fail = (error: Error): void => {
+          if (this.#cache.get(key)?.turn === turn) this.#cache.delete(key);
+          reject(error);
+        };
+        this.#enqueue({ turn, draw: () => this.#render(source, palette, width), resolve, fail });
       });
+      entry = { turn, result };
+      this.#cache.set(key, entry);
+      this.#pump();
+    } else {
+      entry.turn.join(signal, clock);
     }
 
-    const cached = await entry;
+    const cached = await entry.result;
     if ('error' in cached) throw new Error(cached.error);
     // Superseded: the content was cleared, a newer mount of this block runs, or the host already gave up (timeout).
     if (signal.aborted || this.#generation.get(el) !== generation || el.getAttribute('data-folio-error') === 'true') return;
@@ -174,14 +212,59 @@ export class MermaidBlocks {
     else previous.replaceWith(diagram);
   }
 
-  /** Runs `job` after every earlier render: Mermaid's configuration and id counters are global. */
-  #enqueue<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.#queue.then(job, job);
-    this.#queue = run.then(
-      () => undefined,
-      () => undefined,
+  /** `job` runs after every earlier one: Mermaid's configuration and id counters are global. */
+  #enqueue(job: Job): void {
+    this.#jobs.push(job);
+    job.turn.queued();
+    job.turn.signal.addEventListener(
+      'abort',
+      () => {
+        const at = this.#jobs.indexOf(job);
+        if (at < 0) return; // being drawn: it keeps its place, and the result is cached
+        this.#jobs.splice(at, 1);
+        job.fail(new Error('The diagram is no longer needed.'));
+      },
+      { once: true },
     );
-    return run;
+  }
+
+  #pump(): void {
+    while (!this.#drawing) {
+      const job = this.#jobs.shift();
+      if (job === undefined) return;
+      if (this.#overdue >= MAX_OVERDUE) {
+        job.fail(new Error('The diagram was not drawn: diagrams before it are still being drawn and do not finish.'));
+        continue;
+      }
+
+      this.#draw(job);
+    }
+  }
+
+  #draw(job: Job): void {
+    this.#drawing = true;
+    job.turn.started();
+    let overdue = false;
+    const timer = setTimeout(() => {
+      overdue = true;
+      this.#overdue++;
+      this.#work?.remove(); // the late render keeps its element; the next one gets its own
+      this.#work = undefined;
+      job.fail(new Error(`The diagram did not finish rendering within ${String(this.#renderLimitMs / 1000)} s.`));
+      this.#drawing = false;
+      this.#pump();
+    }, this.#renderLimitMs);
+    const done = (): void => {
+      if (overdue) {
+        this.#overdue--;
+        return;
+      }
+
+      clearTimeout(timer);
+      this.#drawing = false;
+      this.#pump();
+    };
+    job.draw().then(job.resolve, job.fail).finally(done);
   }
 
   async #render(source: string, palette: MermaidPalette, width: number): Promise<Cached> {

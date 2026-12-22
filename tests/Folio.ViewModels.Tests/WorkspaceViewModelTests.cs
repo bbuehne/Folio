@@ -5,6 +5,7 @@ using Folio.Core.Workspace;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.Shell;
+using Folio.ViewModels.Tests.Editor;
 using Folio.ViewModels.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -221,38 +222,44 @@ public sealed class WorkspaceViewModelTests : IDisposable
     [Fact]
     public async Task Folder_changes_from_the_change_monitor_update_the_tree_live_and_keep_expansion()
     {
-        using var source = new FakeFolderChangeSource();
-        var service = new ExternalChangeService(
-            source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, null, NullLogger.Instance, null, null, startReader: false);
-        _t.App.AttachChangeMonitor(service);
-        Write("docs/a.md");
-        WorkspaceViewModel workspace = await OpenAsync();
-        WorkspaceItemViewModel docs = workspace.Items[0];
-        docs.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        // On one thread, as in the app: two events arrive one after the other, and the second can come while the first one's re-list ends.
+        // On pool threads it was then lost (CI run 51171908643), which one thread rules out.
+        using var ui = new TestUiThread();
+        await ui.RunAsync(async () =>
+        {
+            using var source = new FakeFolderChangeSource();
+            var service = new ExternalChangeService(
+                source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, null, NullLogger.Instance, null, null, startReader: false);
+            _t.App.AttachChangeMonitor(service);
+            Write("docs/a.md");
+            WorkspaceViewModel workspace = await OpenAsync();
+            WorkspaceItemViewModel docs = workspace.Items[0];
+            docs.IsExpanded = true;
+            await workspace.WhenIdleAsync(Ct);
 
-        (string watchedRoot, Func<string, bool>? exclude, _) = Assert.Single(source.FolderWatches);
-        Assert.Equal(_root, watchedRoot);
-        Assert.True(exclude!(Path.Combine(_root, "node_modules")));
-        Assert.False(exclude(Path.Combine(_root, "docs")));
+            (string watchedRoot, Func<string, bool>? exclude, _) = Assert.Single(source.FolderWatches);
+            Assert.Equal(_root, watchedRoot);
+            Assert.True(exclude!(Path.Combine(_root, "node_modules")));
+            Assert.False(exclude(Path.Combine(_root, "docs")));
 
-        // An agent writes a new file into docs/ and another at the root.
-        string created = Write("docs/agent-report.md");
-        string atRoot = Write("summary.md");
-        await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), created, FolderEntryChangeKind.Created, false));
-        await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), atRoot, FolderEntryChangeKind.Created, false));
-        await workspace.WhenIdleAsync(Ct);
+            // An agent writes a new file into docs/ and another at the root.
+            string created = Write("docs/agent-report.md");
+            string atRoot = Write("summary.md");
+            await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), created, FolderEntryChangeKind.Created, false));
+            await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), atRoot, FolderEntryChangeKind.Created, false));
+            await workspace.WhenIdleAsync(Ct);
 
-        Assert.Same(docs, workspace.Items[0]);
-        Assert.True(docs.IsExpanded);
-        Assert.Equal(["a.md", "agent-report.md"], Names(docs.Children));
-        Assert.Equal(["docs", "summary.md"], Names(workspace.Items));
+            Assert.Same(docs, workspace.Items[0]);
+            Assert.True(docs.IsExpanded);
+            Assert.Equal(["a.md", "agent-report.md"], Names(docs.Children));
+            Assert.Equal(["docs", "summary.md"], Names(workspace.Items));
 
-        // ... and deletes one.
-        File.Delete(created);
-        await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), created, FolderEntryChangeKind.Deleted, false));
-        await workspace.WhenIdleAsync(Ct);
-        Assert.Equal(["a.md"], Names(docs.Children));
+            // ... and deletes one.
+            File.Delete(created);
+            await service.DeliverAsync(new FolderEntryChange(DateTimeOffset.UtcNow, PathPolicy.Normalize(_root), created, FolderEntryChangeKind.Deleted, false));
+            await workspace.WhenIdleAsync(Ct);
+            Assert.Equal(["a.md"], Names(docs.Children));
+        });
     }
 
     /// <summary>Applies the disk's state to the tree as the folder watch would, and returns the collection changes it took.</summary>

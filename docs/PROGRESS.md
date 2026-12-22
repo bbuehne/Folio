@@ -4066,3 +4066,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: waiting for another build of the same LaTeX document ends after 6 minutes with a message. Test: `TectonicCompilerTests` with a held lock and a test clock.
 - Built: the Explorer preview process ends previews whose pane no longer exists, so its idle exit works when Explorer ended without unloading. Test: `PreviewHandlerUnitTests` with a pane window that is destroyed.
 - Not verified: a real Explorer or preview host that ends (not tried on purpose); a really suspended `folio --wait`; Windows really refusing a pipe instance.
+
+### M9: every use of a picture counts in copies and exports (folio-927.11, ADR 0601 and 0622 amendments)
+
+- Built: the size limits of the HTML export (256 MiB) and of the pictures in a copy's RTF (32 MB) count a picture at every place that shows it, since its data is written there each time. Uses past the limit are left out as before: alt text, named in the export's message, and for a copy in the log. A GIF, SVG or WebP no longer uses up the copy's limit.
+- Tests: `HtmlExportImagesTests`, `RichClipboardTests`.
+- Checked, no change needed: the export of an HTML document already counts each use.
+- Left as it was: a copy does not show a message about pictures left out of the RTF (only the alt text shows it).

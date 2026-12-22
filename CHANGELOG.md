@@ -20,6 +20,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **A suspended or stuck `folio --wait` no longer keeps Folio from closing.** (folio-927.10, ADR 0041)
 - **A PDF build no longer waits without end** when another program or a stopped Folio keeps the document's build folder in use. After 6 minutes it says so and you can compile again. (folio-927.10, ADR 0202)
 - **The Explorer preview's helper process ends when Explorer has gone**, also when Explorer was closed or restarted while a preview was shown. (folio-927.10, ADR 0736)
+- **Copy as Rich Text and HTML export stay within their size limits when one picture is used many times.** Each use now counts. Uses past the limit show the picture's alternative text, and the export's message lists them. (folio-927.11, ADR 0601, ADR 0622)
 
 ## [0.9.15] - 2026-12-21
 

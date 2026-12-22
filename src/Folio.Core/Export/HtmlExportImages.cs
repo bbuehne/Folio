@@ -38,12 +38,15 @@ public sealed record HtmlExportImagesResult(string Html, int Embedded, int Missi
 /// <item>nothing else: any other URL, a malformed or repeated token, or a token that is not exactly once in the file as an
 /// <c>src</c> value is not embedded. Every token left over is removed, so the file never refers to one.</item>
 /// </list>
-/// The same URL is read once. The embedded total is capped at <see cref="MaxTotalBytes"/>; images past it are left out.
+/// The same URL is read once. The embedded total is capped at <see cref="MaxTotalBytes"/>, each use of an image counted (the
+/// file holds its data each time); images past it are left out.
 /// </summary>
 public static partial class HtmlExportImages
 {
-    /// <summary>The most image bytes one export embeds (before base64).</summary>
+    /// <summary>The most image bytes one export embeds (before base64; an image used twice counts twice).</summary>
     public const long MaxTotalBytes = 256L * 1024 * 1024;
+
+    private const string LimitReached = "the export's image size limit was reached";
 
     /// <summary>The token shape the page writes (<c>src/export/assemble.ts</c>).</summary>
     [GeneratedRegex("^folio-export-image-[0-9a-f]{32}-[0-9]{1,6}$", RegexOptions.CultureInvariant)]
@@ -54,11 +57,20 @@ public static partial class HtmlExportImages
     private static partial Regex AnyTokenSource();
 
     /// <summary>Replaces the tokens of <paramref name="html"/> with the images of <paramref name="images"/>. Reads files and the network.</summary>
-    public static async Task<HtmlExportImagesResult> EmbedAsync(
+    public static Task<HtmlExportImagesResult> EmbedAsync(
         string html,
         IReadOnlyList<ExportImage> images,
         HtmlExportImageSources sources,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        EmbedAsync(html, images, sources, MaxTotalBytes, cancellationToken);
+
+    /// <summary>As the public overload, with the limit given (tests).</summary>
+    internal static async Task<HtmlExportImagesResult> EmbedAsync(
+        string html,
+        IReadOnlyList<ExportImage> images,
+        HtmlExportImageSources sources,
+        long maxTotalBytes,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(images);
@@ -66,7 +78,7 @@ public static partial class HtmlExportImages
 
         var problems = new List<string>();
         var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
-        var cache = new Dictionary<string, (string? DataUrl, string? Problem)>(StringComparer.Ordinal);
+        var cache = new Dictionary<string, (string? DataUrl, string? Problem, long Bytes)>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         long total = 0;
         int embedded = 0;
@@ -84,16 +96,19 @@ public static partial class HtmlExportImages
                 continue;
             }
 
-            if (!cache.TryGetValue(url, out (string? DataUrl, string? Problem) entry))
+            if (!cache.TryGetValue(url, out (string? DataUrl, string? Problem, long Bytes) entry))
             {
-                (string? dataUrl, string? problem, long bytes) = await ReadAsync(url, sources, MaxTotalBytes - total, cancellationToken).ConfigureAwait(false);
-                total += bytes;
-                entry = (dataUrl, problem);
+                entry = await ReadAsync(url, sources, maxTotalBytes - total, cancellationToken).ConfigureAwait(false);
                 cache[url] = entry;
+            }
+            else if (entry.DataUrl is not null && entry.Bytes > maxTotalBytes - total)
+            {
+                entry = (null, LimitReached, 0); // it fitted before; the file would hold it once more
             }
 
             if (entry.DataUrl is { } value)
             {
+                total += entry.Bytes; // every use: the file has the picture's data each time
                 replacements[token] = value;
                 embedded++;
             }
@@ -143,7 +158,7 @@ public static partial class HtmlExportImages
                 bytes = await SharedFile.ReadUpToAsync(file.Path!, DocumentFolderFiles.MaxFileBytes + 1, cancellationToken).ConfigureAwait(false);
                 if (bytes.LongLength > DocumentFolderFiles.MaxFileBytes)
                 {
-                    return (null, "the export's image size limit was reached", 0);
+                    return (null, LimitReached, 0);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -188,7 +203,7 @@ public static partial class HtmlExportImages
 
         if (bytes.LongLength > budget)
         {
-            return (null, "the export's image size limit was reached", 0);
+            return (null, LimitReached, 0);
         }
 
         return ($"data:{type};base64,{Convert.ToBase64String(bytes)}", null, bytes.LongLength);

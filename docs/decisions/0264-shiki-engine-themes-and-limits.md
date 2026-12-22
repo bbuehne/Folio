@@ -48,3 +48,16 @@ multi-theme output.
 
 - Revisit the 100,000-character limit with real documents; it trades colour for worker time.
 - A grammar whose regexes the JS engine cannot translate highlights partially rather than failing.
+
+## Amendment 2026-12-22 (folio-0rg): a line gets 3 s, not Shiki's default of 500 ms
+
+Shiki stops colouring a line after `tokenizeTimeLimit` (default 500 ms) and shows the rest of it in one colour. It counts
+elapsed time, so on a PC busy enough to keep the worker waiting, `const x = 1;` came out as one piece, and that result stayed
+until the block was rendered again. Seen twice in 16 test runs under artificial CPU load; no user has reported it.
+
+`HIGHLIGHT_LINE_LIMIT_MS` is now 3,000. The limit stays, because it saves the rest of a document from one line that a grammar
+handles very badly: without it such a line could use up the time limit of the whole render (ADR 0862), and the document would
+not show at all. The cost: such a line now takes up to 3 s instead of 0.5 s, in the worker, so typing is not held up; ten of
+them would use up the 30 s a small document gets. No such line is known with the bundled grammars.
+
+**Platforms.** Page TypeScript only, the same everywhere. No stored data, no platform service.

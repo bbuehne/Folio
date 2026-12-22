@@ -26,6 +26,12 @@ import type { HighlighterCore, LanguageRegistration, ThemeRegistration, ThemedTo
 export const HIGHLIGHT_MAX_CHARS = 100_000;
 /** Lines longer than this are not tokenized (Shiki's `tokenizeMaxLineLength`). */
 export const HIGHLIGHT_MAX_LINE = 2_000;
+/**
+ * A line whose highlighting takes longer than this keeps the colours found so far (Shiki's `tokenizeTimeLimit`, ADR 0264).
+ * It counts elapsed time, not work: with Shiki's default of 500 ms an ordinary line lost its colours when the PC was so busy
+ * that the worker had to wait (folio-0rg). The render as a whole has its own limit (ADR 0862).
+ */
+export const HIGHLIGHT_LINE_LIMIT_MS = 3_000;
 
 type Loader = () => Promise<{ default: LanguageRegistration[] }>;
 
@@ -254,6 +260,7 @@ export class CodeHighlighter {
       lang: grammar,
       themes: { light: THEMES.sl, dark: THEMES.sd, [THEMES.sh]: THEMES.sh },
       tokenizeMaxLineLength: HIGHLIGHT_MAX_LINE,
+      tokenizeTimeLimit: HIGHLIGHT_LINE_LIMIT_MS,
     });
     // codeToTokensWithThemes keys variants by the names given above: normalise to theme names.
     const rendered = lines.map((line) =>

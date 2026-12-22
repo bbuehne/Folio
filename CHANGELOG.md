@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-22
+
 ### Added
 - **You can change keyboard shortcuts.** Settings > Keyboard lists every command. Search by name or by key, then choose Change and press the new keys, or remove or reset a shortcut. If the key belongs to another command, Folio says which one and asks. Changes work at once in every window and open tab, and menus and tooltips show the new keys. Keys that would get in the way of typing or of Windows are refused with the reason. (folio-cb6, ADR 0866)
 

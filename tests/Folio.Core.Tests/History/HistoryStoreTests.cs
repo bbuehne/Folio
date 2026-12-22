@@ -669,6 +669,10 @@ public sealed class HistoryStoreTests : IDisposable
         HistoryStore recorder = Store();
         HistoryStore collector = Store(new HistoryOptions { MaxVersionsPerFile = 1 });
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        // A pass starts as soon as a record is done, so it runs against the read and the next record. Without the wait the
+        // collector takes its lock again at once: on a slow disk a record, which looks every 25 ms, may not get in for the 30 s
+        // it waits at most (folio-304). Folio's own passes are far apart.
+        using var newRecord = new SemaphoreSlim(1);
         int passes = 0;
         // Every anomaly is collected with its reason (folio-304: a one-off failure here left no message to go on).
         var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -677,6 +681,20 @@ public sealed class HistoryStoreTests : IDisposable
             {
                 while (!stop.IsCancellationRequested)
                 {
+                    try
+                    {
+                        await newRecord.WaitAsync(stop.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    while (newRecord.Wait(0, CancellationToken.None))
+                    {
+                        // One pass for all records since the last one.
+                    }
+
                     HistoryMaintenanceResult pass = await collector.MaintainAsync(CancellationToken.None);
                     if (pass.Status != HistoryMaintenanceStatus.Done)
                     {
@@ -691,6 +709,7 @@ public sealed class HistoryStoreTests : IDisposable
         for (int i = 0; i < 150; i++)
         {
             HistoryRecordResult recorded = await Record(recorder, _docA, $"content {i % 4}", time: Start.AddSeconds(i));
+            newRecord.Release();
             if (recorded.Status != HistoryRecordStatus.Stored)
             {
                 failures.Enqueue($"record {i}: {recorded.Status} ({recorded.Reason})");
@@ -709,6 +728,7 @@ public sealed class HistoryStoreTests : IDisposable
         await collecting;
 
         Assert.Empty(failures);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{passes} collection passes during 150 records");
         Assert.True(passes > 0, "the collector never ran");
 
         // The end state is checked after a pass that reported no failures. A pass may leave a file another program holds for a

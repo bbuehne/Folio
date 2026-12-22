@@ -16,7 +16,7 @@ position and syncs it with the editor.
 | `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it, one request at a time, each with a time limit (ADR 0862). |
 | `renderLimit.ts` | The time limit of a render, and the pauses before a stopped document is tried again (ADR 0862). DOM-free. |
 | `renderParts.ts` | A large worker answer in parts of at most `PART_CHARS` serialized characters, one page task each, and their reassembly (folio-3h5, ADR 0807). |
-| `fontWarmup.ts` | Lays out a hidden sample of the preview's text styles once when the page is idle, so the first render pays less for first font use (folio-3h5). |
+| `fontWarmup.ts` | Lays out a hidden sample of the preview's text styles, each with Latin and other scripts, in parts when the page is idle, so the first render maps no font file (folio-3h5). |
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
 | `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |

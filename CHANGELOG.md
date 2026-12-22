@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- **The first Markdown document appears with less delay when its headings or bold text contain emoji or non-Latin text.** The fonts for these are now loaded while the preview is idle, not when the text is first shown. (folio-3h5, ADR 0807)
+
 ## [0.9.16] - 2026-12-22
 
 ### Fixed

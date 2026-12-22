@@ -321,3 +321,64 @@ entirely, but changes model and view-state handling; not done.
 companion (WKWebView, ADR 0842): the lazy scroll check is plain DOM and behaves the same. `performance.measure` with a
 start and end option is supported by current WebKit; the warm-up records it only when `performance.measure` exists. The
 Long Animation Frame entries the spec reads are Chromium-only; the spec runs in Edge only.
+
+## Sixth addendum (folio-3h5 fourth pass, 2026-12-22): the slow frame is the first slice's, and the font warm-up missed the bold and italic fallback fonts
+
+**Symptom.** Main CI run 50954525646 (documentation-only commit): longest task 1109 ms, starting 2992 ms after the mode
+switch; one 1119 ms frame with a `Worker.onmessage` of 10 ms (forced layout 0) and 1108 ms of style and layout; longest key
+input delay 44 ms; first shown 25 of 11,535 nodes; font warm-up run 879 ms before the mode switch, for 180 ms.
+
+**Which frame it is.** The first slice's, not the last. The worker message that ends the answer resolves the render, and
+the patch runs its first slice in that same task (`workerBackend.ts`, `startPatch`): 10 ms is that slice (8 ms budget). The
+spec saw 25 nodes when its probe came back after 1121 ms, and no key waited, because keys are pressed only once blocks show.
+A trace of the whole render (4x) agrees that nothing lays out the whole article at the end: every batch frame lays out about
+630 to 1,020 dirty objects, the last one 101 of 67,899. The frame out of line is the first: 80 objects in 50 ms, against
+29 ms for the 691 objects after it. Runs 50392429731 (16 nodes shown, input delay 89 ms) and 50427767038 (its 711 ms frame:
+23 nodes, one 10 ms worker message) have the same shape.
+
+**What it does.** 48 of those 50 ms are text shaping, and most of that is fonts: the layout mapped four font files (Segoe
+UI, Arial, Times New Roman, Segoe UI Emoji), although the warm-up had finished. Keeping the warm-up's sample in the page,
+or forcing a garbage collection, changed nothing, so the fonts had not been dropped. They were other fonts: the warm-up
+showed Arabic, Chinese, Japanese, Korean and emoji only in regular body text, and the browser looks a fallback up per weight
+and slant. Laying out one style and script at a time after the warm-up showed it: the first emoji in `strong` maps the four
+files above in bold, the first Japanese word there Microsoft YaHei in bold, `em` the same in italic plus Tahoma, inline code
+Cascadia Code. The e2e document starts with a heading that has an emoji and an Arabic word.
+
+**Why it takes a second on the runner is inferred, not traced.** Mapping a file and looking up a font wait for the disk and
+for the browser process, which CPU throttling does not slow, so no throttled run here reproduced it. What
+supports it: in five CI runs the log has another slow frame, most likely Monaco's first drawing of the document, with 105
+to 1333 ms of forced layout; traced here, Monaco's layout after opening the document also maps three font files, and takes
+8 ms. (The failing run has one more frame, 319 ms with no forced layout, that this does not explain.)
+
+**Change** (`fontWarmup.ts`). Every weight, slant and heading size and the code styles now show the other scripts too. The
+sample is laid out in 84 small parts, each mapping two font files at most here: first the families the browser goes through
+for a character it has not found, each alone, then each group of scripts. An idle callback lays out parts while it has at
+least 15 ms of idle time left, and always one, so a part that waits for a cold file ends its task. The order is body text,
+bold, headings, inline code, italic, code tokens, bold italic. A first version with 13 larger parts was dropped: in the e2e
+spec most of them ran after the mode switch, where one part mapping five cold files could have been the next long task.
+
+**Check.** `tests/e2e/fontWarmup.spec.ts` traces a first render of a short document with those scripts in every style, and
+asserts that no font is looked up by family and no font file is mapped between the mode switch and the frame after
+render-complete. It counts, it does not time. With the other scripts in body text only it fails: it listed 22 font lookups with the earlier sample, 9 with the new parts
+reduced to Latin text.
+`slicedRender.spec.ts` is unchanged, its 400 ms limit included.
+
+**Result** (Edge, 4x, the 1.5 MiB document; two runs before, two after):
+| | Before | After |
+|---|---|---|
+| First slice's layout, 80 objects | 47, 55 ms | 7, 8 ms |
+| Font files mapped in it | 4 | 0 |
+| Font files mapped in the whole render | not counted | 0 |
+| Warm-up, unthrottled | one task of about 80 ms | 84 parts, 15 ms at most, about 330 ms together |
+
+**Limits.** The cost moves, it does not go away: a runner with cold fonts pays it in the idle parts, and a part that maps
+a cold file can itself be long there, also after the mode switch: in the e2e spec here body text and bold were done before
+it, the rest within about 720 ms after it, while the worker rendered. A render that starts before the parts it needs have
+run still pays for them. Characters whose fallback font is none of the sample's (other scripts)
+are not covered. Monaco's own first use of fonts is not changed. That the CI failure ends is not proven until CI has run
+this for a while.
+
+**Platforms.** Page TypeScript only; no host, bridge or Core change. Windows (WebView2, same engine as Edge): as measured.
+macOS and the iOS companion (WKWebView, ADR 0842): without `requestIdleCallback` each part is a `setTimeout(0)` task of its
+own; the fallback fonts there are Apple's, and the cost was not measured. The check reads Chromium trace events, so it runs
+in Edge only.

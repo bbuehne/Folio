@@ -1,17 +1,18 @@
 /**
  * Lays out a hidden sample of the preview's text styles once, while the page is idle, so the first render of a document
- * pays less for the browser's first use of its fonts (folio-3h5, ADR 0807 fourth addendum).
+ * does not pay for the browser's first use of its fonts (folio-3h5, ADR 0807 fourth and sixth addenda).
  *
  * In Edge traces of the e2e document's first render (CPU throttled 4x), the frame after the first slice was one layout of
  * only 80 layout objects that took 82 to 110 ms: nearly all of it text shaping that loaded fonts for the first time
  * (`FontCache::GetFontPlatformData`, `FontDataManager` mapping font files, `FontCache::FallbackFontForCharacter`). Later
  * documents on the same page did not pay it. Laying out this sample first brought that frame's style and layout, for the
- * first 4,000 characters of the document, from 114 to 130 ms to 51 to 59 ms (4x, three runs each); the rest is fallback
- * fonts for the size and weight combinations the sample does not cover. The cost moves to an idle task after the page
+ * first 4,000 characters of the document, from 114 to 130 ms to 51 to 59 ms (4x, three runs each). The rest was fallback
+ * fonts in weights and slants the sample showed only Latin text in. It now shows every script in each of them, and a first
+ * render of such text maps no font file (tests/e2e/fontWarmup.spec.ts). The cost moves to idle tasks after the page
  * starts; it is not removed.
  *
  * The sample is app markup built with `createElement`, never user content; it is outside the preview pane (which may be
- * `display: none`), invisible, out of the accessibility tree and removed in the same task.
+ * `display: none`), invisible, out of the accessibility tree, and each part is removed in the task that added it.
  */
 
 /**
@@ -27,12 +28,82 @@ const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).
  * Japanese, Korean and emoji. The e2e document has accented Latin, Arabic, Japanese and an emoji; its first frame mapped
  * Segoe UI Emoji (12.9 MB) among five font files, with 15 fallback lookups (44 ms of a 67 ms layout at 4x).
  */
-const SCRIPTS =
-  'é ü ï ß ñ ç ø å Œ – — … “ ” ‘ ’ « » • · → ← ↑ ↓ ↩ ✓ ✗ © ® ™ € £ ¥ ° ± × ÷ ≤ ≥ ≠ ∞ αβγ Ωμπ ' +
-  'Привет עברית العربية हिन्दी ไทย 中文简体 繁體中文 日本語のかなカナ 한국어 📄 ✅ ⚠️ 🙂 🚀 👍';
+const SCRIPTS = [
+  'é ü ï ß ñ ç ø å Œ – — … “ ” ‘ ’ « » • · © ® ™ € £ ¥ ° ± × ÷ αβγ Ωμπ Привет עברית',
+  '📄 ✅ ⚠️ 🙂 🚀 👍',
+  'العربية',
+  '日本語のかなカナ 中文简体 繁體中文',
+  '한국어',
+  'हिन्दी ไทย',
+  '→ ← ↑ ↓ ↩ ✓ ✗ ≤ ≥ ≠ ∞',
+];
 
-/** The preview styles whose fonts the sample uses: body text, bold, italic, headings, inline and block code, a table. */
-function sample(doc: Document, paneClass: string): HTMLElement {
+type Add = (parent: HTMLElement, tag: string, className?: string) => HTMLElement;
+
+/** One task of the warm-up: elements with text for the sample article. */
+type Part = (article: HTMLElement, add: Add) => void;
+
+/** Builds the element of one text style in the article and returns it. */
+type Style = (article: HTMLElement, add: Add) => HTMLElement;
+
+/**
+ * The parts for a style with font files of its own (a weight, slant or family). The other scripts belong in each of them,
+ * not only in body text: the browser looks a fallback font up per weight and slant, and maps a separate file for each.
+ * With them in body text only, the first heading with an emoji still mapped four files in the first frame of the render
+ * (folio-3h5, ADR 0807 sixth addendum).
+ *
+ * Mapping a file that is not in memory yet can take long, so a part maps about one: first the families the browser goes
+ * through for a character it has not found (`families`), each alone, then each group of scripts.
+ */
+function typefaceParts(style: Style, families: readonly string[]): Part[] {
+  return [
+    ...families.map((family): Part => (article, add) => {
+      const el = style(article, add);
+      el.style.fontFamily = family;
+      el.textContent = ASCII;
+    }),
+    ...[ASCII, ...SCRIPTS].map((text): Part => (article, add) => {
+      style(article, add).textContent = text;
+    }),
+  ];
+}
+
+/** The families of `--folio-md-font` and `--folio-md-mono` that Windows has, and the browser's own last resort. */
+const BODY_FAMILIES = ["'Segoe UI'", 'Arial', "'Times New Roman'"];
+const MONO_FAMILIES = ["'Cascadia Code'", 'Consolas', "'Courier New'"];
+
+/** A highlighted code block (code.css), whose tokens can be italic (`fi`) and semibold (`fb`). */
+const token = (cls: string): Style => (article, add) => add(add(add(article, 'pre', 'folio-code'), 'code'), 'span', cls);
+
+/** The whole sample, the most common styles first. */
+const PARTS: readonly Part[] = [
+  ...typefaceParts((article, add) => add(article, 'p'), BODY_FAMILIES),
+  ...typefaceParts((article, add) => add(add(article, 'p'), 'strong'), BODY_FAMILIES),
+  // Headings use the bold files at sizes of their own.
+  ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag): Part => (article, add) => {
+    add(article, tag).textContent = [ASCII, ...SCRIPTS].join(' ');
+  }),
+  ...typefaceParts((article, add) => add(add(article, 'p'), 'code'), MONO_FAMILIES),
+  // Styles that differ only in size, and the font of the code toolbar's button.
+  (article, add) => {
+    add(add(article, 'p'), 'small').textContent = ASCII;
+    add(add(article, 'pre'), 'code').textContent = ASCII;
+    const row = add(add(add(article, 'table'), 'tbody'), 'tr');
+    add(row, 'th').textContent = ASCII;
+    add(row, 'td').textContent = ASCII;
+    add(add(article, 'pre', 'folio-code'), 'button', 'folio-code-button').textContent = ASCII;
+  },
+  ...typefaceParts((article, add) => add(add(article, 'p'), 'em'), BODY_FAMILIES),
+  ...typefaceParts(token('fi'), MONO_FAMILIES),
+  ...typefaceParts(token('fb'), MONO_FAMILIES),
+  ...typefaceParts((article, add) => add(add(add(article, 'p'), 'strong'), 'em'), BODY_FAMILIES),
+];
+
+/** How many measures ({@link FONT_WARMUP_MEASURE}) a finished warm-up has recorded. */
+export const FONT_WARMUP_PARTS = PARTS.length;
+
+/** One part of the sample in a hidden host with the preview pane's classes. */
+function sample(doc: Document, paneClass: string, part: Part): HTMLElement {
   const host = doc.createElement('div');
   host.className = paneClass;
   host.setAttribute('aria-hidden', 'true');
@@ -41,59 +112,50 @@ function sample(doc: Document, paneClass: string): HTMLElement {
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:640px;height:auto;overflow:hidden;visibility:hidden;pointer-events:none;contain:layout paint;';
   const article = doc.createElement('article');
   article.className = 'folio-markdown';
-  const add = (parent: HTMLElement, tag: string, text?: string): HTMLElement => {
+  part(article, (parent, tag, className) => {
     const el = doc.createElement(tag);
-    if (text !== undefined) el.textContent = text;
+    if (className !== undefined) el.className = className;
     parent.appendChild(el);
     return el;
-  };
-
-  for (const tag of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) add(article, tag, ASCII);
-  const p = add(article, 'p', `${ASCII} ${SCRIPTS}`);
-  for (const tag of ['strong', 'em', 'code', 'a', 'small']) add(p, tag, ASCII);
-  add(add(p, 'strong'), 'em', ASCII);
-  add(add(article, 'pre'), 'code', ASCII);
-  // A highlighted code block (code.css): italic and semibold tokens in the monospace font, and its toolbar's button font.
-  const pre = add(article, 'pre');
-  pre.className = 'folio-code';
-  const code = add(pre, 'code', ASCII);
-  for (const cls of ['fi', 'fb']) add(code, 'span', ASCII).className = cls;
-  add(pre, 'button', ASCII).className = 'folio-code-button';
-  const row = add(add(add(article, 'table'), 'tbody'), 'tr');
-  add(row, 'th', ASCII);
-  add(row, 'td', ASCII);
-  add(add(article, 'blockquote'), 'p', ASCII);
-  add(add(article, 'ul'), 'li', ASCII);
+  });
   host.appendChild(article);
   return host;
 }
 
 /**
- * The User Timing measure each warm-up records (folio-3h5): when it ran and how long it took, so a slow first frame on a
+ * The User Timing measure each part of the warm-up records (folio-3h5): when it ran and how long it took, so a slow first frame on a
  * CI runner can be told apart from a warm-up that had not run yet (the e2e spec prints it).
  */
 export const FONT_WARMUP_MEASURE = 'folio-font-warmup';
 
-/** Lays the sample out once (forced), then removes it. Returns the time it took, for tests and diagnostics. */
-export function warmPreviewFonts(pane: HTMLElement, now: () => number = () => performance.now()): number {
+/** Lays one part of the sample out once (forced), then removes it. */
+function warmPart(pane: HTMLElement, part: Part): void {
   const doc = pane.ownerDocument;
-  const markStart = performance.now();
-  const start = now();
-  const host = sample(doc, pane.className);
+  const start = performance.now();
+  const host = sample(doc, pane.className, part);
   doc.body.appendChild(host);
   host.getBoundingClientRect(); // forces style and layout, so the text is shaped (and its fonts looked up) now
   host.remove();
-  const elapsed = now() - start;
-  if (typeof performance.measure === 'function') performance.measure(FONT_WARMUP_MEASURE, { start: markStart, end: performance.now() });
-  return elapsed;
+  if (typeof performance.measure === 'function') performance.measure(FONT_WARMUP_MEASURE, { start, end: performance.now() });
 }
 
-/** Runs {@link warmPreviewFonts} when the page is next idle (at the latest after `timeoutMs`). */
-export function warmPreviewFontsWhenIdle(pane: HTMLElement, timeoutMs = 1000): void {
+/** An idle callback goes on with the next part while at least this much of its idle time is left. */
+const MIN_IDLE_MS = 15;
+
+/**
+ * Warms the preview's fonts in idle callbacks (each at the latest after `timeoutMs`), so input and the document's opening
+ * are served in between: a callback lays out parts while it has idle time left, and at least one. Resolves after the last.
+ */
+export async function warmPreviewFontsWhenIdle(pane: HTMLElement, timeoutMs = 1000): Promise<void> {
   const view = pane.ownerDocument.defaultView;
-  const run = (): void => {
-    warmPreviewFonts(pane);
-  };
-  if (view !== null && typeof view.requestIdleCallback === 'function') view.requestIdleCallback(run, { timeout: timeoutMs });
-  else setTimeout(run, 0);
+  const idle = (): Promise<IdleDeadline | undefined> =>
+    new Promise((resolve) => {
+      if (view !== null && typeof view.requestIdleCallback === 'function') view.requestIdleCallback(resolve, { timeout: timeoutMs });
+      else setTimeout(() => { resolve(undefined); }, 0);
+    });
+  let deadline: IdleDeadline | undefined;
+  for (const part of PARTS) {
+    if (deadline === undefined || deadline.timeRemaining() < MIN_IDLE_MS) deadline = await idle();
+    warmPart(pane, part);
+  }
 }

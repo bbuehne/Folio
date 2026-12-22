@@ -2998,6 +2998,18 @@ icon, UI test and screenshots are folio-q81.2.
   remain single tasks. Detaching the hidden editor's model in Rendered mode would stop Monaco's callbacks during the render
   but changes model and view-state handling; not done.
 
+### slicedRender over 400 ms a fourth time: the font warm-up missed bold and italic fallback fonts (folio-3h5 fourth pass, ADR 0807 sixth addendum)
+
+- Evidence: CI run 50954525646: 1119 ms frame, 1108 ms of it style and layout. It is the frame of the first slice (25 nodes),
+  not a layout of the whole article at the end; the last frames of a traced render lay out under 1,100 objects each.
+- Cause found locally by count: that first layout mapped four font files after the warm-up had finished, because the warm-up
+  showed emoji, Arabic and CJK text only in regular weight. That these files are what took a second on the runner is inferred.
+- Built: `fontWarmup.ts` shows the other scripts in every weight, slant, heading size and code style, in 84 small parts run in idle time.
+  First slice's layout at 4x 47 and 55 ms before, 7 and 8 ms after; font files mapped in it 4 before, 0 after.
+- Tests: `tests/e2e/fontWarmup.spec.ts` (new; no font file mapped during a first render; fails on the old coverage),
+  `fontWarmup.test.ts` 4 (was 2). `slicedRender.spec.ts` unchanged, limit still 400 ms. `pnpm run ci` passed (Vitest 2142); full Playwright suite 420 passed (`--workers=2`).
+- Known limits: the font cost moves to idle time; Monaco's first drawing still loads its own fonts; CI has not run this yet.
+
 ### Folder rescan no longer reports a subtree deleted when one folder cannot be listed (folio-pfn, ADR 0340 amendment folio-pfn)
 - Built: `IFileSystemAccess.EnumerateTree` returns `TreeListing` (entries plus `Unlisted` folders). The physical listing no longer
   uses `IgnoreInaccessible = true` (which listed an access-denied folder as empty); a folder that fails to list is gone only if

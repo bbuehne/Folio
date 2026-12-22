@@ -155,6 +155,7 @@ public static class SettingsCatalog
         new("print", "Print and PDF", ""),
         new("integration", "Windows integration", ""),
         new("connections", "Connections", "\uE71B"),
+        new("keyboard", "Keyboard", "\uE765"),
         new("about", "Updates and about", "", Separated: true),
     ];
 
@@ -180,6 +181,7 @@ public static class SettingsCatalog
         new("integration.commandLine", "Command line"),
         new("integration.explorer", "File Explorer"),
         new("connections.connectors", "Connections"),
+        new("keyboard.shortcuts", "Keyboard shortcuts"),
         new("about.updates", "Updates"),
         new("about.file", "Settings file"),
         new("about.keyboard", "Keyboard"),
@@ -227,7 +229,7 @@ public static class SettingsCatalog
             "dark mode light mode color colour appearance high contrast",
             s => Choice(ThemeChoices, s.Theme)) with { Glyph = "" },
         Value("editor.zoom", "appearance", "appearance.size", "Document zoom",
-            "How large documents are shown in every view. Ctrl+= and Ctrl+- zoom one tab; Ctrl+0 returns it here.",
+            "How large documents are shown in every view. View, Zoom In and Zoom Out change one tab; Reset Zoom returns it here.",
             "content zoom accessibility text size magnify bigger smaller",
             s => Percent(s.Editor.Zoom)) with { Glyph = "" },
         Value("display.interfaceScale", "appearance", "appearance.size", "Interface size",
@@ -264,7 +266,7 @@ public static class SettingsCatalog
             "default view mode rendered split raw",
             s => Choice(DefaultViewModeChoices, s.View.DefaultMode)) with { Glyph = "" },
         Switch("history.enabled", "files", "files.history", "Keep local history",
-            "Keeps a copy of each open file when it opens, when another program changes it, and when you save. View, Local History (Ctrl+Alt+H) shows them.",
+            "Keeps a copy of each open file when it opens, when another program changes it, and when you save. View, Local History shows them.",
             "history versions backup snapshot agent restore previous undo", s => s.History.Enabled) with { Glyph = "" },
         Value("history.maxAgeDays", "files", "files.history", "Keep versions for",
             "Older versions are removed.", "history days age retention",
@@ -394,6 +396,12 @@ public static class SettingsCatalog
             "toast notification windows urgent high priority inbox alert popup action center", s => s.Connections.InboxToasts)
             with { Glyph = "\uEA8F", InstalledOnly = true },
 
+        // ---- Keyboard (ADR 0866) ----
+        Value("keyboard.shortcuts", "keyboard", "keyboard.shortcuts", "Shortcut of each command",
+            "Choose a command, then Change and press the new keys. Changes work at once in every window.",
+            "keys keybindings key bindings hotkeys shortcuts rebind remap accelerator customize",
+            s => s.Keyboard.Shortcuts.Count switch { 0 => "Defaults", 1 => "1 changed", int n => n.ToString(Culture) + " changed" }) with { Glyph = "\uE765" },
+
         // ---- Updates and about ----
         Action("#version", "about", "about.updates", "Version",
             "Check for updates now runs the same check as Help, Check for Updates.", "version about release update") with { Glyph = "" },
@@ -403,6 +411,6 @@ public static class SettingsCatalog
         Action("#settingsFile", "about", "about.file", "settings.json",
             "Every setting is stored here. Anything without a control can be set in the file.", "json file reset path folder") with { Glyph = "" },
         Action("#shortcuts", "about", "about.keyboard", "Keyboard shortcuts",
-            "The Command Palette lists every command with its shortcut.", "keys keybindings hotkeys shortcuts command palette") with { Glyph = "" },
+            "The Command Palette lists every command with its shortcut. The Keyboard page changes them.", "keys keybindings hotkeys shortcuts command palette") with { Glyph = "" },
     ];
 }

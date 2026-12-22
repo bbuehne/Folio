@@ -261,7 +261,7 @@ public sealed record EditorSettings
 }
 
 /// <summary>
-/// A key chord the page forwards as <c>command.invoke</c> instead of handling it (ADR 0025). <c>chord</c> is <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyP</c>.
+/// A key chord the page forwards as <c>command.invoke</c> instead of handling it (ADR 0025). <c>chord</c> is <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyP</c>. An empty <c>commandId</c> leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866).
 /// </summary>
 public sealed record ForwardedShortcut
 {
@@ -327,6 +327,15 @@ public sealed record ThemeCustomCssPayload
 {
     [JsonPropertyName("css")]
     public required string Css { get; init; }
+}
+
+/// <summary>
+/// <c>shortcuts.changed</c> (H-&gt;W event, M9): the user changed keyboard shortcuts (ADR 0866). Carries the whole table and replaces the one from <c>bridge.hello</c>, so it can be applied twice or after a newer hello without harm.
+/// </summary>
+public sealed record ShortcutsChangedPayload
+{
+    [JsonPropertyName("forwardedShortcuts")]
+    public required IReadOnlyList<ForwardedShortcut> ForwardedShortcuts { get; init; }
 }
 
 /// <summary>

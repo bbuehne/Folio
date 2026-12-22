@@ -108,6 +108,9 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("connections.claudeSessions", s => s.Connections.ClaudeSessions, (s, v) => s with { Connections = s.Connections with { ClaudeSessions = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("connections.inboxToasts", s => s.Connections.InboxToasts, (s, v) => s with { Connections = s.Connections with { InboxToasts = v } }, Parsers.Bool, Writers.Bool));
 
+        // One value for all commands: command ids contain dots, so they are names inside this object and never parts of the path (ADR 0866).
+        list.Add(new SettingDescriptor<ShortcutOverrides>("keyboard.shortcuts", s => s.Keyboard.Shortcuts, (s, v) => s with { Keyboard = s.Keyboard with { Shortcuts = v } }, ShortcutOverrides.TryParse, ShortcutOverrides.ToJson));
+
         return list;
     }
 

@@ -399,7 +399,7 @@
                                         CommandParameter="{Binding}"
                                         AutomationProperties.AutomationId="CloseTabButton"
                                         AutomationProperties.Name="{Binding Title, StringFormat='Close {0}'}"
-                                        ToolTip="Close tab (Ctrl+W, middle click)" />
+                                        ToolTip="{DynamicResource CloseTabToolTip}" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding ExternalChange.WatchModeDiffersFromDefault}" Value="True">
@@ -456,7 +456,7 @@
                                  Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
                     <StackPanel>
                         <TextBlock Text="No document is open" FontSize="20" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                        <TextBlock Text="New file: Ctrl+N     Open file: Ctrl+O     Open folder: File &gt; Open Folder"
+                        <TextBlock Text="{DynamicResource EmptyWindowHint}"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    HorizontalAlignment="Center" />
                     </StackPanel>
@@ -541,7 +541,7 @@
                     <Button x:Name="StatusZoomButton" Style="{StaticResource StatusButtonStyle}"
                             AutomationProperties.AutomationId="StatusZoom"
                             AutomationProperties.Name="{Binding ZoomDisplay, StringFormat='Zoom: {0}'}"
-                            ToolTip="Reset zoom (Ctrl+0)"
+                            ToolTip="{DynamicResource ResetZoomToolTip}"
                             Content="{Binding ZoomDisplay}"
                             Visibility="{Binding IsZoomed, Converter={StaticResource VisibleWhen}}" />
                     <!-- The tab's watch mode (ADR 0838, q49): a click opens Live, Monitored, Static (code-behind builds the menu). -->

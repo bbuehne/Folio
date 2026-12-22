@@ -407,6 +407,16 @@ public sealed record FolioSettings
 
     /// <summary>Out-of-process connectors (ADR 0841, 0844).</summary>
     public ConnectionSettings Connections { get; init; } = new();
+
+    /// <summary>The user's own keyboard shortcuts (ADR 0866).</summary>
+    public KeyboardSettings Keyboard { get; init; } = new();
+}
+
+/// <summary>Keyboard shortcuts (ADR 0866).</summary>
+public sealed record KeyboardSettings
+{
+    /// <summary>What the user changed, by command id (<c>keyboard.shortcuts</c>). Default empty: every command has its default shortcut.</summary>
+    public ShortcutOverrides Shortcuts { get; init; } = ShortcutOverrides.Empty;
 }
 
 /// <summary>

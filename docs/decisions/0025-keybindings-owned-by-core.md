@@ -44,3 +44,9 @@ later must behave the same (SPEC 3.2).
 - SPEC 3.2, 5.3, 5.10
 - ARCHITECTURE 6.6 (`bridge.hello`, `command.invoke`), section 11 item 12
 - Beads: folio-72m.2, folio-72m.15, folio-7aq.1, folio-7aq.3
+
+## Amendment 2026-12-22 (folio-cb6): how overrides are stored and sent
+
+Overrides are built (ADR 0866). They are the setting `keyboard.shortcuts`, an object of differences from the defaults. Open pages do
+not learn of a change through `settings.changed`, as written above, but through the event `shortcuts.changed`, which carries the whole
+table. The list the host checks `command.invoke` against is the table in effect, not the one it gave the page when it loaded.

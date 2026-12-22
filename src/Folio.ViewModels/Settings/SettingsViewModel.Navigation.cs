@@ -314,6 +314,11 @@ public sealed partial class SettingsViewModel
 
     private Task ResetRowAsync(SettingRowViewModel row)
     {
+        if (row.Info.Key == ShortcutsKey && Shortcuts is { } shortcuts && !_disposed)
+        {
+            return shortcuts.ResetAllAsync(); // many shortcuts at once: asks first
+        }
+
         if (row.Info.Key is { } key && !_disposed)
         {
             ResetKeys([key]);
@@ -364,6 +369,16 @@ public sealed partial class SettingsViewModel
 
     private void ResetKeys(string[] keys)
     {
+        if (Shortcuts is { } shortcuts && keys.Contains(ShortcutsKey))
+        {
+            // Entries of commands this Folio does not know are not ours to remove (ADR 0866).
+            keys = [.. keys.Where(k => k != ShortcutsKey)];
+            if (!CommitShortcuts(shortcuts.WithoutKnown) || keys.Length == 0)
+            {
+                return;
+            }
+        }
+
         SettingsUpdateResult result = _store.ResetToDefault(keys);
         SaveError = result.Success ? null : result.Error;
         Reload();

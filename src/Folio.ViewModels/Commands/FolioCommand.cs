@@ -12,6 +12,7 @@ public sealed class FolioCommand : ObservableObject, ICommand
 {
     private readonly Func<object?, CancellationToken, Task> _execute;
     private readonly Func<bool> _canExecute;
+    private string? _shortcut;
 
     /// <summary>Creates a command.</summary>
     /// <param name="id">Stable dotted id such as <c>file.save</c>; never shown, never localized.</param>
@@ -41,6 +42,7 @@ public sealed class FolioCommand : ObservableObject, ICommand
         DisplayName = displayName;
         Category = category;
         DefaultGesture = defaultGesture;
+        _shortcut = defaultGesture;
         _execute = execute;
         _canExecute = canExecute ?? (() => true);
     }
@@ -57,8 +59,24 @@ public sealed class FolioCommand : ObservableObject, ICommand
     /// <summary>Group name for the palette.</summary>
     public string Category { get; }
 
-    /// <summary>Default shortcut such as <c>Ctrl+Shift+S</c>, or null. Users override it through settings.</summary>
+    /// <summary>
+    /// The shortcut this command ships with, such as <c>Ctrl+Shift+S</c>, or null. Only the resolver and the Keyboard settings page read
+    /// it; everything that binds, forwards or shows a shortcut reads <see cref="Shortcut"/> (ADR 0866).
+    /// </summary>
     public string? DefaultGesture { get; }
+
+    /// <summary>
+    /// The window-wide shortcut in effect now: the user's, else <see cref="DefaultGesture"/>, or null for none (ADR 0866). Set by the
+    /// registry on the UI thread, which then raises <see cref="ICommandRegistry.ShortcutsChanged"/> once for all commands.
+    /// </summary>
+    public string? Shortcut
+    {
+        get => _shortcut;
+        internal set => SetProperty(ref _shortcut, value);
+    }
+
+    /// <summary>The shortcut to show for this command: <see cref="Shortcut"/>, else the one that works in one part of the window.</summary>
+    public string? ShownShortcut => _shortcut ?? ScopedGesture;
 
     /// <summary>
     /// A shortcut that works only while one part of the window has the keyboard (<c>F2</c> while the folder tree has

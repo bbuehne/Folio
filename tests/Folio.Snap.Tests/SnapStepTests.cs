@@ -344,7 +344,7 @@ public sealed class SnapStepTests : IDisposable
         [
             .. SnapManifest.SettingKinds.Select(kind => new KeyValuePair<string, JsonElement>(
                 kind.Key,
-                JsonDocument.Parse(kind.Value switch { "bool" => "true", "int" => "14", "watchMode" => "\"live\"", _ => "1.5" }).RootElement)),
+                JsonDocument.Parse(kind.Value switch { "bool" => "true", "int" => "14", "watchMode" => "\"live\"", "object" => "{}", _ => "1.5" }).RootElement)),
         ];
 
         SnapFiles.WriteSettings(all, data, "all settings");

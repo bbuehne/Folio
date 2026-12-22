@@ -6,7 +6,7 @@ Contents: [Open files](#open-files) · [Views](#views) · [Live reload and chang
 
 A note on words: a **tab** is one open file. A **workspace** is a folder you opened, shown as a tree on the left. The **Command Palette** (Ctrl+Shift+P) lists every command and its shortcut, so you can find anything by typing part of its name.
 
-The menus are File, Edit, View, **Changes** (watching files that other programs change), Tools, Window and Help. **Help > User Guide** (F1) opens this guide in Folio, Help > Getting Started a short introduction, and Help > Keyboard Shortcuts the Command Palette with only the commands that have a shortcut.
+The menus are File, Edit, View, **Changes** (watching files that other programs change), Tools, Window and Help. **Help > User Guide** (F1) opens this guide in Folio, Help > Getting Started a short introduction, and Help > Keyboard Shortcuts the Command Palette with only the commands that have a shortcut. This guide names the shortcuts Folio comes with; you can change them (see [Settings](#settings)).
 
 ## Open files
 
@@ -320,7 +320,7 @@ Print and PDF use a light theme by default, even when the document is shown dark
 
 Open Settings with Ctrl+Comma or Tools > Settings. Pages are on the left. The search box (Ctrl+F or Ctrl+E) finds a setting by name or description and shows matches from every page. Each changed setting has a mark and a reset button. "Changed only" lists settings that differ from the default. "Reset this page" restores a whole page after it shows you what will change. Esc clears the search, then closes the window. Settings apply at once. Folio stores them in `settings.json`; the link "Open settings.json" opens it. Edits you make to that file apply while Folio runs.
 
-There are eight pages. This is the Appearance page:
+There are ten pages. This is the Appearance page:
 
 ![The Appearance page of the Settings window](screenshots/m8/settings-appearance-light.png)
 
@@ -333,6 +333,8 @@ There are eight pages. This is the Appearance page:
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
 | **Windows integration** | Offer Folio for Markdown, HTML, LaTeX, and text and config files in Open with, make Folio the default for Markdown, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
+| **Connections** | Claude Code sessions, and notifications from the Inbox. |
+| **Keyboard** | Every command with its shortcut (see below). |
 | **Updates and about** | The version, Check for updates now, What's new in this version (the release notes in a read-only tab), check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
 
 When an update is offered, Release Notes opens what changed in a read-only tab and Release Page opens the GitHub release in your browser. After you choose Restart and Update or Install When Folio Closes, a bar under the menu shows the download's progress. Cancel download stops it: nothing is installed, and you can check again later. If the download fails, the bar and a message say so. After an update, Folio shows "What's new" once in a bar under the menu; the same notes are under Settings > Updates and about.
@@ -346,6 +348,16 @@ The search box finds settings from every page. "Changed only" lists what differs
 In a narrow window the page list becomes a drop-down:
 
 ![The Settings window when it is narrow](screenshots/m8/settings-narrow-light.png)
+
+**Change a keyboard shortcut.** Settings > Keyboard lists every command with its shortcut. Type part of a name, or a key such as Ctrl+S, to find one.
+
+![The Keyboard page of the Settings window](screenshots/m9/settings-keyboard-light.png)
+
+- **Change** (also Enter or a double click in the list) waits for the new keys. Press them, or Escape to cancel. If another command has them, Folio says which one; **Move it here** takes them from it.
+- **Remove** (also Delete in the list) leaves the command without a shortcut. It stays in the menus and the Command Palette.
+- **Reset** brings back the shortcut Folio comes with. **Reset all** does so for every command, after a question.
+
+A shortcut needs Ctrl or Alt, or a function key. Folio refuses keys that Windows or text boxes need, and says so when a key does something in the editor that you would lose. Commands marked "Fixed", such as Copy and Paste, cannot be changed. The changes are in `settings.json` under `keyboard.shortcuts`; `"none"` means removed.
 
 **Your own preview stylesheet.** Put CSS in a file named `preview.css` in `%APPDATA%\Folio`, then turn on Settings > Preview > Use my preview stylesheet. It applies to rendered Markdown.
 

@@ -69,6 +69,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private readonly List<TaskCompletionSource> _renderWaiters = [];
 
     private BridgeEndpoint? _endpoint;
+    private IReadOnlyList<ForwardedShortcut>? _pageShortcuts; // the table the page has, null when this session does not know
     private IContentPolicyTarget? _policyTarget;
     private IPreviewPictureSource? _pictures;
     private IBlockRenderSurface? _surface;
@@ -201,6 +202,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _context.ThemeChanged += OnThemeChanged;
         _context.SettingsChanged += OnSettingsChanged;
         _context.CustomCssChanged += OnCustomCssChanged;
+        _context.ForwardedShortcutsChanged += OnForwardedShortcutsChanged;
     }
 
     private void OnEndpointPageGone(object? sender, EventArgs e) => Post(OnPageGone);
@@ -212,7 +214,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     {
         ArgumentNullException.ThrowIfNull(hello);
         await _dispatcher.InvokeAsync(ResetForPageLoad).ConfigureAwait(false);
-        return _context.CreateHelloResult();
+        HelloResult result = _context.CreateHelloResult();
+        Volatile.Write(ref _pageShortcuts, result.ForwardedShortcuts);
+        return result;
     }
 
     /// <summary>
@@ -273,7 +277,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         await _dispatcher.InvokeAsync(() => policyApplied = UpdateContentPolicyAsync(sendToPage: false, force: true)).ConfigureAwait(false);
         await policyApplied!.ConfigureAwait(false);
         DocOpenPayload? payload = null;
-        await _dispatcher.InvokeAsync(() => payload = BuildOpenPayload()).ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(Volatile.Read(ref _pageShortcuts), _context.ForwardedShortcuts))
+            {
+                SendShortcuts(); // changed while the page was loading, or a spare page this session did not greet (ADR 0866)
+            }
+
+            payload = BuildOpenPayload();
+        }).ConfigureAwait(false);
         return payload!;
     }
 
@@ -501,6 +513,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
         _context.CustomCssChanged -= OnCustomCssChanged;
+        _context.ForwardedShortcutsChanged -= OnForwardedShortcutsChanged;
         _context.ContentSettingsChanged -= OnContentSettingsChanged;
         foreach ((_, TaskCompletionSource signal) in _versionWaiters)
         {
@@ -1481,6 +1494,24 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);
 
     private void OnCustomCssChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeCustomCss, new ThemeCustomCssPayload { Css = _context.CustomCss });
+
+    private void OnForwardedShortcutsChanged(object? sender, EventArgs e) => SendShortcuts();
+
+    /// <summary>
+    /// Gives the page the whole current table (ADR 0866). A page that is still loading has no use for it: it is compared with the table in
+    /// its hello before its document opens (<see cref="CreateOpenPayloadAsync"/>).
+    /// </summary>
+    private void SendShortcuts()
+    {
+        if (_disposed || _endpoint is not { IsReady: true })
+        {
+            return;
+        }
+
+        IReadOnlyList<ForwardedShortcut> shortcuts = _context.ForwardedShortcuts;
+        Volatile.Write(ref _pageShortcuts, shortcuts);
+        Send(BridgeMessages.ShortcutsChanged, new ShortcutsChangedPayload { ForwardedShortcuts = shortcuts });
+    }
 
     private void OnSettingsChanged(object? sender, EventArgs e)
     {

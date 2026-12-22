@@ -349,6 +349,10 @@
                             <Setter TargetName="Control" Property="HorizontalAlignment" Value="Left" />
                             <Setter TargetName="Control" Property="Margin" Value="0,10,0,0" />
                         </Trigger>
+                        <!-- A list as wide as the card (the Keyboard page). -->
+                        <Trigger Property="HorizontalContentAlignment" Value="Stretch">
+                            <Setter TargetName="Control" Property="HorizontalAlignment" Value="Stretch" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

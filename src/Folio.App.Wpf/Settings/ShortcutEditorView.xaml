@@ -1,0 +1,104 @@
+<UserControl x:Class="Folio.App.Wpf.Settings.ShortcutEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls">
+    <!-- DataContext: ShortcutEditorViewModel (ADR 0866). The list of commands, and under it the buttons for the selected one. While a
+         shortcut is recorded the keyboard is on Cancel and the window gives every key to HandleKey. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Folio;component/Themes/SettingsControls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Quieter text of a row; on the selection it takes the row's own colour, which is readable there. -->
+            <Style x:Key="QuietText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock Text="{Binding ProblemsText}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Visibility="{Binding HasProblems, Converter={StaticResource VisibleWhen}}"
+                   AutomationProperties.AutomationId="Shortcuts_Problems" controls:LiveAnnounce.Setting="Polite" />
+        <Grid>
+            <TextBox x:Name="SearchBox" MinHeight="32" VerticalContentAlignment="Center" Padding="8,0"
+                     Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.AutomationId="Shortcuts_Search" AutomationProperties.Name="Find a command or key"
+                     AutomationProperties.HelpText="A command's name, or keys such as Ctrl+S." />
+            <TextBlock Text="Find a command or key" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                       Visibility="{Binding Text.IsEmpty, ElementName=SearchBox, Converter={StaticResource VisibleWhen}}" />
+        </Grid>
+        <TextBlock Text="{Binding Summary}" Style="{StaticResource SettingsNoteText}" Margin="0,6,0,4"
+                   AutomationProperties.AutomationId="Shortcuts_Summary" controls:LiveAnnounce.Setting="Polite" />
+        <ListBox x:Name="CommandList" Height="280" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                 HorizontalContentAlignment="Stretch" KeyboardNavigation.TabNavigation="Once"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                 PreviewMouseWheel="OnListMouseWheel" KeyDown="OnListKeyDown"
+                 AutomationProperties.AutomationId="Shortcuts_List" AutomationProperties.Name="Commands and shortcuts"
+                 AutomationProperties.HelpText="Enter changes the shortcut of the selected command. Delete removes it.">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="8,5" />
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, StringFormat=Shortcut_{0}}" />
+                    <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                    <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick" />
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" MinWidth="110" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Category}" Style="{StaticResource QuietText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding Note}" Margin="8,0" FontStyle="Italic" Style="{StaticResource QuietText}"
+                                   Visibility="{Binding HasNote, Converter={StaticResource VisibleWhen}}" />
+                        <TextBlock Grid.Column="3" Text="{Binding ShortcutText}" Margin="8,0,0,0" TextAlignment="Right" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <!-- What is asked or happened: always there, so that it is announced and the buttons do not jump. -->
+        <StackPanel MinHeight="40" Margin="0,8,0,4">
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="Shortcuts_Status" controls:LiveAnnounce.Setting="Polite" />
+            <TextBlock Text="{Binding ErrorText}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
+                       Visibility="{Binding ErrorText, Converter={StaticResource VisibleWhen}}"
+                       AutomationProperties.AutomationId="Shortcuts_Error" controls:LiveAnnounce.Setting="Assertive" />
+        </StackPanel>
+        <DockPanel LastChildFill="False">
+            <WrapPanel DockPanel.Dock="Left" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
+                <Button x:Name="ChangeButton" Content="Change..." Padding="12,4" Margin="0,0,8,0" MinWidth="88" Command="{Binding ChangeCommand}"
+                        AutomationProperties.AutomationId="Shortcuts_Change" AutomationProperties.Name="Change shortcut"
+                        AutomationProperties.HelpText="{Binding SelectedRow.AccessibleName}" />
+                <Button Content="Remove" Padding="12,4" Margin="0,0,8,0" MinWidth="88" Command="{Binding RemoveCommand}"
+                        AutomationProperties.AutomationId="Shortcuts_Remove" AutomationProperties.Name="Remove shortcut"
+                        AutomationProperties.HelpText="{Binding SelectedRow.AccessibleName}" />
+                <Button Content="Reset" Padding="12,4" Margin="0,0,8,0" MinWidth="88" Command="{Binding ResetCommand}"
+                        AutomationProperties.AutomationId="Shortcuts_Reset" AutomationProperties.Name="Reset shortcut to default"
+                        AutomationProperties.HelpText="{Binding SelectedRow.AccessibleName}" />
+            </WrapPanel>
+            <WrapPanel DockPanel.Dock="Left" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}">
+                <Button Content="{Binding AcceptText}" Padding="12,4" Margin="0,0,8,0" MinWidth="88" Command="{Binding AcceptCommand}"
+                        Visibility="{Binding IsAsking, Converter={StaticResource VisibleWhen}}"
+                        AutomationProperties.AutomationId="Shortcuts_Accept" AutomationProperties.HelpText="{Binding StatusText}" />
+                <Button x:Name="CancelButton" Content="Cancel" Padding="12,4" Margin="0,0,8,0" MinWidth="88" Command="{Binding CancelCommand}"
+                        LostKeyboardFocus="OnCancelLostFocus"
+                        AutomationProperties.AutomationId="Shortcuts_Cancel" AutomationProperties.HelpText="{Binding StatusText}" />
+            </WrapPanel>
+            <Button DockPanel.Dock="Right" Content="Reset all..." Padding="12,4" MinWidth="88" Command="{Binding ResetAllCommand}"
+                    AutomationProperties.AutomationId="Shortcuts_ResetAll" AutomationProperties.Name="Reset all shortcuts" />
+        </DockPanel>
+    </StackPanel>
+</UserControl>

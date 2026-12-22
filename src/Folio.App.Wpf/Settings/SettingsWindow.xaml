@@ -652,9 +652,21 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- ================= Updates and about ================= -->
-                    <StackPanel Visibility="{Binding Pages[8].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_about">
+                    <!-- ================= Keyboard (folio-cb6, ADR 0866) ================= -->
+                    <StackPanel Visibility="{Binding Pages[8].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_keyboard">
                         <TextBlock Text="{Binding Pages[8].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
+                        <StackPanel Visibility="{Binding Groups[keyboard.shortcuts].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[keyboard.shortcuts].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[keyboard.shortcuts]}" IsStacked="True" HorizontalContentAlignment="Stretch" DescriptionAutomationId="Setting_ShortcutsHint">
+                                <s:ShortcutEditorView x:Name="ShortcutEditor" DataContext="{Binding Shortcuts}"
+                                                      Visibility="{Binding Converter={StaticResource VisibleWhen}}" />
+                            </s:SettingCard>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- ================= Updates and about ================= -->
+                    <StackPanel Visibility="{Binding Pages[9].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_about">
+                        <TextBlock Text="{Binding Pages[9].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel Visibility="{Binding Groups[about.updates].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[about.updates].Heading}" Style="{StaticResource SettingsGroupHeading}" />
                             <s:SettingCard Row="{Binding Rows[#version]}">
@@ -703,7 +715,7 @@
                             <s:SettingCard Row="{Binding Rows[#shortcuts]}">
                                 <Button Content="Show keyboard shortcuts" Padding="12,4" Command="{Binding ShowKeyboardShortcutsCommand}"
                                         AutomationProperties.AutomationId="Settings_ShowShortcuts"
-                                        AutomationProperties.HelpText="Opens the Command Palette (Ctrl+Shift+P)." />
+                                        AutomationProperties.HelpText="Opens the Command Palette." />
                             </s:SettingCard>
                         </StackPanel>
                     </StackPanel>

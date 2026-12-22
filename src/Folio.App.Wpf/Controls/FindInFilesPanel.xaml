@@ -97,7 +97,7 @@
                 <ToggleButton DockPanel.Dock="Right" MinWidth="28" Height="28" Padding="4,0" Margin="0,0,2,0" FontSize="12"
                               FontFamily="{StaticResource PanelIconFont}" Content="&#xE8AB;" IsChecked="{Binding IsReplaceVisible}"
                               AutomationProperties.AutomationId="FindToggleReplace" AutomationProperties.Name="Show Replace"
-                              ToolTip="Show Replace (Ctrl+Shift+H)" />
+                              ToolTip="{DynamicResource ShowReplaceToolTip}" />
                 <TextBlock Text="Find in Files" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
 

@@ -122,6 +122,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         InitializeExcludedFolders();
         InitializeLinkSites();
         InitializeConnections();
+        InitializeShortcuts();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
         _store.DiagnosticsChanged += OnStoreDiagnosticsChanged;
@@ -714,6 +715,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         ExcludedFolders?.NotifyCanEditChanged();
         LinkSites?.Sync();
         LinkSites?.NotifyCanEditChanged();
+        Shortcuts?.Sync();
         RefreshRows();
         OnPropertyChanged(string.Empty);
     }

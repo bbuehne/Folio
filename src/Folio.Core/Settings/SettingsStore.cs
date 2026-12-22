@@ -32,7 +32,12 @@ namespace Folio.Core.Settings;
 public sealed class SettingsStore : IDisposable
 {
     private const string MissingHash = "<missing>";
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    // People read and edit this file: "Ctrl+S", not "Ctrl\u002BS" (ADR 0866). The relaxed encoder only stops escaping what matters inside HTML.
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private readonly string _filePath;
     private readonly string _directory;

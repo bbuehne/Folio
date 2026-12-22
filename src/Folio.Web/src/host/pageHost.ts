@@ -134,6 +134,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('theme.customCss', (payload) => {
     options.onCustomCss?.(payload.css);
   });
+  client.on('shortcuts.changed', (payload) => {
+    options.onShortcuts?.(payload.forwardedShortcuts);
+  });
   client.on('settings.changed', (payload) => {
     session.setSettings(payload);
     options.onSettings?.(payload);
@@ -176,7 +179,7 @@ export interface PageHostOptions {
   edit?: (payload: EditorEditPayload) => EditorEditResult;
   /** Handles `render.report` (folio-8mi, ADR 0713); without it the page does not register it. Throws `not_found` for another document. */
   renderReport?: (payload: RenderReportPayload) => RenderReportResult;
-  /** Receives the forwarded-shortcut table from `bridge.hello`. */
+  /** Receives the whole forwarded-shortcut table from `bridge.hello` and every `shortcuts.changed` (ADR 0866); it replaces the one before. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */
   onEditorAction?: (payload: EditorActionPayload) => void;
@@ -192,12 +195,18 @@ export interface PageHostOptions {
 
 /** Registers the handlers, performs the handshake, then applies the host's theme and settings. */
 export async function startPageHost(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): Promise<HelloResult> {
-  registerDocumentHandlers(client, session, options);
+  // A table that arrives before the lines below ran is newer than the one in hello (ADR 0866).
+  const newer: { table?: HelloResult['forwardedShortcuts'] } = {};
+  const onShortcuts: PageHostOptions['onShortcuts'] = (shortcuts) => {
+    newer.table = shortcuts;
+    options.onShortcuts?.(shortcuts);
+  };
+  registerDocumentHandlers(client, session, { ...options, onShortcuts });
   const hello = await client.connect();
   session.setTheme(hello.theme);
   session.setSettings(hello.settings);
   options.onSettings?.(hello.settings);
-  options.onShortcuts?.(hello.forwardedShortcuts);
+  if (newer.table === undefined) options.onShortcuts?.(hello.forwardedShortcuts);
   options.onCustomCss?.(hello.customCss ?? '');
   return hello;
 }

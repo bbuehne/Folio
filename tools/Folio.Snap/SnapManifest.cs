@@ -694,6 +694,7 @@ internal sealed partial class SnapManifest
         ["fileAssociations.markdown"] = "bool",
         ["fileAssociations.html"] = "bool",
         ["fileAssociations.askToMakeDefault"] = "bool",
+        ["keyboard.shortcuts"] = "object", // changed shortcuts (folio-cb6)
     };
 
     private static readonly string[] WatchModeNames = ["live", "monitored", "static"];
@@ -722,13 +723,14 @@ internal sealed partial class SnapManifest
             bool valid = kind switch
             {
                 "bool" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                "object" => value.ValueKind == JsonValueKind.Object,
                 "int" => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
                 "watchMode" => value.ValueKind == JsonValueKind.String && WatchModeNames.Contains(value.GetString()!, StringComparer.Ordinal),
                 _ => value.ValueKind == JsonValueKind.Number,
             };
             if (!valid)
             {
-                throw new SnapException($"{where}: setting '{key}' needs {(kind == "bool" ? "true or false" : kind == "int" ? "a whole number" : kind == "watchMode" ? "\"live\", \"monitored\" or \"static\"" : "a number")}.");
+                throw new SnapException($"{where}: setting '{key}' needs {(kind == "bool" ? "true or false" : kind == "object" ? "an object" : kind == "int" ? "a whole number" : kind == "watchMode" ? "\"live\", \"monitored\" or \"static\"" : "a number")}.");
             }
 
             result.Add(new KeyValuePair<string, JsonElement>(key, value.Clone()));

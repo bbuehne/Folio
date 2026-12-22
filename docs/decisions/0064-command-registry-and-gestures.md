@@ -55,3 +55,8 @@ and an enabled state. Core's settings schema has no keybinding table yet.
 which closes the focused window through the system menu (`MainWindow.OnClosing` -> `WindowViewModel.CloseAsync`, with the
 unsaved-changes prompt). Exit stays on the File menu. `file.closeWindow` (Ctrl+Shift+W) is the same action by command.
 No separate `window.close` id was added: it would duplicate `file.closeWindow`. Not verified by real key input (ADR 0072).
+
+## Amendment 2026-12-22 (folio-cb6): the shortcut in effect
+
+A command has a `Shortcut` besides its `DefaultGesture`: the gesture in effect after the user's changes (ADR 0866). Menus, key
+bindings, tooltips, the palette and the pages read `Shortcut` and follow `ICommandRegistry.ShortcutsChanged`.

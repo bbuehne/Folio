@@ -28,6 +28,7 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(HelloPayload))]
 [JsonSerializable(typeof(HelloResult))]
 [JsonSerializable(typeof(ThemeCustomCssPayload))]
+[JsonSerializable(typeof(ShortcutsChangedPayload))]
 [JsonSerializable(typeof(DocOpenPayload))]
 [JsonSerializable(typeof(ContentPolicy))]
 [JsonSerializable(typeof(DocOpenResult))]

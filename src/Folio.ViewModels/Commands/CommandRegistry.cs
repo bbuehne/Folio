@@ -1,3 +1,5 @@
+using Folio.Core.Settings;
+
 namespace Folio.ViewModels.Commands;
 
 /// <summary>What happened when a command was invoked by id.</summary>
@@ -30,6 +32,16 @@ public interface ICommandRegistry
 
     /// <summary>Re-evaluates every command's enabled state and notifies listeners of each.</summary>
     void NotifyAllEnabledChanged();
+
+    /// <summary>The user's shortcuts as last applied, and what of them could not be used (ADR 0866).</summary>
+    ResolvedShortcuts Shortcuts { get; }
+
+    /// <summary>
+    /// Raised on the UI thread after the <see cref="FolioCommand.Shortcut"/> of one or more commands, or the problems, changed: once per
+    /// change, when all commands already have their new value. Whoever binds, forwards or shows shortcuts listens to this and reads
+    /// all of them again.
+    /// </summary>
+    event EventHandler? ShortcutsChanged;
 }
 
 /// <summary>The default <see cref="ICommandRegistry"/>.</summary>
@@ -37,6 +49,7 @@ public sealed class CommandRegistry : ICommandRegistry
 {
     private readonly Dictionary<string, FolioCommand> _byId = new(StringComparer.Ordinal);
     private IReadOnlyList<FolioCommand>? _sorted;
+    private ShortcutOverrides _overrides = ShortcutOverrides.Empty;
 
     /// <summary>Shows a command failure (from <see cref="System.Windows.Input.ICommand.Execute"/>) to the user; assigned to every command registered afterwards.</summary>
     internal Func<FolioCommand, Exception, Task>? FailureReporter { get; set; }
@@ -57,6 +70,39 @@ public sealed class CommandRegistry : ICommandRegistry
 
         command.FailureReporter = FailureReporter;
         _sorted = null;
+        if (_overrides.Count > 0)
+        {
+            ApplyShortcuts(_overrides); // a command that comes later: its own override, or a default somebody else already has
+        }
+    }
+
+    /// <inheritdoc />
+    public ResolvedShortcuts Shortcuts { get; private set; } = ResolvedShortcuts.Empty;
+
+    /// <inheritdoc />
+    public event EventHandler? ShortcutsChanged;
+
+    /// <summary>Gives every command the shortcut that follows from its default and <paramref name="overrides"/>. UI thread. False when nothing changed.</summary>
+    public bool ApplyShortcuts(ShortcutOverrides overrides)
+    {
+        ArgumentNullException.ThrowIfNull(overrides);
+        _overrides = overrides;
+        ResolvedShortcuts resolved = ShortcutResolver.Resolve(_byId.Values, overrides);
+        bool changed = !resolved.Problems.SequenceEqual(Shortcuts.Problems);
+        Shortcuts = resolved;
+        foreach (FolioCommand command in _byId.Values)
+        {
+            string? shortcut = resolved.Effective[command.Id];
+            changed |= command.Shortcut != shortcut;
+            command.Shortcut = shortcut;
+        }
+
+        if (changed)
+        {
+            ShortcutsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />

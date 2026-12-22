@@ -161,4 +161,23 @@ describe('installKeyboardRouter', () => {
     expect(commands).toEqual(['view.resetZoom']);
     expect(zooms).toEqual(['reset', 'in']);
   });
+
+  it('a new table replaces the old one: the old chord is the editor\'s again (ADR 0866)', () => {
+    const { commands, setShortcuts } = install();
+    setShortcuts([{ chord: 'Ctrl+KeyS', commandId: 'file.save' }, { chord: 'Ctrl+KeyO', commandId: 'file.open' }]);
+    setShortcuts([{ chord: 'Ctrl+Alt+KeyK', commandId: 'file.save' }]);
+    expect(press('KeyS', { ctrlKey: true })).toMatchObject({ reachedTarget: true, event: { defaultPrevented: false } });
+    expect(press('KeyO', { ctrlKey: true }).reachedTarget).toBe(true);
+    expect(press('KeyK', { ctrlKey: true, altKey: true }).reachedTarget).toBe(false);
+    expect(commands).toEqual(['file.save']);
+  });
+
+  it('leaves a zoom key without a command id to the editor (ADR 0866)', () => {
+    const { commands, zooms, setShortcuts } = install();
+    setShortcuts([{ chord: 'Ctrl+Digit0', commandId: '' }]);
+    expect(press('Digit0', { ctrlKey: true }).reachedTarget).toBe(true);
+    expect(press('Minus', { ctrlKey: true }).reachedTarget).toBe(false);
+    expect(commands).toEqual([]);
+    expect(zooms).toEqual(['out']);
+  });
 });

@@ -54,3 +54,8 @@ contrib sources); Ctrl+Shift+O (go to symbol), Ctrl+I/Ctrl+Space (suggest) and C
 - Beads folio-7aq.3, folio-72m.2, folio-72m.15, folio-7aq.15
 - `KeyboardEvent.code`: https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/code
 - Monaco keybindings: monaco-editor 0.58.0 contributions (find, gotoLine, multicursor, comment)
+
+## Amendment 2026-12-22 (folio-cb6)
+
+The message for a changed table exists: `shortcuts.changed` (ADR 0866). An entry with an empty command id gives a zoom key back to the
+editor.

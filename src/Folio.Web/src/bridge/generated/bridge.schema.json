@@ -401,7 +401,7 @@
         "chord",
         "commandId"
       ],
-      "description": "A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025). `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`."
+      "description": "A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025). `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. An empty `commandId` leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866)."
     },
     "PageKind": {
       "type": "string",
@@ -478,6 +478,21 @@
         "css"
       ],
       "description": "`theme.customCss` (H->W event, M2): the user's preview stylesheet changed. An empty string removes it."
+    },
+    "ShortcutsChangedPayload": {
+      "type": "object",
+      "properties": {
+        "forwardedShortcuts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ForwardedShortcut"
+          }
+        }
+      },
+      "required": [
+        "forwardedShortcuts"
+      ],
+      "description": "`shortcuts.changed` (H->W event, M9): the user changed keyboard shortcuts (ADR 0866). Carries the whole table and replaces the one from `bridge.hello`, so it can be applied twice or after a newer hello without harm."
     },
     "EolKind": {
       "type": "string",
@@ -2668,6 +2683,32 @@
             "payload"
           ]
         },
+        "shortcuts.changed": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ShortcutsChangedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "theme.customCss": {
           "type": "object",
           "properties": {
@@ -3313,6 +3354,7 @@
         "link.open",
         "content.readData",
         "theme.changed",
+        "shortcuts.changed",
         "theme.customCss",
         "settings.changed",
         "command.invoke",

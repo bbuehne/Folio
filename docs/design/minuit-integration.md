@@ -80,4 +80,4 @@ the rest stands. Still a discussion, nothing approved.
 
 - **Issue ids:** yes, with both sources, each chosen in Settings. The repository's file is built ([ADR 0880](../decisions/0880-issue-ids-in-documents.md)).
   Eponine's list is folio-7f1.2; its format is agreed between the sessions as a draft only.
-- **Opening a project file from Minuit:** a security review first (folio-je2h). Nothing is built before the owner has read it.
+- **Opening a project file from Minuit:** a security review first ([open-from-minuit-security.md](open-from-minuit-security.md), folio-je2h). Nothing is built before the owner has read it.

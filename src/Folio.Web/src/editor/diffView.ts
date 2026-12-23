@@ -7,13 +7,14 @@
  *
  * The view replaces the editor and preview panes while it is open (in every view mode) and gives them back on close.
  * The accept logic is the pure module `diffHunks.ts`; this file only wires Monaco, the toolbar and the keyboard.
+ * Kind `history` (ADR 0868) is the same view with an older version from local history on the left.
  * It sets no `eval`-style option and creates no worker of its own (Monaco's one editor worker computes the diff).
  */
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import { BridgeRequestError } from '../bridge/client';
 import type { DiffCloseReason, DiffKind, DiffOpenPayload, DiffOpenResult, DiffStatePayload } from '../bridge/protocol';
 import type { ViewLayout } from '../views/viewLayout';
-import { hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
+import { editCalls, hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
 import type { Monaco } from './monacoSetup';
 
 /** What the diff view needs from the page; `main.ts` wires it. */
@@ -26,6 +27,8 @@ export interface DiffViewOptions {
   emitState: (state: DiffStatePayload) => void;
   /** The open document's id and page version (`EditorSession.current`). */
   currentDocument: () => { docId: string; version: number } | undefined;
+  /** Runs before a diff is shown: the page closes the read-only version view, which would cover it (ADR 0868). */
+  beforeShow?: () => void;
   /** The longest wait for the diff editor's answer after an edit before the last answer is used, in milliseconds. */
   diffWaitMs?: number;
 }
@@ -33,20 +36,38 @@ export interface DiffViewOptions {
 const DEFAULT_DIFF_WAIT_MS = 4000;
 const DEFAULT_DISK_LABEL = 'On disk';
 const BUFFER_LABEL = 'Your buffer';
-const DISK_TITLE = 'Changes';
-const RELOAD_TITLE = 'What changed';
+const HISTORY_LABEL = 'Older version';
 const RELOAD_LABEL = 'Before the reload';
-/** Accept wording for the two kinds (ADR 0354): the left side goes into the buffer either way; after a reload that undoes the reload. */
-const ACCEPT_TEXT = {
+
+interface KindText {
+  readonly title: string;
+  /** The accessible name of the pane. */
+  readonly pane: string;
+  readonly accept: readonly [label: string, title: string];
+  readonly acceptAll: readonly [label: string, title: string];
+}
+
+/** Wording of the kinds (ADR 0354, 0868): the left side goes into the buffer either way; with an older text on the left that reverts. */
+const KIND_TEXT: Record<DiffKind, KindText> = {
   disk: {
+    title: 'Changes',
+    pane: 'Changes on disk compared with your buffer',
     accept: ['Accept change', 'Take the disk version of the current change into your buffer (Alt+Enter)'],
     acceptAll: ['Accept all', 'Take the disk version of every change into your buffer (Alt+Shift+Enter)'],
   },
   reload: {
+    title: 'What changed',
+    pane: 'The text before the reload compared with your buffer',
     accept: ['Revert change', 'Put the text from before the reload back into your buffer for the current change; you can undo it (Alt+Enter)'],
     acceptAll: ['Revert all', 'Put the text from before the reload back into your buffer for every change; you can undo it (Alt+Shift+Enter)'],
   },
-} as const;
+  history: {
+    title: 'Compare with your buffer',
+    pane: 'An older version compared with your buffer',
+    accept: ['Revert change', 'Put the text of the older version (left) back into your buffer for the current change; you can undo it (Alt+Enter)'],
+    acceptAll: ['Revert all', 'Put the text of the older version (left) back into your buffer for every change; you can undo it (Alt+Shift+Enter)'],
+  },
+};
 
 interface Button {
   readonly element: HTMLButtonElement;
@@ -59,6 +80,7 @@ export class DiffView {
   readonly #layout: DiffViewOptions['layout'];
   readonly #emitState: (state: DiffStatePayload) => void;
   readonly #currentDocument: DiffViewOptions['currentDocument'];
+  readonly #beforeShow: () => void;
   readonly #diffWaitMs: number;
 
   readonly #root: HTMLElement;
@@ -91,13 +113,14 @@ export class DiffView {
     this.#layout = options.layout;
     this.#emitState = options.emitState;
     this.#currentDocument = options.currentDocument;
+    this.#beforeShow = options.beforeShow ?? ((): void => undefined);
     this.#diffWaitMs = options.diffWaitMs ?? DEFAULT_DIFF_WAIT_MS;
 
     const doc = options.layout.diffPane.ownerDocument;
     const pane = options.layout.diffPane;
     pane.classList.add('folio-diff');
     pane.setAttribute('role', 'region');
-    pane.setAttribute('aria-label', 'Changes on disk compared with your buffer');
+    pane.setAttribute('aria-label', KIND_TEXT.disk.pane);
 
     const bar = doc.createElement('div');
     bar.className = 'folio-diff-bar';
@@ -106,7 +129,7 @@ export class DiffView {
 
     const title = doc.createElement('span');
     title.className = 'folio-diff-title';
-    title.textContent = DISK_TITLE;
+    title.textContent = KIND_TEXT.disk.title;
     this.#title = title;
     this.#sides = doc.createElement('span');
     this.#sides.className = 'folio-diff-sides';
@@ -134,10 +157,10 @@ export class DiffView {
       next: makeButton('next', 'Next change', 'Go to the next change (F8)', 'F8', () => {
         this.next();
       }),
-      accept: makeButton('accept', 'Accept change', 'Take the disk version of the current change into your buffer (Alt+Enter)', 'Alt+Enter', () => {
+      accept: makeButton('accept', ...KIND_TEXT.disk.accept, 'Alt+Enter', () => {
         void this.acceptCurrent();
       }),
-      acceptAll: makeButton('acceptAll', 'Accept all', 'Take the disk version of every change into your buffer (Alt+Shift+Enter)', 'Alt+Shift+Enter', () => {
+      acceptAll: makeButton('acceptAll', ...KIND_TEXT.disk.acceptAll, 'Alt+Shift+Enter', () => {
         void this.acceptAll();
       }),
       close: makeButton('close', 'Close', 'Close the diff and go back to the editor (Escape)', 'Escape', () => {
@@ -202,9 +225,11 @@ export class DiffView {
     return this.#changes.length;
   }
 
-  /** `diff.open`: shows (or re-targets) the diff of the open document against `diskText`. */
+  /** `diff.open`: shows (or re-targets) the diff of the open document against `diskText`, the file on disk or an older version (`kind`). */
   open(payload: DiffOpenPayload): DiffOpenResult {
-    return this.#show(payload.docId, payload.diskText, payload.diskLabel ?? DEFAULT_DISK_LABEL, 'disk');
+    const kind = payload.kind ?? 'disk';
+    if (kind === 'reload') throw new BridgeRequestError({ code: 'bad_request', message: "diff.open does not take the kind 'reload': the page opens that view itself." });
+    return this.#show(payload.docId, payload.diskText, payload.diskLabel ?? (kind === 'history' ? HISTORY_LABEL : DEFAULT_DISK_LABEL), kind);
   }
 
   /**
@@ -225,6 +250,7 @@ export class DiffView {
     const model = this.#editor.getModel();
     const current = this.#currentDocument();
     if (model === null || current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
+    this.#beforeShow();
     if (this.#diffEditor !== undefined && this.#docId !== docId) this.close('documentReplaced');
 
     const first = this.#diffEditor === undefined;
@@ -276,10 +302,10 @@ export class DiffView {
     this.#layout.setDiffOpen(false);
     this.#closing = false;
     if (reason !== 'documentReplaced') this.#editor.focus();
-    const closedKind = this.#kind;
+    const closedKind = this.#kindOnWire();
     this.#kind = 'disk';
     this.#applyKindText();
-    this.#emitState({ docId, open: false, hunkCount: 0, closeReason: reason, ...(closedKind === 'reload' ? { kind: closedKind } : {}) });
+    this.#emitState({ docId, open: false, hunkCount: 0, closeReason: reason, ...closedKind });
   }
 
   next(): void {
@@ -346,7 +372,7 @@ export class DiffView {
       mouseWheelZoom: false,
       fixedOverflowWidgets: true,
       accessibilitySupport: 'auto',
-      ariaLabel: 'Changes on disk compared with your buffer',
+      ariaLabel: KIND_TEXT[this.#kind].pane,
       scrollBeyondLastLine: false,
     });
     // The disk side is its own model with the buffer's language; Monaco never writes it (`originalEditable: false`).
@@ -411,14 +437,20 @@ export class DiffView {
     const key = `${docId}:${this.#kind}:${String(this.#changes.length)}`;
     if (key === this.#lastReported) return;
     this.#lastReported = key;
-    this.#emitState({ docId, open: true, hunkCount: this.#changes.length, ...(this.#kind === 'reload' ? { kind: this.#kind } : {}) });
+    this.#emitState({ docId, open: true, hunkCount: this.#changes.length, ...this.#kindOnWire() });
   }
 
-  /** Title and accept wording follow the kind of diff (ADR 0354); the actions and their ids are the same. */
+  /** `disk` is left out of `diff.state`, as before the other kinds existed (ADR 0352). */
+  #kindOnWire(): { kind?: DiffKind } {
+    return this.#kind === 'disk' ? {} : { kind: this.#kind };
+  }
+
+  /** Title, pane name and accept wording follow the kind of diff (ADR 0354, 0868); the actions and their ids are the same. */
   #applyKindText(): void {
-    this.#title.textContent = this.#kind === 'reload' ? RELOAD_TITLE : DISK_TITLE;
+    const text = KIND_TEXT[this.#kind];
+    this.#title.textContent = text.title;
+    this.#root.setAttribute('aria-label', text.pane);
     this.#root.dataset['folioDiffKind'] = this.#kind;
-    const text = ACCEPT_TEXT[this.#kind];
     this.#buttons.accept.element.textContent = text.accept[0];
     this.#buttons.accept.element.title = text.accept[1];
     this.#buttons.acceptAll.element.textContent = text.acceptAll[0];
@@ -481,11 +513,15 @@ export class DiffView {
     this.#stale = true;
     this.#root.dataset['folioDiffState'] = 'computing';
     model.pushStackElement();
-    model.pushEditOperations(
-      null,
-      edits.map((e) => ({ range: new this.#monaco.Range(e.range.startLine, e.range.startColumn, e.range.endLine, e.range.endColumn), text: e.text })),
-      () => null,
-    );
+    // Several calls between two stack elements are still one undo step.
+    for (const call of editCalls(edits)) {
+      model.pushEditOperations(
+        null,
+        call.map((e) => ({ range: new this.#monaco.Range(e.range.startLine, e.range.startColumn, e.range.endLine, e.range.endColumn), text: e.text })),
+        () => null,
+      );
+    }
+
     model.pushStackElement();
   }
 

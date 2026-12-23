@@ -58,16 +58,17 @@ export function hunkEdit(change: LineChange, original: LineSource, modified: Lin
   }
 
   if (hasOriginal) {
-    // The disk has lines the buffer lacks: insert them after the buffer line `modifiedStartLineNumber`.
+    // The disk has lines the buffer lacks: insert them after the buffer line `modifiedStartLineNumber`, as whole lines before the
+    // line that follows. Inserting at the end of the line before them would hand that line's own terminator to the last inserted
+    // line and give the untouched line the document's dominant one (mixed line endings, ADR 0868).
     const text = originalText(original, change.originalStartLineNumber, change.originalEndLineNumber);
-    const after = change.modifiedStartLineNumber;
-    if (after >= 1) {
-      const line = Math.min(after, lineCount);
-      const column = modified.getLineMaxColumn(line);
-      return { range: { startLine: line, startColumn: column, endLine: line, endColumn: column }, text: `\n${text}` };
+    const after = Math.min(change.modifiedStartLineNumber, lineCount);
+    if (after < lineCount) {
+      return { range: { startLine: after + 1, startColumn: 1, endLine: after + 1, endColumn: 1 }, text: `${text}\n` };
     }
 
-    return { range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 }, text: `${text}\n` };
+    const column = modified.getLineMaxColumn(after);
+    return { range: { startLine: after, startColumn: column, endLine: after, endColumn: column }, text: `\n${text}` };
   }
 
   // The buffer has lines the disk lacks: delete them, together with one line break so no empty line is left.
@@ -100,6 +101,20 @@ export function hunkEdits(changes: readonly LineChange[], original: LineSource, 
   }
 
   return edits;
+}
+
+/**
+ * The most edits given to Monaco in one call. From 1000 on it replaces the whole span between the first and the last edit with one
+ * edit (monaco-editor 0.58.0 pieceTreeTextBuffer.js `_reduceOperations`), and Core would then rewrite the terminators of the
+ * untouched lines in between (ADR 0868).
+ */
+export const MAX_EDITS_PER_CALL = 500;
+
+/** `edits` (in document order) in calls of at most `size`, the last part of the document first, so every range stays valid. */
+export function editCalls(edits: readonly TextEdit[], size: number = MAX_EDITS_PER_CALL): TextEdit[][] {
+  const calls: TextEdit[][] = [];
+  for (let end = edits.length; end > 0; end -= size) calls.push(edits.slice(Math.max(0, end - size), end));
+  return calls;
 }
 
 function isInsertionAtSamePoint(a: TextEdit, b: TextEdit): boolean {

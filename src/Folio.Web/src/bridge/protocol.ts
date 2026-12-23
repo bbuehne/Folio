@@ -563,7 +563,7 @@ export interface RenderCompletedPayload {
  * (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and
  * `doc.changed` work as usual, and accepting a change is an ordinary undoable edit that comes back as `doc.changed`
  * (origin `user`). Opening again replaces the shown disk text. A large `diskText` is chunked like `doc.open` content (ADR 0045).
- * Errors: `not_found` (the document is not open in this page).
+ * Errors: `not_found` (the document is not open in this page), `bad_request` (`kind` is `reload`).
  */
 export interface DiffOpenPayload {
   docId: string;
@@ -571,6 +571,11 @@ export interface DiffOpenPayload {
   diskText: string;
   /** Short caption for the disk side, for example `On disk, changed 14:03`. Absent: the page says `On disk`. */
   diskLabel?: string;
+  /**
+   * What `diskText` is (ADR 0868). Absent: `disk`. `history`: an older version from local history, with `diskLabel` naming it; the
+   * page words its actions as reverting. `reload` is the page's own view and is refused with `bad_request`.
+   */
+  kind?: DiffKind;
 }
 
 /** `diff.open` result. The diff itself is computed afterwards; `diff.state` reports the hunk count. */
@@ -590,9 +595,10 @@ export type DiffCloseReason = 'user' | 'host' | 'documentReplaced';
 /**
  * What a shown diff compares (ADR 0352): `disk` is the host's `diff.open` (the file on disk against the buffer);
  * `reload` is the page's own "What changed" view after an automatic reload (the text before the reload against the
- * buffer), opened by the page without a host round trip.
+ * buffer), opened by the page without a host round trip; `history` is the host's `diff.open` with an older version from
+ * local history (ADR 0868).
  */
-export type DiffKind = 'disk' | 'reload';
+export type DiffKind = 'disk' | 'reload' | 'history';
 
 /**
  * `diff.state` (W->H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one,

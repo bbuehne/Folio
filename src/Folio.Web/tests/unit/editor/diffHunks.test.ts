@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TextEdit } from '../../../src/bridge/protocol';
-import { hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange, type LineSource } from '../../../src/editor/diffHunks';
+import { editCalls, hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange, type LineSource } from '../../../src/editor/diffHunks';
 
 /** A model of `text` lines, like Monaco's: line breaks are not part of a line. */
 function lines(text: string): LineSource & { readonly text: string } {
@@ -100,11 +100,20 @@ describe('hunkEdit', () => {
     expect(apply(buffer, [edit])).toBe(disk);
   });
 
-  it('inserts disk-only lines after the buffer line before them', () => {
+  it('inserts disk-only lines as whole lines before the line that follows, so no other line ending is touched', () => {
     const disk = 'a\nx\ny\nb';
     const buffer = 'a\nb';
     const [change] = lineChanges(split(disk), split(buffer));
     expect(change).toEqual({ originalStartLineNumber: 2, originalEndLineNumber: 3, modifiedStartLineNumber: 1, modifiedEndLineNumber: 0 });
+    const edit = hunkEdit(req(change), lines(disk), lines(buffer));
+    expect(edit).toEqual({ range: { startLine: 2, startColumn: 1, endLine: 2, endColumn: 1 }, text: 'x\ny\n' });
+    expect(apply(buffer, [edit])).toBe(disk);
+  });
+
+  it('inserts disk-only lines after the last buffer line with a break before them', () => {
+    const disk = 'a\nx\ny';
+    const buffer = 'a';
+    const [change] = lineChanges(split(disk), split(buffer));
     const edit = hunkEdit(req(change), lines(disk), lines(buffer));
     expect(edit).toEqual({ range: { startLine: 1, startColumn: 2, endLine: 1, endColumn: 2 }, text: '\nx\ny' });
     expect(apply(buffer, [edit])).toBe(disk);
@@ -232,6 +241,78 @@ describe('hunkEdits', () => {
 
       expect(current).toBe(d.text);
     }
+  });
+});
+
+/** Lines with their own terminators, edited the way Core does it: kept characters verbatim, inserted breaks as `eol` (ADR 0015, 0120). */
+function applyKeepingTerminators(text: string, edits: readonly TextEdit[], eol: string): string {
+  const starts = [0];
+  for (const m of text.matchAll(/\r\n|\r|\n/g)) starts.push(m.index + m[0].length);
+  const at = (line: number, column: number): number => (starts[line - 1] ?? 0) + column - 1;
+  const sorted = [...edits].sort((a, b) => at(b.range.startLine, b.range.startColumn) - at(a.range.startLine, a.range.startColumn));
+  let result = text;
+  for (const e of sorted) {
+    result = result.slice(0, at(e.range.startLine, e.range.startColumn)) + e.text.replaceAll('\n', eol) + result.slice(at(e.range.endLine, e.range.endColumn));
+  }
+
+  return result;
+}
+
+describe('line endings of lines that are not reverted', () => {
+  const modelLines = (text: string): string[] => text.split(/\r\n|\r|\n/);
+  const revertAll = (version: string, buffer: string, eol: string): string => {
+    const [v, b] = [modelLines(version), modelLines(buffer)];
+    return applyKeepingTerminators(buffer, hunkEdits(lineChanges(v, b), lines(v.join('\n')), lines(b.join('\n'))), eol);
+  };
+
+  it.each([
+    ['a deleted line put back after a line with the rarer ending', 'a\nX\nb\r\nc\r\n', 'a\nb\r\nc\r\n', 'a\nX\r\nb\r\nc\r\n'],
+    ['an added line removed between mixed endings', 'a\nb\r\nc', 'a\nNEW\r\nb\r\nc', 'a\nb\r\nc'],
+    ['a changed line keeps the ending it has now', 'one\r\ntwo\r\n', 'one\r\nTWO\n', 'one\r\ntwo\n'],
+    ['the first line put back', 'X\na\nb\r\n', 'a\nb\r\n', 'X\r\na\nb\r\n'],
+    ['the first line removed', 'a\nb\r\n', 'NEW\r\na\nb\r\n', 'a\nb\r\n'],
+    ['the last line of a file without a final newline', 'a\nb\r\nlast', 'a\nb\r\nLAST', 'a\nb\r\nlast'],
+    ['a final newline taken back out', 'a\nb', 'a\nb\r\n', 'a\nb'],
+  ])('%s', (_name, version, buffer, expected) => {
+    expect(revertAll(version, buffer, '\r\n')).toBe(expected);
+  });
+
+  it('never changes the terminator of an untouched line, on generated pairs', () => {
+    let seed = 4711;
+    const random = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return (seed >> 8) % n;
+    };
+    const terminators = ['\n', '\r\n'];
+    for (let round = 0; round < 300; round++) {
+      // Every line is unique, so a line in both texts is an untouched one.
+      const all = Array.from({ length: 2 + random(10) }, (_, i) => `line${String(i)}`);
+      const version = all.filter(() => random(4) !== 0);
+      const kept = all.filter(() => random(4) !== 0);
+      const buffer = kept.map((l) => l + req(terminators[random(2)])).join('');
+      const result = revertAll(version.map((l) => `${l}\n`).join(''), buffer, '\r\n');
+      expect(modelLines(result)).toEqual([...version, '']);
+      for (const line of kept.filter((l) => version.includes(l))) {
+        const ending = (text: string): string | undefined => new RegExp(`${line}(\\r\\n|\\n)`).exec(text)?.[1];
+        expect(ending(result)).toBe(ending(buffer));
+      }
+    }
+  });
+});
+
+describe('editCalls', () => {
+  const edit = (line: number): TextEdit => ({ range: { startLine: line, startColumn: 1, endLine: line, endColumn: 2 }, text: 'x' });
+
+  it('keeps a small batch whole and never gives Monaco a thousand edits at once', () => {
+    const small = [edit(1), edit(2)];
+    expect(editCalls(small)).toEqual([small]);
+    expect(editCalls([])).toEqual([]);
+    const many = Array.from({ length: 1203 }, (_, i) => edit(i + 1));
+    const calls = editCalls(many);
+    expect(calls.map((c) => c.length)).toEqual([500, 500, 203]);
+    // The end of the document first: the ranges of the calls after it are still right.
+    expect(calls[0]?.[0]?.range.startLine).toBe(704);
+    expect(calls.toReversed().flat()).toEqual(many);
   });
 });
 

@@ -257,6 +257,10 @@ const diffView = new DiffView({
     session.noteEditState(); // the diff's editor stands in for the editor while open
   },
   currentDocument: () => session.current,
+  // A version view covers every pane, the diff's too: whoever asks for a diff wants to see it (ADR 0868).
+  beforeShow: () => {
+    versions.view?.close('host');
+  },
 });
 zoomed.diff = diffView;
 
@@ -291,6 +295,11 @@ const historyView = new HistoryView({
     session.noteEditState(); // a version view's read-only editor stands in for the editor while open
   },
   currentDocument: () => session.current,
+  // A comparison with the buffer and a version view are the History panel's: one at a time (ADR 0868). A diff against the disk or the
+  // text before a reload stays underneath and comes back (ADR 0833).
+  beforeOpen: () => {
+    if (diffView.kind === 'history') diffView.close('host');
+  },
   restoreFocus: () => {
     if (!diffView.focus()) editorPort.editor.focus();
   },

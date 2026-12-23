@@ -17,6 +17,7 @@ import type { ViewLayout } from '../views/viewLayout';
 import { editCalls, hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
 import { keepLeftSideWrap } from './diffWrap';
 import type { Monaco } from './monacoSetup';
+import { takenByEditor } from './takenByEditor';
 
 /** What the diff view needs from the page; `main.ts` wires it. */
 export interface DiffViewOptions {
@@ -570,8 +571,8 @@ export class DiffView {
   };
 
   readonly #onKeyDown = (e: KeyboardEvent): void => {
-    // Monaco handles its own Escape first (find widget, multiple cursors) and marks it handled.
-    if (e.defaultPrevented || e.isComposing) return;
+    // Monaco handles its own Escape first (find widget, multiple cursors).
+    if (takenByEditor(e) || e.isComposing) return;
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();

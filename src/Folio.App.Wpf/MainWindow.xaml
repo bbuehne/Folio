@@ -144,6 +144,8 @@
                 <MenuItem Header="_Next Change" Tag="view.nextChange" />
                 <MenuItem Header="_Previous Change" Tag="view.previousChange" />
                 <MenuItem Header="_Clear Change Marks" Tag="view.clearChangeMarks" />
+                <!-- The last outside write against the text in the tab, with changes to put back (folio-d64.5, ADR 0868). -->
+                <MenuItem Header="_Show What Changed" Tag="view.showWhatChanged" />
             </MenuItem>
             <!-- Tools: commands that work on the document as a whole, and the program's settings (last). -->
             <MenuItem Header="_Tools" AutomationProperties.AutomationId="Menu_Tools">
@@ -503,6 +505,13 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                             DataContext="{Binding Window.ActiveTab}"
                             Visibility="{Binding Converter={StaticResource VisibleWhen}}">
+                    <!-- Why Show What Changed has nothing to show, or shows it read-only (ADR 0868); empty otherwise, so hidden. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}" MaxWidth="460" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="StatusWhatChanged"
+                               Text="{Binding WhatChangedText}"
+                               ToolTip="{Binding WhatChangedText}"
+                               controls:LiveAnnounce.Setting="Polite"
+                               Visibility="{Binding WhatChangedText, Converter={StaticResource VisibleWhen}}" />
                     <TextBlock Style="{StaticResource StatusTextStyle}"
                                AutomationProperties.AutomationId="StatusReadOnly"
                                Text="Read-only"

@@ -43,6 +43,14 @@ internal interface IEditorPageLink
     /// <summary>Opens the diff view (<see cref="BridgeSession.OpenDiffAsync"/>).</summary>
     Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken);
 
+    /// <summary>Compares an older version with the live buffer, each change revertible (<see cref="BridgeSession.OpenComparisonAsync"/>, ADR 0868); false when not shown.</summary>
+    Task<bool> OpenComparisonAsync(string versionText, string label, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>Hides the page's diff view (<see cref="BridgeSession.CloseDiff"/>).</summary>
+    void CloseDiff()
+    {
+    }
+
     /// <summary>
     /// Makes the self-contained HTML export of the document (<see cref="BridgeSession.ExportHtmlAsync(ThemeMode?, CancellationToken)"/>,
     /// ADR 0600) in <paramref name="theme"/>, or the page's theme when null (ADR 0614).

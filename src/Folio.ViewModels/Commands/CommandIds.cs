@@ -147,6 +147,9 @@ public static class CommandIds
     /// <summary>Remove the active document's change marks (Esc in the document, ADR 0834).</summary>
     public const string ViewClearChangeMarks = "view.clearChangeMarks";
 
+    /// <summary>Compare the active tab's text with the version before the last outside write, changes revertible (ADR 0868).</summary>
+    public const string ViewShowWhatChanged = "view.showWhatChanged";
+
     /// <summary>Zoom every view of the active tab in by one step (Ctrl+=, folio-4x5.16, ADR 0734).</summary>
     public const string ViewZoomIn = "view.zoomIn";
 

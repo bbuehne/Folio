@@ -1036,6 +1036,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             }
         }
 
+        ClearWhatChangedText();
         TextDocument previous = _document;
         _document = next;
         RefreshDerived();

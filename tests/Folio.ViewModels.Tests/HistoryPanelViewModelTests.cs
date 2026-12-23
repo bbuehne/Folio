@@ -400,13 +400,20 @@ public sealed class HistoryPanelViewModelTests : IDisposable
         Assert.True(panel.CanCompareWithCurrent);
         Assert.True(panel.CanCompareWithPrevious);
         await panel.CompareWithCurrentAsync();
-        (HistoryVersion left, HistoryVersion right, _) = Assert.Single(page.Diffs);
-        Assert.Equal("two\n", left.Text);
-        Assert.Equal("typed one\n", right.Text); // the buffer (the tab was not reloaded here), not a version
-        Assert.Equal("Current, not saved", right.Label);
+        // Against the page's live buffer, whose changes can be put back (ADR 0868): only the version travels.
+        Assert.Equal(("two\n", panel.Items[0].Label), Assert.Single(page.Comparisons));
+        Assert.Empty(page.Diffs);
+        Assert.Empty(panel.StatusText);
+        Assert.Equal("Comparing with your text...", panel.ViewStatusText);
+        page.ReportComparison(5);
+        Assert.Equal("Comparing with your text: 5 changes (F8 for the next, Alt+Enter puts one back)", panel.ViewStatusText);
+        page.ReportComparison(1);
+        Assert.Equal("Comparing with your text: 1 change (F8 for the next, Alt+Enter puts one back)", panel.ViewStatusText);
+        page.ReportComparison(0);
+        Assert.Equal("Comparing with your text: no differences", panel.ViewStatusText);
 
         await panel.CompareWithPreviousAsync();
-        (left, right, _) = page.Diffs[1];
+        (HistoryVersion left, HistoryVersion right, _) = Assert.Single(page.Diffs); // two stored versions: read-only
         Assert.Equal("one\n", left.Text);
         Assert.Equal("two\n", right.Text);
         page.ReportDiff(changeCount: 1, currentChange: 1);
@@ -414,6 +421,109 @@ public sealed class HistoryPanelViewModelTests : IDisposable
 
         await panel.SetSelectionAsync([panel.Items[1]]); // the oldest has no previous
         Assert.False(panel.CanCompareWithPrevious);
+    }
+
+    [Fact]
+    public async Task Compare_with_current_is_read_only_and_says_why_when_the_versions_text_must_not_go_into_the_tab()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "now\n");
+        await AgentWritesAsync(tab, Cafe1252, TimeSpan.FromMinutes(1)); // not valid UTF-8
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.CompareWithCurrentAsync();
+
+        Assert.Empty(page.Comparisons);
+        (HistoryVersion left, HistoryVersion right, bool onlyEncoding) = Assert.Single(page.Diffs);
+        Assert.Equal(("caf\u00E9\n", "now\n", "Current", false), (left.Text, right.Text, right.Label, onlyEncoding));
+        Assert.Equal("Read-only: the older version is not UTF-8 like this tab, so its changes cannot be put back.", panel.StatusText);
+    }
+
+    [Theory]
+    [InlineData(TextEncodingKind.Utf16LittleEndian, new byte[] { 0x63, 0x61, 0x66, 0xE9 }, "Read-only: Folio is not sure of the older version's encoding, so its changes cannot be put back.")]
+    [InlineData(TextEncodingKind.Utf8, new byte[] { 0xEF, 0xBB, 0xBF, 0x61, 0xFF, 0x0A }, "Read-only: some of the older version cannot be read as text, so its changes cannot be put back.")]
+    public async Task Compare_with_current_is_read_only_when_the_encoding_is_a_guess_or_bytes_are_unreadable(TextEncodingKind tabEncoding, byte[] version, string why)
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.txt", "now\n");
+        Assert.True(await tab.ReopenWithEncodingAsync(tabEncoding));
+        Assert.False(tab.IsReadOnly);
+        await AgentWritesAsync(tab, version, TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.CompareWithCurrentAsync();
+
+        Assert.Empty(page.Comparisons);
+        Assert.Single(page.Diffs);
+        Assert.Equal(why, panel.StatusText);
+    }
+
+    [Fact]
+    public async Task Compare_with_current_is_read_only_in_a_tab_that_cannot_be_edited()
+    {
+        // Not UTF-8 as a whole and not text in a legacy encoding either: the tab opens read-only.
+        DocumentTabViewModel tab = await OpenAsync("a.md", [0xEF, 0xBB, 0xBF, 0x61, 0xFF, 0x0A]);
+        Assert.True(tab.IsReadOnly);
+        await AgentWritesAsync(tab, "two\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.CompareWithCurrentAsync();
+
+        Assert.Empty(page.Comparisons);
+        Assert.Single(page.Diffs);
+        Assert.Equal("Read-only: this tab cannot be edited, so changes cannot be put back.", panel.StatusText);
+    }
+
+    [Fact]
+    public async Task Compare_with_current_keeps_the_read_only_view_when_only_line_endings_differ()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\ntwo\n");
+        await AgentWritesAsync(tab, "one\r\ntwo\r\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.CompareWithCurrentAsync();
+
+        Assert.Empty(page.Comparisons); // no lines to put back
+        Assert.True(Assert.Single(page.Diffs).OnlyEncoding);
+        Assert.Equal("Comparing: the text is the same; only line endings or the encoding differ", panel.ViewStatusText);
+        Assert.Empty(panel.StatusText);
+    }
+
+    [Fact]
+    public async Task Closing_the_panel_closes_the_comparison_it_opened_but_not_a_diff_against_the_disk()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "two\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.CompareWithCurrentAsync();
+        Assert.True(tab.IsDiffViewOpen);
+
+        panel.Close();
+
+        Assert.Equal(1, page.DiffCloses);
+        Assert.False(tab.IsDiffViewOpen);
+        Assert.Empty(panel.ViewStatusText);
+
+        panel.Open();
+        await panel.Idle;
+        tab.NoteDiffView(DiffKind.Disk, 3); // the change banner's Show diff
+        Assert.Empty(panel.ViewStatusText);
+        panel.Close();
+        Assert.Equal(1, page.DiffCloses);
+        Assert.True(tab.IsDiffViewOpen);
     }
 
     [Fact]
@@ -775,12 +885,34 @@ public sealed class HistoryPanelViewModelTests : IDisposable
 
         public int Closes { get; private set; }
 
+        /// <summary>The comparisons with the live buffer, whose changes can be put back (ADR 0868).</summary>
+        public List<(string Text, string Label)> Comparisons { get; } = [];
+
+        public int DiffCloses { get; private set; }
+
+        public Task<bool> OpenComparisonAsync(string versionText, string label, CancellationToken cancellationToken)
+        {
+            Comparisons.Add((versionText, label));
+            tab.NoteHistoryView(null, 0, 0); // the page shows one of them at a time
+            tab.NoteDiffView(DiffKind.History, null);
+            return Task.FromResult(true);
+        }
+
+        public void ReportComparison(int changeCount) => tab.NoteDiffView(DiffKind.History, changeCount);
+
+        public void CloseDiff()
+        {
+            DiffCloses++;
+            tab.NoteDiffView(null, null);
+        }
+
         /// <summary>What a replacement ends in; Applied commits it as the page's echo would.</summary>
         public PageEditOutcome Outcome { get; set; } = PageEditOutcome.Applied;
 
         public Task<HistoryViewKind?> OpenVersionAsync(HistoryVersion version, CancellationToken cancellationToken)
         {
             Versions.Add(version);
+            tab.NoteDiffView(null, null);
             tab.NoteHistoryView(HistoryViewKind.Rendered, 0, 0);
             return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Rendered);
         }
@@ -788,6 +920,7 @@ public sealed class HistoryPanelViewModelTests : IDisposable
         public Task<HistoryViewKind?> OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken)
         {
             Diffs.Add((older, newer, differOnlyInEncoding));
+            tab.NoteDiffView(null, null); // the page closes a comparison with the buffer
             tab.NoteHistoryView(HistoryViewKind.Diff, 0, 0);
             return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Diff);
         }

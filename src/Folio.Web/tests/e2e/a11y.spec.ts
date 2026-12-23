@@ -182,6 +182,12 @@ test.describe('accessibility audit (axe-core)', () => {
       // Each side's text box is named for what it holds (Monaco left both empty).
       await expect(page.locator('#folio-diff .original-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', 'On disk (left, read-only)');
       await expect(page.locator('#folio-diff .modified-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', 'Your buffer (right)');
+
+      // The same view with an older version on the left (ADR 0868).
+      await page.evaluate(() => window.__folioHost.request('diff.open', { docId: 'd1', diskText: '# Notes\n\nzero\ntwo\n', diskLabel: '14:02 \u00b7 agent', kind: 'history' }));
+      await expect(page.locator('#folio-diff')).toHaveAttribute('aria-label', 'An older version compared with your buffer');
+      expect(await audit(page)).toEqual([]);
+      await expect(page.locator('#folio-diff .original-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', '14:02 \u00b7 agent (left, read-only)');
     });
 
     test(`history views (diff, rendered version, text version) in ${theme}`, async ({ page }) => {

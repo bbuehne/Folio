@@ -259,6 +259,99 @@ public sealed class BridgeSessionDiffTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Comparing_with_an_older_version_says_so_to_the_page_and_the_tab_follows_the_count()
+    {
+        await StartAsync("a\nb\n");
+        await _ui.RunAsync(() =>
+        {
+            Assert.Empty(_tab!.HistoryPanel.ViewStatusText); // creates the panel, which then follows
+            return Task.CompletedTask;
+        });
+
+        Assert.True(await OnUi(() => Session.OpenComparisonAsync("a\r\nB\r\n", "14:02 · agent")));
+
+        DiffOpenPayload sent = Assert.Single(_page.DiffOpens);
+        Assert.Equal((DiffKind.History, "a\r\nB\r\n", "14:02 · agent"), (sent.Kind, sent.DiskText, sent.DiskLabel));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(DiffKind.History, Session.OpenDiffKind);
+            Assert.True(_tab!.IsDiffViewOpen);
+            Assert.True(_tab.IsComparisonOpen);
+            Assert.Equal("Comparing with your text...", _tab.HistoryPanel.ViewStatusText);
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.DiffState, new DiffStatePayload { DocId = Session.DocId, Open = true, HunkCount = 2, Kind = DiffKind.History });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _tab!.HistoryPanel.ViewStatusText.StartsWith("Comparing with your text: 2 changes", StringComparison.Ordinal), "the count in the panel"));
+
+        await _ui.RunAsync(() =>
+        {
+            Session.CloseDiff();
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("diff.close");
+        await _page.SendEventAsync(BridgeMessages.DiffState, new DiffStatePayload { DocId = Session.DocId, Open = false, HunkCount = 0, CloseReason = DiffCloseReason.Host, Kind = DiffKind.History });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => !_tab!.IsDiffViewOpen, "the tab to see it close"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Empty(_tab!.HistoryPanel.ViewStatusText);
+            Assert.False(_tab.IsComparisonOpen);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Showing_the_disk_text_instead_ends_the_comparison_and_the_tab_still_shows_a_diff()
+    {
+        await StartAsync("a\nb\n");
+        await OnUi(() => Session.OpenComparisonAsync("a\n", "14:02"));
+
+        Assert.True(await OnUi(() => Session.OpenDiffAsync("a\nc\n", "On disk")));
+
+        Assert.Null(_page.DiffOpens.Last().Kind); // the wire is as before for the file on disk
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(DiffKind.Disk, Session.OpenDiffKind);
+            Assert.True(_tab!.IsDiffViewOpen); // an HTML or LaTeX tab in Rendered mode shows its editor page (TabEditor.Panes)
+            Assert.False(_tab.IsComparisonOpen);
+            Assert.Empty(_tab.HistoryPanel.ViewStatusText);
+            return Task.CompletedTask;
+        });
+        Assert.Contains(_states, s => s.IsOpen);
+
+        await _page.ConnectAsync(); // a reload of the page
+        await _page.WaitForAsync("doc.open", 2);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => !_tab!.IsDiffViewOpen, "the tab to see the diff go"));
+    }
+
+    [Fact]
+    public async Task A_comparison_waits_for_a_page_that_is_still_loading()
+    {
+        await StartAsync("a\n", connect: false);
+
+        Task<bool> opening = OnUi(() => Session.OpenComparisonAsync("b\n", "14:02"));
+        await _page.ConnectAsync();
+
+        Assert.True(await opening);
+        Assert.Equal("b\n", Assert.Single(_page.DiffOpens).DiskText);
+    }
+
+    [Fact]
+    public async Task A_reverted_change_is_unsaved_until_saved_and_the_save_keeps_every_other_byte()
+    {
+        await StartAsync("one\nTWO\r\nthree\r\nlast");
+        string path = _tab!.FilePath!;
+        await OnUi(() => Session.OpenComparisonAsync("one\ntwo\nthree\nlast", "14:02"));
+
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(2, 1, 2, 4, "two"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _tab!.IsDirty, "Core to take the revert"));
+
+        Assert.Equal("one\nTWO\r\nthree\r\nlast", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)); // a revert writes nothing
+        Assert.True(await OnUi(() => _tab!.SaveAsync(TestContext.Current.CancellationToken)));
+        Assert.Equal("one\ntwo\r\nthree\r\nlast"u8.ToArray(), await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Accepting_a_change_in_the_view_reaches_Core_as_an_ordinary_user_edit()
     {
         await StartAsync("one\ntwo\n");

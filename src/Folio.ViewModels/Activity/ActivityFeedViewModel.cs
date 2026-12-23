@@ -286,7 +286,7 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Show changes (open files only): the version before the file's newest outside write, from local history (ADR 0833), against the
-    /// tab's current text, in the page's read-only diff (<see cref="Editor.BridgeSession.OpenVersionDiffAsync"/> through the tab's page).
+    /// tab's current text, where each change can be put back, or read-only when that is not safe (<see cref="BufferComparison"/>, ADR 0868).
     /// The tab is put in front first. What happened is in <see cref="StatusText"/>.
     /// </summary>
     internal async Task ShowChangesAsync(ActivityRowViewModel row)
@@ -306,104 +306,36 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
             return;
         }
 
-        HistoryListResult list = await capture.Store.ListAsync(path).ConfigureAwait(true);
+        OutsideWrite write = await OutsideWrite.FindAsync(capture, path).ConfigureAwait(true);
         if (generation != _showChangesGeneration)
         {
             return;
         }
 
-        if (!list.Succeeded)
+        switch (write.Status)
         {
-            StatusText = $"The history of {row.Name} could not be read: {list.Error}";
-            return;
-        }
-
-        int newest = -1;
-        for (int i = 0; i < list.Entries.Count; i++)
-        {
-            if (list.Entries[i].Kind == HistoryVersionKind.External)
-            {
-                newest = i;
-                break;
-            }
-        }
-
-        if (newest < 0)
-        {
-            StatusText = $"No outside write of {row.Name} is in local history yet. Changes are kept from the next write on.";
-            return;
-        }
-
-        HistoryEntry write = list.Entries[newest];
-        string? before = await ReadBeforeAsync(capture, list.Entries, newest).ConfigureAwait(true);
-        if (generation != _showChangesGeneration)
-        {
-            return;
-        }
-
-        if (before is null)
-        {
-            StatusText = $"The version of {row.Name} before its last outside write is not in local history.";
-            return;
+            case OutsideWriteStatus.Unreadable:
+                StatusText = $"The history of {row.Name} could not be read: {write.Error}";
+                return;
+            case OutsideWriteStatus.NoWrite:
+                StatusText = $"No outside write of {row.Name} is in local history yet. Changes are kept from the next write on.";
+                return;
+            case OutsideWriteStatus.BeforeNotKept:
+                StatusText = $"The version of {row.Name} before its last outside write is not in local history.";
+                return;
         }
 
         _host.ShowTabForUser(tab);
-        TextDocument current = tab.Document;
-        string when = write.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
-        var older = new HistoryVersion { Text = before, Label = "Before the outside write at " + when, LanguageId = tab.Format.LanguageId };
-        var newer = new HistoryVersion { Text = current.Text, Label = tab.IsDirty ? "Current, not saved" : "Current", LanguageId = tab.Format.LanguageId };
-        bool onlyEncoding = !string.Equals(before, current.Text, StringComparison.Ordinal) && HistoryPanelViewModel.SameLines(before, current.Text);
-        if (tab.PageLink is not { } page || await page.OpenVersionDiffAsync(older, newer, onlyEncoding, CancellationToken.None).ConfigureAwait(true) is null)
-        {
-            if (generation == _showChangesGeneration)
-            {
-                StatusText = "The editor could not show the comparison. Try again once the document has loaded.";
-            }
-
-            return;
-        }
-
+        BufferComparisonResult result = await BufferComparison.OpenAsync(tab, write.Before, write.BeforeLabel, () => generation == _showChangesGeneration).ConfigureAwait(true);
         if (generation == _showChangesGeneration)
         {
-            StatusText = $"Showing what the outside write at {when} changed in {row.Name}.";
+            StatusText = result.Status == BufferComparisonStatus.Shown
+                ? $"Showing what the outside write at {write.TimeText} changed in {row.Name}. {result.Note}".TrimEnd()
+                : "The editor could not show the comparison. Try again once the document has loaded.";
         }
     }
 
     // ---- internals ----
-
-    /// <summary>The text before the write at <paramref name="index"/>: its previous hash, else the next older version with content.</summary>
-    private static async Task<string?> ReadBeforeAsync(HistoryCapture capture, IReadOnlyList<HistoryEntry> entries, int index)
-    {
-        var candidates = new List<string>();
-        if (entries[index].PreviousHash is { } previous)
-        {
-            candidates.Add(previous);
-        }
-
-        for (int i = index + 1; i < entries.Count; i++)
-        {
-            if (entries[i].Hash is { } hash && !candidates.Contains(hash, StringComparer.Ordinal))
-            {
-                candidates.Add(hash);
-                break;
-            }
-        }
-
-        foreach (string hash in candidates)
-        {
-            HistoryReadResult read = await capture.Store.ReadAsync(hash).ConfigureAwait(true);
-            if (read is { Status: HistoryReadStatus.Ok, Bytes: { } bytes })
-            {
-                DocumentLoadResult decoded = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
-                if (decoded is { Status: DocumentLoadStatus.Loaded, Document: { } document })
-                {
-                    return document.Text;
-                }
-            }
-        }
-
-        return null;
-    }
 
     private bool IsUnderRoot(string fullPath) =>
         _root is { } root && WorkspaceFileOperations.IsSameOrUnder(fullPath, root) && !PathPolicy.Comparer.Equals(PathPolicy.Normalize(fullPath), PathPolicy.Normalize(root));

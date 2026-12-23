@@ -51,7 +51,7 @@
                 <Button x:Name="CompareCurrentButton" Style="{StaticResource ActionButton}" Content="Compare with current"
                         IsEnabled="{Binding CanCompareWithCurrent}"
                         AutomationProperties.AutomationId="HistoryCompareCurrent"
-                        ToolTip="Shows the selected version against the text in the tab now (saved or not)" />
+                        ToolTip="Shows the selected version against the text in the tab (saved or not); you can put single changes back" />
                 <Button x:Name="ComparePreviousButton" Style="{StaticResource ActionButton}" Content="Compare with previous"
                         IsEnabled="{Binding CanCompareWithPrevious}"
                         AutomationProperties.AutomationId="HistoryComparePrevious"

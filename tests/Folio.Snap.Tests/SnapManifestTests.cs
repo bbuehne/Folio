@@ -428,4 +428,42 @@ public sealed class SnapManifestTests : IDisposable
         Assert.Contains("kind", Fails($$"""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], {{on}} "inboxItems": [ { "id": "q", "title": "T", "kind": "alert" } ] } ] }"""), StringComparison.Ordinal);
         Assert.Contains("1 to 10", Fails($$"""{ "version": 1, "shots": [ { "name": "a", "files": [ { "path": "a.md" } ], {{on}} "inboxItems": [] } ] }"""), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Comments_AreValidated_AndStoredForTheShotsFile()
+    {
+        // folio-d64.6.3: a shot may start with review comments in its data directory.
+        SnapManifest parsed = Parse(
+            """
+            { "version": 1, "shots": [ { "name": "c", "files": [ { "path": "a.md" } ],
+              "comments": [ { "quote": "second line", "text": "Shorter", "replies": [ { "agent": "claude-code", "text": "Done" }, { "text": "Thanks" } ], "resolved": true } ] } ] }
+            """);
+        SnapShot shot = Assert.Single(parsed.Shots);
+        Assert.True(shot.NeedsOwnProcess);
+
+        string folder = Path.Combine(Path.GetTempPath(), "folio-snap-comments-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            CancellationToken ct = TestContext.Current.CancellationToken;
+            string file = Path.Combine(folder, "a.md");
+            await File.WriteAllTextAsync(file, "first\r\nthe second line\r\n", ct);
+            await CommentSeeder.SeedAsync(shot.Comments, [file], Path.Combine(folder, "data"), "shot 'c'", ct);
+            var store = Folio.Core.Comments.CommentStore.For(Folio.Core.Paths.AppPaths.FromEnvironment(Path.Combine(folder, "data")));
+            Folio.Core.Comments.ReviewComment stored = Assert.Single((await store.ListAsync(file, ct)).Comments);
+            Assert.Equal(("second line", 2, "Shorter", false), (stored.Anchor.Quote, stored.Anchor.StartLine, stored.Text, stored.IsOpen));
+            Assert.Equal([Folio.Core.Comments.CommentAuthor.Agent("claude-code"), Folio.Core.Comments.CommentAuthor.You], stored.Replies.Select(r => r.Author));
+            await Assert.ThrowsAsync<SnapException>(() => CommentSeeder.SeedAsync([shot.Comments[0] with { Quote = "not there" }], [file], Path.Combine(folder, "data"), "shot 'c'", ct));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        static string One(string comment, string files = """ "files": [ { "path": "a.md" } ], """) => $$"""{ "version": 1, "shots": [ { "name": "a", {{files}} "comments": [ {{comment}} ] } ] }""";
+        Assert.Contains("1 to 20", Fails(One(string.Empty)), StringComparison.Ordinal);
+        Assert.Contains("one line", Fails(One("""{ "quote": "a\nb", "text": "T" }""")), StringComparison.Ordinal);
+        Assert.Contains("not one of the shot's files", Fails(One("""{ "file": "b.md", "quote": "a", "text": "T" }""")), StringComparison.Ordinal);
+        Assert.Contains("needs a text", Fails(One("""{ "quote": "a", "text": " " }""")), StringComparison.Ordinal);
+    }
 }

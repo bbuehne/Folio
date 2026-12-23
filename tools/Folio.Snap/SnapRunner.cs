@@ -492,6 +492,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
         _guard.Register(paths);
         _guard.Register(shotInputs, shotData);
+        if (shot.Comments.Count > 0)
+        {
+            await CommentSeeder.SeedAsync(shot.Comments, paths, shotData, $"shot '{shot.Name}'", cancellationToken).ConfigureAwait(false);
+        }
+
 
         Start(shotData);
         AutomationClient client = _client!;

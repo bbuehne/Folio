@@ -115,6 +115,30 @@ internal sealed class SnapInboxItemSpec
     public string? Priority { get; init; }
 }
 
+/// <summary>One review comment of a <see cref="SnapShotSpec.Comments"/> shot (folio-d64.6.3).</summary>
+internal sealed class SnapCommentSpec
+{
+    /// <summary>File name of the commented file in the shot (default: the first of <c>files</c>).</summary>
+    public string? File { get; init; }
+
+    /// <summary>The passage: text on one line that occurs exactly once in the file.</summary>
+    public required string Quote { get; init; }
+
+    public required string Text { get; init; }
+
+    public SnapCommentReplySpec[]? Replies { get; init; }
+
+    public bool? Resolved { get; init; }
+}
+
+/// <summary>A reply: by the agent named <see cref="Agent"/>, or by the person when that is left out.</summary>
+internal sealed class SnapCommentReplySpec
+{
+    public string? Agent { get; init; }
+
+    public required string Text { get; init; }
+}
+
 internal sealed class SnapShotSpec
 {
     public required string Name { get; init; }
@@ -143,6 +167,12 @@ internal sealed class SnapShotSpec
     /// connected until the capture is taken. Folio runs with a temporary data directory, so nothing here reaches a real session.
     /// </summary>
     public SnapInboxItemSpec[]? InboxItems { get; init; }
+
+    /// <summary>
+    /// Review comments that are in the shot's data directory before Folio starts (ADR 0869), written with Core's own store. Follow it
+    /// with <c>command view.comments</c> and a <c>waitElement</c> for a <c>CommentRow</c>.
+    /// </summary>
+    public SnapCommentSpec[]? Comments { get; init; }
 
     /// <summary>Start after a crashed run (ADR 0800); see <see cref="SnapCrashedRunSpec"/>.</summary>
     public SnapCrashedRunSpec? CrashedRun { get; init; }
@@ -377,14 +407,23 @@ internal sealed record SnapShot(
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
 
     /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
-    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null || LatexEngine || InboxItems.Count > 0;
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null || LatexEngine || InboxItems.Count > 0 || Comments.Count > 0;
 
     /// <summary>Install the LaTeX engine for the run (see <see cref="SnapShotSpec.LatexEngine"/>).</summary>
     public bool LatexEngine { get; init; }
 
     /// <summary>The items a fake Claude session adds to the Inbox after the first render (empty: no session).</summary>
     public IReadOnlyList<SnapInboxItem> InboxItems { get; init; } = [];
+
+    /// <summary>Review comments stored before Folio starts (empty: none).</summary>
+    public IReadOnlyList<SnapComment> Comments { get; init; } = [];
 }
+
+/// <summary>A validated review comment of a shot; <see cref="File"/> null is the shot's first file.</summary>
+internal sealed record SnapComment(string? File, string Quote, string Text, IReadOnlyList<SnapCommentReply> Replies, bool Resolved);
+
+/// <summary>A validated reply; <see cref="Agent"/> null is the person.</summary>
+internal sealed record SnapCommentReply(string? Agent, string Text);
 
 /// <summary>A validated Inbox item of a shot.</summary>
 internal sealed record SnapInboxItem(
@@ -668,7 +707,7 @@ internal sealed partial class SnapManifest
             }
 
             IReadOnlyList<SnapInboxItem> inboxItems = ResolveInboxItems(shot, settings, where);
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, InboxItems = inboxItems, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, InboxItems = inboxItems, Comments = ResolveComments(shot, inputs, where), Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedFirstRun == true, spec.SimulatedDefaultApps, simulatedUpdate);
@@ -781,6 +820,43 @@ internal sealed partial class SnapManifest
         }
 
         return items;
+    }
+
+    private static IReadOnlyList<SnapComment> ResolveComments(SnapShotSpec shot, IReadOnlyList<SnapInput> inputs, string where)
+    {
+        if (shot.Comments is null)
+        {
+            return [];
+        }
+
+        if (shot.Comments.Length is 0 or > 20 || inputs.Count == 0)
+        {
+            throw new SnapException($"{where}: comments needs files and 1 to 20 comments (leave it out for none).");
+        }
+
+        var comments = new List<SnapComment>();
+        foreach (SnapCommentSpec comment in shot.Comments)
+        {
+            if (string.IsNullOrWhiteSpace(comment.Quote) || comment.Quote.Contains('\n', StringComparison.Ordinal))
+            {
+                throw new SnapException($"{where}: a comment's quote is text on one line of the file.");
+            }
+
+            if (comment.File is { } file && !inputs.Any(i => string.Equals(i.FileName, file, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new SnapException($"{where}: comment file '{file}' is not one of the shot's files.");
+            }
+
+            SnapCommentReply[] replies = [.. (comment.Replies ?? []).Select(r => new SnapCommentReply(r.Agent, r.Text))];
+            if (string.IsNullOrWhiteSpace(comment.Text) || replies.Any(r => string.IsNullOrWhiteSpace(r.Text)))
+            {
+                throw new SnapException($"{where}: every comment and reply needs a text.");
+            }
+
+            comments.Add(new SnapComment(comment.File, comment.Quote, comment.Text, replies, comment.Resolved == true));
+        }
+
+        return comments;
     }
 
     private static readonly string[] WatchModeNames = ["live", "monitored", "static"];

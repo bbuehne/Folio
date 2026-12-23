@@ -98,9 +98,10 @@ public sealed class SettingsNavigationTests
         Assert.Same(vm.CurrentPage, vm.SelectedPage);
         Assert.Equal("Appearance", vm.ContentTitle);
         Assert.Equal(["appearance"], vm.Pages.Where(p => p.IsShown).Select(p => p.Id));
-        Assert.All(vm.AllRows, r => Assert.True(r.IsVisible || r.Id is "#defaultApp" or "#historyStorage"));
+        Assert.All(vm.AllRows, r => Assert.True(r.IsVisible || r.Id is "#defaultApp" or "#historyStorage" or "#commentsStorage"));
         Assert.False(vm.Rows["#defaultApp"].IsVisible); // no default-app service in this build
         Assert.False(vm.Rows["#historyStorage"].IsVisible); // nor a local history service (the running app passes one, ADR 0833)
+        Assert.False(vm.Rows["#commentsStorage"].IsVisible); // nor the stored comments (ADR 0869)
         Assert.False(vm.IsFiltering);
     }
 

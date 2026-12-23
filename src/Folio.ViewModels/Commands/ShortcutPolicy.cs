@@ -43,7 +43,7 @@ public static class ShortcutPolicy
         ["Alt+Shift+O"] = "Alt+Shift+O shows and hides the outline.",
         ["Alt+Enter"] = "Alt+Enter accepts a change in the comparison view.",
         ["Alt+Shift+Enter"] = "Alt+Shift+Enter accepts all changes in the comparison view.",
-        ["Ctrl+Enter"] = "Ctrl+Enter shows the changes of a file in the Activity panel.",
+        ["Ctrl+Enter"] = "Ctrl+Enter shows the changes of a file in the Activity panel and saves a comment in the Comments panel.",
     };
 
     /// <summary>What Monaco (0.58.0, Windows bindings) and the Markdown helpers do with a key that a command may take from them.</summary>

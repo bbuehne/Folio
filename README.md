@@ -151,6 +151,7 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 - **The MCP server** talks to the agent over standard input and output. It opens no network port. A screenshot of a tab goes to the agent (and from there usually to its model service) only after you allow screenshots for that session in Folio.
 - Crash reports and logs stay on your computer. Links you click open in your web browser.
 - **Local history.** Folio keeps copies of the files you have open (when they open, when another program changes them and when you save) in `%LOCALAPPDATA%\Folio\History`, on this computer only. By default it keeps 30 days, at most 200 versions per file and 1 GiB in all. Turn it off, change the limits or clear it in Settings > Files > Local history. Uninstalling Folio does not remove it; Clear history does, or delete the folder.
+- **Review comments.** Comments you write, each with a copy of the passage it is about, are kept in `%LOCALAPPDATA%\Folio\Comments`, on this computer only, until you delete them. An agent that uses `folio mcp` can read them and add replies; what it reads usually goes to its model service. Settings > Files > Comments deletes all of them. Uninstalling Folio does not.
 - Folio shows documents with the Microsoft Edge WebView2 Runtime, which is part of Windows. Microsoft's privacy statement covers it.
 
 ## Your files are safe

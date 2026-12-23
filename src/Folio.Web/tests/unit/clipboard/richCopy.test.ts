@@ -492,6 +492,29 @@ describe('RichCopy', () => {
     copy.dispose();
   });
 
+  it('offers Add Comment for a selection when the host takes comments, with the selection back in place', () => {
+    const { root, article } = pane('<p>Body text</p>');
+    const seen: string[] = [];
+    const copy = new RichCopy({
+      window,
+      previewRoot: root,
+      currentDocId: () => 'd1',
+      policy: () => LOCAL,
+      invokeHostCopy: vi.fn(),
+      addComment: () => seen.push(window.getSelection()?.toString() ?? ''),
+    });
+    const open = (): HTMLButtonElement | undefined => {
+      article.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      return ([...document.querySelectorAll('.folio-context-menu [role=menuitem]')] as HTMLButtonElement[]).find((i) => i.textContent === 'Add Comment');
+    };
+    window.getSelection()?.removeAllRanges();
+    expect(open()?.disabled).toBe(true);
+    selectAll(article);
+    open()?.click();
+    expect(seen).toEqual(['Body text']);
+    copy.dispose();
+  });
+
   it('disables Copy without a selection, selects the article with Select All, and closes on Escape', () => {
     const { copy, article } = setup();
     article.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));

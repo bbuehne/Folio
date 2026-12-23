@@ -44,6 +44,9 @@ public enum FocusRegion
     /// </summary>
     History,
 
+    /// <summary>The window's Comments panel (ADR 0869), while it is open. It is drawn right of the History panel, left of the Activity panel.</summary>
+    Comments,
+
     /// <summary>
     /// The window's Activity panel (ADR 0835), while it is open. It is drawn to the right of the whole document area, the History
     /// panel included, so it comes last.
@@ -117,6 +120,9 @@ public sealed record FocusLayout
     /// <summary>The active tab's History panel is open (ADR 0833); it is the last region.</summary>
     public bool History { get; init; }
 
+    /// <summary>The window's Comments panel is open (ADR 0869); it comes after the History panel.</summary>
+    public bool Comments { get; init; }
+
     /// <summary>The window's Activity panel is open (ADR 0835); it is the last region.</summary>
     public bool Activity { get; init; }
 
@@ -163,6 +169,7 @@ public static class FocusRegions
         List<FocusRegion> ordered = [.. Order.Where(shown.Contains)];
         if (layout.HtmlView) ordered.Add(FocusRegion.Preview);
         if (layout.History && layout.TabStrip) ordered.Add(FocusRegion.History);
+        if (layout.Comments) ordered.Add(FocusRegion.Comments);
         if (layout.Activity) ordered.Add(FocusRegion.Activity);
         if (layout.Problems) ordered.Add(FocusRegion.Problems);
         if (layout.Inbox) ordered.Add(FocusRegion.Inbox);
@@ -267,6 +274,7 @@ public static class FocusRegions
             PageRegions = pageRegions,
             HtmlView = htmlView,
             History = tab?.IsHistoryPanelOpen ?? false,
+            Comments = window.IsCommentsPanelOpen,
             Activity = window.IsActivityPanelOpen,
             Problems = window.IsProblemsPanelOpen,
             Inbox = window.IsInboxPanelOpen,
@@ -321,8 +329,9 @@ public static class FocusRegions
         FocusRegion.Inbox => int.MaxValue, // the right edge of the window, the Activity and Problems panels included
         FocusRegion.Problems => int.MaxValue - 1, // right of the Activity panel
         FocusRegion.Activity => int.MaxValue - 2, // right of the document area, the History panel included
-        FocusRegion.History => int.MaxValue - 3, // right of the editor area, an HTML tab's isolated view included
-        FocusRegion.Preview when htmlView => int.MaxValue - 4,
+        FocusRegion.Comments => int.MaxValue - 3, // between the History and Activity panels
+        FocusRegion.History => int.MaxValue - 4, // right of the editor area, an HTML tab's isolated view included
+        FocusRegion.Preview when htmlView => int.MaxValue - 5,
         _ => (int)region,
     };
 

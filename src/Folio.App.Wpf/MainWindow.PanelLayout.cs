@@ -19,6 +19,7 @@ public partial class MainWindow
         DependencyProperty.Register(nameof(HistoryPanelWidth), typeof(double), typeof(MainWindow), new PropertyMetadata(300.0));
 
     private const double HistoryPreferredWidth = 300;
+    private const double CommentsPreferredWidth = 320;
     private const double ActivityPreferredWidth = 320;
     private const double ProblemsPreferredWidth = 340;
     private const double InboxPreferredWidth = 340;
@@ -88,6 +89,7 @@ public partial class MainWindow
                 _tabSwitched = true;
                 UpdatePanelLayout();
                 break;
+            case nameof(WindowViewModel.IsCommentsPanelOpen):
             case nameof(WindowViewModel.IsActivityPanelOpen):
             case nameof(WindowViewModel.IsProblemsPanelOpen):
             case nameof(WindowViewModel.IsInboxPanelOpen):
@@ -127,6 +129,7 @@ public partial class MainWindow
     private bool IsPanelOpen(SidePanelKind kind) => kind switch
     {
         SidePanelKind.History => Model.Window.ActiveTab?.IsHistoryPanelOpen == true,
+        SidePanelKind.Comments => Model.Window.IsCommentsPanelOpen,
         SidePanelKind.Activity => Model.Window.IsActivityPanelOpen,
         SidePanelKind.Problems => Model.Window.IsProblemsPanelOpen,
         _ => Model.Window.IsInboxPanelOpen,
@@ -192,6 +195,7 @@ public partial class MainWindow
             switch (kind)
             {
                 case SidePanelKind.History: HistoryPanelWidth = panelWidth; break;
+                case SidePanelKind.Comments: CommentsPane.Width = panelWidth; break;
                 case SidePanelKind.Activity: ActivityPane.Width = panelWidth; break;
                 case SidePanelKind.Problems: ProblemsPane.Width = panelWidth; break;
                 default: InboxPane.Width = panelWidth; break;
@@ -207,6 +211,7 @@ public partial class MainWindow
     private SidePanelRequest Request(SidePanelKind kind) => kind switch
     {
         SidePanelKind.History => new(kind, HistoryPreferredWidth, SidePanelLayoutPlanner.PanelMinWidth, HasKeyboard(HistoryPane)),
+        SidePanelKind.Comments => new(kind, CommentsPreferredWidth, SidePanelLayoutPlanner.PanelMinWidth, CommentsPane.IsKeyboardFocusWithin),
         SidePanelKind.Activity => new(kind, ActivityPreferredWidth, SidePanelLayoutPlanner.PanelMinWidth, ActivityPane.IsKeyboardFocusWithin),
         SidePanelKind.Problems => new(kind, ProblemsPreferredWidth, SidePanelLayoutPlanner.PanelMinWidth, ProblemsPane.IsKeyboardFocusWithin),
         _ => new(kind, InboxPreferredWidth, SidePanelLayoutPlanner.PanelMinWidth, InboxPane.IsKeyboardFocusWithin),
@@ -254,6 +259,9 @@ public partial class MainWindow
                     Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusRegionNow(Folio.ViewModels.Focus.FocusRegion.TabStrip, Model.Window.ActiveTab, null, htmlView: false));
                 }
 
+                break;
+            case SidePanelKind.Comments:
+                OnCommentsCloseRequested(this, EventArgs.Empty);
                 break;
             case SidePanelKind.Activity:
                 OnActivityCloseRequested(this, EventArgs.Empty);

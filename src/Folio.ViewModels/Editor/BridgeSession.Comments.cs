@@ -191,6 +191,7 @@ public sealed partial class BridgeSession
         if (ids.Length > 0)
         {
             CommentsActivated?.Invoke(this, new CommentsActivatedEventArgs(ids));
+            _tab.NoteCommentsActivated(ids); // the window opens the Comments panel there (folio-d64.6.3)
         }
     }
 

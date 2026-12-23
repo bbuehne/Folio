@@ -346,6 +346,9 @@ public sealed record SettingsWindowServices
     /// <summary>Removes all local history (asked first by the window); null disables "Clear history".</summary>
     public Func<Task<Folio.Core.History.HistoryMaintenanceResult>>? ClearHistory { get; init; }
 
+    /// <summary>Deletes every review comment (asked first by the window, ADR 0869); null hides the card.</summary>
+    public Func<Task<Folio.Core.Comments.CommentDeleteAllResult>>? DeleteAllComments { get; init; }
+
     /// <summary>The running app's connectors and their state (ADR 0844); null shows the switches without a session count.</summary>
     public Connections.ConnectionsViewModel? Connections { get; init; }
 }

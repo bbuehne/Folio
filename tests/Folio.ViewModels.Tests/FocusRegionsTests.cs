@@ -24,7 +24,7 @@ public sealed class FocusRegionsTests
     {
         Assert.Equal(
             [FocusRegion.WindowBanner, FocusRegion.FindInFiles, FocusRegion.FolderTree, FocusRegion.TabStrip, FocusRegion.ChangeBanner,
-             FocusRegion.WhatChanged, FocusRegion.Editor, FocusRegion.Preview, FocusRegion.Outline, FocusRegion.History, FocusRegion.Activity, FocusRegion.Problems, FocusRegion.Inbox],
+             FocusRegion.WhatChanged, FocusRegion.Editor, FocusRegion.Preview, FocusRegion.Outline, FocusRegion.History, FocusRegion.Comments, FocusRegion.Activity, FocusRegion.Problems, FocusRegion.Inbox],
             FocusRegions.Order);
     }
 

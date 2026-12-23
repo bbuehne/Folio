@@ -29,6 +29,9 @@ Other MCP clients: configure a stdio server with the command `folio` and the arg
 | `list_comments` | Lists the open comments you wrote on passages of a document, or of every document below a folder, with where each passage is in the file now. Optional: `include_resolved`. Works when Folio is not running. |
 | `reply_to_comment` | Adds the agent's answer to one of your comments and, with `resolve`, marks it as resolved. It cannot create, change, delete or reopen comments. |
 
+You write the comments in Folio with Edit > Add Comment; see [Review comments](USER_GUIDE.md#review-comments) in the user guide. What an agent
+reads through `list_comments`, the commented passages included, usually goes to its model service.
+
 Errors come back as tool results the agent can read, for example `not_open: 'C:\docs\a.md' is not open in Folio. Use open
 to show it first.`
 

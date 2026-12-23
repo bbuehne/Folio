@@ -114,6 +114,9 @@ public static class CommandIds
     /// <summary>Show or hide the window's Activity panel: the files under the open folder that changed, newest first (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewActivity = "view.activity";
 
+    /// <summary>Show or hide the window's Comments panel: the review comments on the document in front (ADR 0869).</summary>
+    public const string ViewComments = "view.comments";
+
     /// <summary>Turn follow mode on or off for the window: show the file an outside write changed (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewFollowChanges = "view.followChanges";
 
@@ -219,6 +222,12 @@ public static class CommandIds
 
     /// <summary>Edit > Select All (ADR 0851): the focused text box, the editor or the rendered view.</summary>
     public const string EditSelectAll = "edit.selectAll";
+
+    /// <summary>Write a review comment on the selected passage (ADR 0869). The page invokes it from its context menus.</summary>
+    public const string EditAddComment = "edit.addComment";
+
+    /// <summary>Put the document's open review comments on the clipboard as plain text (ADR 0869).</summary>
+    public const string EditCopyOpenComments = "edit.copyOpenComments";
 
     /// <summary>"Format Markdown Table": align the pipes of the GFM table at the caret in the active Markdown tab (ADR 0243).</summary>
     public const string MarkdownFormatTable = "markdown.formatTable";

@@ -6,6 +6,9 @@
 import type { CommentMark, CommentMarkKind, CommentPassageNone, Selection, TextRange } from '../bridge/protocol';
 import type { TextModelPort } from './ports';
 
+/** The host command of both context menus' Add Comment (`CommandIds.EditAddComment`); the host then asks for the passage. */
+export const ADD_COMMENT_COMMAND = 'edit.addComment';
+
 /** The most marks one document gets (`CommentLimits.MaxCommentsPerFile` in Core). */
 export const MAX_COMMENT_MARKS = 200;
 /** Longer ids are not Folio's (they are 12 characters). */

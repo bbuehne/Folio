@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
         WireRegionFocus();
         WireActivity();
+        WireComments();
         WireInbox();
         WireProblems();
         WirePanelLayout();
@@ -113,6 +114,7 @@ public partial class MainWindow : Window
         UnwireShortcuts();
         UnwireRegionFocus();
         UnwireActivity();
+        UnwireComments();
         UnwireInbox();
         UnwireProblems();
         UnwirePanelLayout();

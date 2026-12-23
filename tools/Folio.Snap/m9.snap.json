@@ -199,6 +199,43 @@
         { "step": "waitElement", "id": "ActivityItem", "nameContains": "alerts.md", "timeoutSeconds": 30 },
         { "step": "waitRendered" }
       ]
+    },
+    {
+      // Review comments (folio-d64.6.3, ADR 0869): four comments made earlier; an agent replied to one, one is resolved. Then the agent
+      // rewrites the passage of another one, which says so. The marks are in the rendered text; the panel lists open ones first.
+      "name": "comments-panel",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "height": 1000,
+      "comments": [
+        { "quote": "Useful information that users should know, even when skimming content.", "text": "Too long for a note. Can this be one short sentence?" },
+        { "quote": "Helpful advice for doing things better or more easily.", "text": "Give an example here.",
+          "replies": [ { "agent": "claude-code", "text": "Added one in the section below. Is that enough, or should it be in the tip itself?" } ] },
+        { "quote": "Key information users need to know to achieve their goal.", "text": "Say which goal.", "resolved": true },
+        { "quote": "Urgent info that needs immediate user attention to avoid problems.", "text": "Which problems? Please name them." }
+      ],
+      "afterLoad": [
+        { "step": "command", "id": "view.comments" },
+        { "step": "waitElement", "id": "CommentsPanel", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Urgent info that needs immediate user attention to avoid problems.", "replaceWith": "Urgent info that needs immediate user attention to avoid losing unsaved work." },
+        { "step": "waitElement", "id": "CommentRow", "nameContains": "text changed", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Add Comment: the panel opens with the quote and an empty box.
+      "name": "comments-draft",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "comments": [
+        { "quote": "Helpful advice for doing things better or more easily.", "text": "Give an example here." }
+      ],
+      "afterLoad": [
+        { "step": "command", "id": "edit.selectAll" },
+        { "step": "command", "id": "edit.addComment" },
+        { "step": "waitElement", "id": "CommentDraft", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
     }
   ]
 }

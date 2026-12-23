@@ -111,6 +111,8 @@ public partial class MainWindow
                     return FocusRegion.FindInFiles;
                 case HistoryPanel:
                     return FocusRegion.History;
+                case CommentsPanel:
+                    return FocusRegion.Comments;
                 case ActivityPanel:
                     return FocusRegion.Activity;
                 case ProblemsPanel:
@@ -155,6 +157,8 @@ public partial class MainWindow
                 return tab is not null && TabHost.ItemContainerGenerator.ContainerFromItem(tab) is TabItem { IsVisible: true } item && item.Focus();
             case FocusRegion.History:
                 return Descendants(TabHost).OfType<HistoryPanel>().FirstOrDefault(p => p.IsVisible) is { } history && history.FocusList();
+            case FocusRegion.Comments:
+                return CommentsPane.FocusPanel();
             case FocusRegion.Activity:
                 return ActivityPane.FocusList();
             case FocusRegion.Problems:

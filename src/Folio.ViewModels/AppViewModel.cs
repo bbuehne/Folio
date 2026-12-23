@@ -433,6 +433,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     private void OnFolderChanged(object? sender, FolderEntryChange change)
     {
+        if (_comments?.OnFolderChange(change) == true)
+        {
+            return; // the comments folder (ADR 0869), which no tree shows
+        }
+
         foreach (WindowViewModel window in _windows.ToArray())
         {
             if (change.ChildrenOnly)
@@ -979,6 +984,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     HistoryFolder = _history?.Store.RootDirectory,
                     GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,
+                    DeleteAllComments = _comments is { } comments ? () => comments.DeleteAllAsync() : null,
                     Connections = _connections,
                 });
             model.Disposed += (_, _) =>
@@ -1234,6 +1240,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         _externalChanges?.Dispose(); // the monitor itself belongs to the composition root
         _history?.Dispose(); // stops following settings; the recorder belongs to the composition root
+        _comments?.Dispose();
     }
 
     /// <summary>
@@ -1387,6 +1394,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             _autosave?.Untrack(tab);
             _externalChanges?.Untrack(tab); // a closed tab's watch is disposed
             tab.History = null;
+            tab.CommentHub = null;
         }
 
         window.MarkClosed();
@@ -1523,6 +1531,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _autosave?.Untrack(tab);
                 _externalChanges?.Untrack(tab);
                 tab.History = null;
+                tab.CommentHub = null;
             }
         }
 
@@ -1533,6 +1542,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _autosave?.Track(tab);
                 _externalChanges?.Track(tab);
                 tab.History = _history;
+                tab.CommentHub = _comments;
                 tab.KeptVersions = _keptVersions;
                 if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
                 {

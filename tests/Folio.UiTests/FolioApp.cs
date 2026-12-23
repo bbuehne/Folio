@@ -535,6 +535,10 @@ internal sealed class FolioApp : IDisposable
         return found ?? throw new TimeoutException($"No {type} named '{name}' appeared in the page element '#{pageElementId}'.");
     }
 
+    /// <summary>True while a control of <paramref name="type"/> named <paramref name="name"/> is in the page element.</summary>
+    public static bool HasPageControl(AutomationElement editorHost, string pageElementId, FlaUI.Core.Definitions.ControlType type, string name) =>
+        FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type).And(cf.ByName(name))) is not null;
+
     /// <summary>Children-only dump of control type, class, AutomationId and name, skipping Monaco, at most <paramref name="budget"/> nodes.</summary>
     private static void DumpTree(AutomationElement root, int depth, int indent, System.Text.StringBuilder output, ref int budget)
     {

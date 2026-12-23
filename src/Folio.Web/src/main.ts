@@ -12,6 +12,7 @@ import './notebook/notebook.css';
 import './outline/outline.css';
 import './clipboard/clipboard.css';
 import './find/find.css';
+import './render/issueMarks.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { PROTOCOL } from './bridge/catalogue';
 import type { CommentsPassagePayload, CommentsPassageResult } from './bridge/protocol';
@@ -765,6 +766,9 @@ async function connectHost(): Promise<void> {
       },
       onContentPolicy: (docId, policy) => {
         preview.setContentPolicy(docId, policy);
+      },
+      onIssues: (issues) => {
+        preview.setIssues(issues);
       },
       onImage: (file) => {
         preview.setImage(file);

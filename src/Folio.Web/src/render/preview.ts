@@ -29,13 +29,14 @@
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
-import type { CommentMark, CommentPassageNone, ContentPolicy, ImageShowPayload, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
+import type { CommentMark, CommentPassageNone, ContentPolicy, ImageShowPayload, IssuesMarksPayload, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
 import { intersectsLines } from '../editor/changedRegions';
 import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
 import type { DocumentObserver } from '../editor/session';
 import { type AsyncBlockHost, type BlockRunResult, PAGE_ERROR_ATTRIBUTE, type Patience } from './asyncBlockHost';
 import { type DataUse, samePolicy } from './chartData';
 import { CommentLayer } from './commentLayer';
+import { IssueLayer } from './issueMarks';
 import { type SourceLines, sourceLinesOf } from './previewPassage';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
 import { MissingBlockError, type MountedBlock, type PatchResult, type PatchSlicing, type PatchStats, type PatchTask, SLICE_BUDGET_MS, startPatch, yieldToHost } from './patch';
@@ -365,6 +366,8 @@ export class LivePreview {
   /** The comment marks of the document's current text (ADR 0869) and the layer that draws them. */
   #comments: readonly CommentMark[] = [];
   readonly #commentLayer: CommentLayer;
+  /** The marks on issue ids (ADR 0880): they follow the article by themselves. */
+  readonly #issueLayer: IssueLayer;
   #saveScheduled = false;
   #last: PreviewRenderInfo | undefined;
   #disposed = false;
@@ -436,6 +439,14 @@ export class LivePreview {
       root: this.#root,
       content: this.#content,
       activate: (ids) => options.activateComments?.(ids),
+    });
+    this.#issueLayer = new IssueLayer({
+      root: this.#root,
+      content: this.#content,
+      slicing: this.#slicing ?? { budgetMs: Number.POSITIVE_INFINITY, now: this.#now, yieldToHost },
+    });
+    this.#disposers.push(() => {
+      this.#issueLayer.dispose();
     });
     if (this.#tableBackend !== undefined) {
       this.#table = new TableView(doc, {
@@ -521,6 +532,7 @@ export class LivePreview {
         this.#map = undefined;
         if (this.#kind === 'log') this.#log.relayout();
         if (this.#kind === 'image') this.#image.layout();
+        this.#issueLayer.layout();
         this.#commentLayer.layout(); // the pane, the zoom, a picture or a diagram changed where the blocks are
       });
       observer.observe(this.#root);
@@ -587,6 +599,7 @@ export class LivePreview {
 
   /** `doc.open` (a new seq). The DOM of the same document is kept and patched. */
   open(doc: PreviewDocument): void {
+    if (doc.docId !== this.#doc?.docId) this.#issueLayer.set(undefined);
     if (doc.docId !== this.#mountedDocId) {
       this.#clearContent();
       this.#changedFiles.clear(); // the new blocks read their files now
@@ -638,6 +651,11 @@ export class LivePreview {
     if (this.#doc?.docId !== doc.docId) return;
     this.#comments = marks;
     this.#syncComments();
+  }
+
+  /** `issues.marks` (ADR 0880): the issues whose ids are marked in the rendered text, whatever version of it the pane shows. */
+  setIssues(payload: IssuesMarksPayload): void {
+    if (this.#doc?.docId === payload.docId) this.#issueLayer.set(payload);
   }
 
   /**
@@ -719,6 +737,7 @@ export class LivePreview {
     this.#syncMarks();
     this.#comments = [];
     this.#syncComments();
+    this.#issueLayer.set(undefined);
     this.#doc = undefined;
     this.#cancelApplying();
     this.#abandonRender();

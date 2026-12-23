@@ -16,6 +16,7 @@ import type {
   DiffOpenResult,
   EditorActionPayload,
   ImageShowPayload,
+  IssuesMarksPayload,
   EditorEditPayload,
   EditorEditResult,
   HistoryClosePayload,
@@ -136,6 +137,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('comments.marks', (payload) => {
     session.setCommentMarks(payload);
   });
+  client.on('issues.marks', (payload) => {
+    options.onIssues?.(payload);
+  });
   const commentPassage = options.commentPassage;
   if (commentPassage !== undefined) {
     client.handle('comments.passage', (payload) => commentPassage(payload));
@@ -207,6 +211,8 @@ export interface PageHostOptions {
   onSettings?: (settings: EditorSettings) => void;
   /** Receives a document's content policy from `doc.open` (before the session opens it) and `content.policy` (ADR 0233, 0234). */
   onContentPolicy?: (docId: string, policy: ContentPolicy | undefined) => void;
+  /** Receives the issues whose ids stand in the document (`issues.marks`, ADR 0880). */
+  onIssues?: (payload: IssuesMarksPayload) => void;
   /** Receives what to show of an image file (`image.show`, ADR 0875). */
   onImage?: (payload: ImageShowPayload) => void;
   /** Receives the data files that changed on disk (`content.dataChanged`, folio-dw5, ADR 0310 addendum). */

@@ -31,8 +31,10 @@
   zoom: var(--folio-content-zoom, 1);
 }
 
-/* The comment marks place themselves by the zoomed blocks and size themselves (render/commentLayer.ts, ADR 0869). */
-.folio-pane-preview > .folio-comment-marks {
+/* The comment and issue marks place themselves by the zoomed blocks and size themselves (render/commentLayer.ts, issueMarks.ts; ADR 0869, 0880). */
+.folio-pane-preview > .folio-comment-marks,
+.folio-pane-preview > .folio-issue-marks,
+.folio-pane-preview > .folio-issue-list {
   zoom: 1;
 }
 

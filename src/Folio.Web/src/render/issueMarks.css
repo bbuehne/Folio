@@ -1,0 +1,123 @@
+/*
+ * Issue ids in the rendered view (folio-7f1.1, ADR 0880): a thin dotted line under the id, the card that explains it and the outline of
+ * the keyboard. The line keeps the colour of the text, so it is neither a link (a full line) nor a comment (violet, in the margin).
+ */
+:root {
+  --folio-issue-line: #57606a;
+  --folio-issue-card-bg: #ffffff;
+  --folio-issue-card-fg: #1f2328;
+  --folio-issue-card-dim: #57606a;
+  --folio-issue-card-border: #8c959f;
+  --folio-issue-ring: #0f6cbd;
+}
+
+html[data-folio-theme='dark'] {
+  --folio-issue-line: #a8b1bb;
+  --folio-issue-card-bg: #2b2b2b;
+  --folio-issue-card-fg: #e6e6e6;
+  --folio-issue-card-dim: #b4b4b4;
+  --folio-issue-card-border: #6e6e6e;
+  --folio-issue-ring: #4da3ff;
+}
+
+html[data-folio-theme='highContrast'] {
+  --folio-issue-line: #ffffff;
+  --folio-issue-card-bg: #000000;
+  --folio-issue-card-fg: #ffffff;
+  --folio-issue-card-dim: #ffffff;
+  --folio-issue-card-border: #6fc3df;
+  --folio-issue-ring: #f38518;
+}
+
+html[data-folio-theme='highContrastLight'] {
+  --folio-issue-line: #000000;
+  --folio-issue-card-bg: #ffffff;
+  --folio-issue-card-fg: #000000;
+  --folio-issue-card-dim: #000000;
+  --folio-issue-card-border: #0f4a85;
+  --folio-issue-ring: #0f4a85;
+}
+
+::highlight(folio-issue) {
+  text-decoration: underline dotted 1.5px var(--folio-issue-line);
+  text-underline-offset: 3px;
+}
+
+/* Without a size and always at the top of what is in view, so that focusing it scrolls nothing. */
+.folio-issue-list {
+  position: sticky;
+  top: 0;
+  height: 0;
+  overflow: hidden;
+  outline: none;
+}
+
+/* A layer without a size over the pane, above the article and the comment marks, under the find bar. */
+.folio-issue-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  user-select: none;
+}
+
+.folio-issue-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--folio-issue-ring);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.folio-issue-card {
+  position: absolute;
+  width: max-content;
+}
+
+.folio-issue-card-body {
+  zoom: var(--folio-ui-scale, 1);
+  box-sizing: border-box;
+  max-width: min(420px, 100%);
+  padding: 8px 10px;
+  border: 1px solid var(--folio-issue-card-border);
+  border-radius: 6px;
+  background: var(--folio-issue-card-bg);
+  color: var(--folio-issue-card-fg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  font: 13px / 1.4 'Segoe UI', system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.folio-issue-id {
+  font-weight: 600;
+}
+
+.folio-issue-source {
+  margin-top: 4px;
+  color: var(--folio-issue-card-dim);
+  font-size: 12px;
+}
+
+@media (forced-colors: active) {
+  ::highlight(folio-issue) {
+    text-decoration-color: CanvasText;
+  }
+
+  .folio-issue-ring {
+    border-color: Highlight;
+  }
+}
+
+/* Paper shows the document alone. */
+@media print {
+  ::highlight(folio-issue) {
+    text-decoration: none;
+  }
+
+  .folio-issue-marks,
+  .folio-issue-list {
+    display: none;
+  }
+}

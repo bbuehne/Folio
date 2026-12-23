@@ -71,6 +71,15 @@ async function openDocument(page: Page, content: string, languageId: string, dis
   await waitRendered(page, 1);
 }
 
+/** The preview with issue marks (ADR 0880), the keyboard at the first: its card and outline are shown. */
+async function openWithIssues(page: Page): Promise<void> {
+  await openDocument(page, '# Title\n\nFirst folio-a1 and folio-b2.\n', 'markdown', 'notes.md', 'rendered');
+  const issues = [{ id: 'folio-a1', title: 'First', state: 'open' }, { id: 'folio-b2', title: 'Second', state: 'closed' }];
+  await page.evaluate((i) => window.__folioHost.emit('issues.marks', { docId: 'd1', issues: i, source: 'From .beads/issues.jsonl, as of today' }), issues);
+  await page.getByRole('listbox', { name: 'Issues in this document' }).focus();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+}
+
 /** Split view with comment marks (ADR 0869): two on a paragraph, one on a list item, one on a code block. */
 async function openWithComments(page: Page): Promise<void> {
   await openDocument(page, '# Title\n\nFirst paragraph.\n\n- item\n\n```\ncode\n```\n', 'markdown', 'notes.md', 'split');
@@ -234,6 +243,13 @@ test.describe('accessibility audit (axe-core)', () => {
       await expect(page.getByRole('button', { name: 'Comment, place not certain: item', exact: true })).toBeVisible();
     });
 
+    test(`issue marks in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      await openWithIssues(page);
+      expect(await audit(page)).toEqual([]);
+    });
+
     test(`diff view and the What changed bar in ${theme}`, async ({ page }) => {
       await openEditorPage(page);
       await setTheme(page, theme);
@@ -312,6 +328,14 @@ test.describe('accessibility audit (axe-core)', () => {
     await openEditorPage(page);
     await setTheme(page, 'highContrast');
     await openWithComments(page);
+    expect(await audit(page, ['color-contrast'])).toEqual([]); // see the test above
+    expect(await forcedColourContrasts(page)).toEqual([]);
+  });
+
+  test('issue marks in forced colours', async ({ page }) => {
+    await openEditorPage(page);
+    await setTheme(page, 'highContrast');
+    await openWithIssues(page);
     expect(await audit(page, ['color-contrast'])).toEqual([]); // see the test above
     expect(await forcedColourContrasts(page)).toEqual([]);
   });

@@ -9,6 +9,7 @@
  * MathML copy KaTeX keeps for screen readers (its visible HTML is searched, letter by letter), content of a closed `<details>`
  * other than its summary, hidden elements, the code block toolbar, CSV row numbers, the preview's own bars, and the find bar.
  */
+import { revealRange } from './revealRange';
 import { MAX_MATCHES, TextIndex, findMatches, firstAtOrBelow, stepIndex, type FindOptions, type Match, type TextPiece } from './textSearch';
 
 /** Highlight registry names; preview.css styles them with `::highlight(...)`. */
@@ -30,6 +31,7 @@ export const SKIPPED_SELECTOR = [
   '.folio-image',
   '.folio-preview-notice',
   '.folio-comment-marks',
+  '.folio-issue-marks',
   '.folio-find-dock',
 ].join(',');
 
@@ -82,7 +84,8 @@ function isClosedDetailsBody(element: Element): boolean {
   return parent !== null && parent.tagName === 'DETAILS' && !(parent as HTMLDetailsElement).open && element.tagName !== 'SUMMARY';
 }
 
-function blockOf(node: Node, root: Element): Element {
+/** The element whose edges the text of `node` does not cross. */
+export function blockOf(node: Node, root: Element): Element {
   for (let el = node.parentElement; el !== null; el = el.parentElement) {
     if (el === root || BLOCK_TAGS.has(el.tagName)) return el;
   }
@@ -237,31 +240,6 @@ export class PreviewFinder {
   #reveal(): void {
     const range = this.#ranges[this.#current];
     if (range === undefined) return;
-    const margin = 32;
-    const start = range.startContainer;
-    let element: Element | null = start instanceof Element ? start : start.parentElement;
-    while (element !== null) {
-      if (element instanceof HTMLElement && this.#scrolls(element)) {
-        const rect = range.getBoundingClientRect();
-        const box = element.getBoundingClientRect();
-        const top = box.top + (element === this.#root ? this.#dockHeight() : 0);
-        if (rect.top < top + margin || rect.bottom > box.bottom - margin) {
-          element.scrollTop += rect.top - (top + box.bottom) / 2 + rect.height / 2;
-        }
-
-        if (rect.left < box.left || rect.right > box.right) {
-          element.scrollLeft += rect.left - box.left - box.width / 3;
-        }
-      }
-
-      if (element === this.#root) break;
-      element = element.parentElement;
-    }
-  }
-
-  #scrolls(element: HTMLElement): boolean {
-    if (element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth) return false;
-    const style = this.#win.getComputedStyle(element);
-    return /(auto|scroll)/u.test(style.overflowY) || /(auto|scroll)/u.test(style.overflowX);
+    revealRange(this.#root, range, this.#dockHeight());
   }
 }

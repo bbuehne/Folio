@@ -20,6 +20,12 @@ public enum ReadOnlyReason
 
     /// <summary>The text decoded, but encoding it again would not give back the same bytes.</summary>
     NotRoundTrippable,
+
+    /// <summary>
+    /// The file is a picture (<see cref="RasterImage"/>, ADR 0875): the document has no text, and there is nothing to edit, encode
+    /// or save. <see cref="TextDocument.Image"/> says what is known about it.
+    /// </summary>
+    NotText,
 }
 
 /// <summary>

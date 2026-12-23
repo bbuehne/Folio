@@ -7,7 +7,7 @@ namespace Folio.Core.Documents;
 /// <summary>Outcome of decoding file bytes.</summary>
 public enum DocumentLoadStatus
 {
-    /// <summary>Decoded as text; see <see cref="TextDocument.IsReadOnly"/> for files that do not round-trip.</summary>
+    /// <summary>Decoded as text (see <see cref="TextDocument.IsReadOnly"/> for files that do not round-trip), or a picture (<see cref="TextDocument.IsText"/> is false).</summary>
     Loaded = 0,
 
     /// <summary>Looks like a binary file; refused (SPEC 4: "refuse politely, offer Open with default app").</summary>
@@ -76,7 +76,8 @@ public static class DocumentCodec
 
     /// <summary>
     /// Detects the encoding of <paramref name="bytes"/>, decodes them, and checks that encoding the
-    /// result gives back exactly the same bytes. Never throws for any input content.
+    /// result gives back exactly the same bytes. Never throws for any input content. A file that is a picture by its extension
+    /// (<see cref="RasterImage"/>) becomes a document without text.
     /// </summary>
     /// <param name="disk">Disk state to attach to the document, or null for bytes not from a file.</param>
     public static DocumentLoadResult Decode(
@@ -87,6 +88,12 @@ public static class DocumentCodec
     {
         options ??= new DocumentLoadOptions();
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (disk is not null && RasterImage.IsRasterPath(disk.Path))
+        {
+            // Never read as text, whatever the bytes are (ADR 0875).
+            return new DocumentLoadResult(DocumentLoadStatus.Loaded, TextDocument.ForImage(disk, RasterImage.Read(bytes)), disk);
+        }
 
         if (!TryDetectAndDecode(bytes, options.ForcedEncoding, out string text, out DocumentEncoding encoding, out ReadOnlyReason reason))
         {

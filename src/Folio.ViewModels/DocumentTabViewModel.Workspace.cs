@@ -27,12 +27,8 @@ public sealed partial class DocumentTabViewModel
 
         TextDocument next = _document.Disk is { } disk ? _document.WithDisk(disk with { Path = full }) : _document;
         _filePath = full;
-        _format = FormatInfo.FromPath(full);
-        if (!_format.AvailableViewModes.Contains(_viewMode))
-        {
-            _viewMode = ViewMode.Raw; // The new format has no rendered view.
-        }
-
+        _format = FormatInfo.Of(next, full);
+        _viewMode = _format.NearestViewMode(_viewMode);
         _title = ComputeTitle();
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(TabToolTip));
@@ -41,6 +37,9 @@ public sealed partial class DocumentTabViewModel
         OnPropertyChanged(nameof(AvailableViewModes));
         OnPropertyChanged(nameof(ViewMode));
         Replace(next, DocumentChangeCause.Moved);
-        History?.Moved(full, next.Disk?.Sha256); // the same content under the new path (ADR 0833); no read
+        if (next.IsText)
+        {
+            History?.Moved(full, next.Disk?.Sha256); // the same content under the new path (ADR 0833); no read
+        }
     }
 }

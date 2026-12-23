@@ -47,12 +47,21 @@ export type SupportedLanguageId =
 
 const SUPPORTED: ReadonlySet<string> = new Set<string>([...MONACO_LANGUAGE_IDS, ...FOLIO_LANGUAGE_IDS, PLAIN_TEXT]);
 
+/**
+ * Ids that say more than the editor needs (ADR 0875): the preview tells an SVG drawing from other XML, and an image file has no text at
+ * all, so its empty model is plain text on purpose.
+ */
+const ALIASES: ReadonlyMap<string, SupportedLanguageId> = new Map([
+  ['svg', 'xml'],
+  ['image', PLAIN_TEXT],
+]);
+
 /** The id the editor uses for `languageId`: the id itself if supported, otherwise plain text. */
 export function resolveLanguageId(languageId: string): SupportedLanguageId {
   const id = languageId.trim().toLowerCase();
-  return SUPPORTED.has(id) ? (id as SupportedLanguageId) : PLAIN_TEXT;
+  return ALIASES.get(id) ?? (SUPPORTED.has(id) ? (id as SupportedLanguageId) : PLAIN_TEXT);
 }
 
 export function isSupportedLanguageId(languageId: string): boolean {
-  return SUPPORTED.has(languageId);
+  return SUPPORTED.has(languageId) || ALIASES.has(languageId);
 }

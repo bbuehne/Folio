@@ -68,6 +68,12 @@ public sealed class TextDocument
     /// <summary>True when the file did not round-trip; the UI opens it read-only.</summary>
     public bool IsReadOnly => ReadOnlyReason != ReadOnlyReason.None;
 
+    /// <summary>False for a picture (ADR 0875): <see cref="Text"/> is empty and stands for nothing in the file.</summary>
+    public bool IsText => ReadOnlyReason != ReadOnlyReason.NotText;
+
+    /// <summary>What the header of a picture says; null for text, and for a picture whose header cannot be read.</summary>
+    public ImageInfo? Image { get; private init; }
+
     /// <summary>Number of lines, Monaco-style: one more than the number of terminators (an empty document has 1).</summary>
     public int LineCount => _lineStarts.Length;
 
@@ -92,6 +98,10 @@ public sealed class TextDocument
         ValidateNewLineEnding(newLineEnding);
         return new TextDocument(text, ParseLineStarts(text), encoding, newLineEnding, disk, ReadOnlyReason.None);
     }
+
+    /// <summary>The document of a picture file (ADR 0875): no text, read-only for good.</summary>
+    internal static TextDocument ForImage(DiskState disk, ImageInfo? image) =>
+        new(string.Empty, [0], DocumentEncoding.Utf8, LineEnding.Lf, disk, ReadOnlyReason.NotText) { Image = image };
 
     /// <summary>Builds a decoded document; the line ending for inserts is the file's dominant one, else <paramref name="fallbackNewLine"/>.</summary>
     internal static TextDocument FromDecoded(
@@ -263,7 +273,7 @@ public sealed class TextDocument
     public TextDocument WithDisk(DiskState disk)
     {
         ArgumentNullException.ThrowIfNull(disk);
-        return new TextDocument(Text, _lineStarts, Encoding, NewLineEnding, disk, ReadOnlyReason);
+        return new TextDocument(Text, _lineStarts, Encoding, NewLineEnding, disk, ReadOnlyReason) { Image = Image };
     }
 
     /// <summary>

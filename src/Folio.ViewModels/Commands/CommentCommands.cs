@@ -20,7 +20,7 @@ internal static class CommentCommands
 
         registry.Register(new FolioCommand(CommandIds.EditAddComment, "Add Comment", "Edit", AddGesture,
             (_, _) => Window()!.AddCommentAsync(),
-            () => Window()?.ActiveTab is not null));
+            () => Window()?.ActiveTab is { IsText: true }));
 
         registry.Register(new FolioCommand(CommandIds.EditCopyOpenComments, "Copy Open Comments", "Edit", null,
             async (_, _) =>
@@ -28,7 +28,7 @@ internal static class CommentCommands
                 DocumentTabViewModel tab = Window()!.ActiveTab!;
                 tab.SetCommentNotice(await tab.Comments.CopyOpenAsync(app.Clipboard).ConfigureAwait(true));
             },
-            () => Window()?.ActiveTab is not null));
+            () => Window()?.ActiveTab is { IsText: true }));
 
         registry.Register(new FolioCommand(CommandIds.ViewComments, "Comments", "View", null,
             (_, _) =>

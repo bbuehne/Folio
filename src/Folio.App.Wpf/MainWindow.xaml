@@ -644,12 +644,14 @@
                             AutomationProperties.AutomationId="StatusEncoding"
                             AutomationProperties.Name="{Binding EncodingDisplay, StringFormat='Encoding: {0}'}"
                             ToolTip="Change encoding"
-                            Content="{Binding EncodingDisplay}" />
+                            Content="{Binding EncodingDisplay}"
+                            Visibility="{Binding EncodingDisplay, Converter={StaticResource VisibleWhen}}" />
                     <Button x:Name="StatusLineEndingButton" Style="{StaticResource StatusButtonStyle}"
                             AutomationProperties.AutomationId="StatusLineEnding"
                             AutomationProperties.Name="{Binding LineEndingDisplay, StringFormat='Line endings: {0}'}"
                             ToolTip="Change line endings"
-                            Content="{Binding LineEndingDisplay}" />
+                            Content="{Binding LineEndingDisplay}"
+                            Visibility="{Binding LineEndingDisplay, Converter={StaticResource VisibleWhen}}" />
                 </StackPanel>
                 </Grid>
             </controls:Region>

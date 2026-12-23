@@ -248,8 +248,14 @@ public sealed partial class BridgeSession
             _applyingFromPage = false;
         }
 
+        if (pageHad.IsText != _tab.Document.IsText)
+        {
+            SendFormatChanged();
+        }
+
         SendEolIfChanged(pageHad, _tab.Document);
         _pageDocument = _tab.Document;
+        SendImage(); // a picture's text never changes, so this is where a rewritten one comes by
         SignalIdle();
     }
 

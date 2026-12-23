@@ -1535,6 +1535,67 @@
       ],
       "description": "`comments.activated` (W->H event, M9, ADR 0869): the person clicked a comment mark, or pressed Enter on it."
     },
+    "ImageProblem": {
+      "type": "string",
+      "enum": [
+        "unreadable",
+        "tooManyPixels",
+        "tooLarge",
+        "notServed"
+      ],
+      "description": "Why an image file has no address to show it from (ADR 0875). `unreadable`: its first bytes are none of the formats Folio shows; `tooManyPixels`, `tooLarge`: above Folio's limits; `notServed`: its folder cannot be served to the page.",
+      "fallback": "unreadable"
+    },
+    "ImageShowPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The file name, for the picture's text alternative."
+        },
+        "url": {
+          "type": "string",
+          "description": "Under the content policy's `resourceBase`, with a query that is another one for other content. Absent when `problem` is set."
+        },
+        "format": {
+          "type": "string",
+          "description": "What the content is, whatever the extension says: PNG, JPEG, GIF or WebP."
+        },
+        "width": {
+          "$ref": "#/definitions/Int",
+          "description": "Pixels as the file's header says."
+        },
+        "height": {
+          "$ref": "#/definitions/Int"
+        },
+        "bytes": {
+          "$ref": "#/definitions/Int",
+          "description": "The size of the file."
+        },
+        "maxBytes": {
+          "$ref": "#/definitions/Int",
+          "description": "The largest file Folio shows."
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "False when the end of the file is missing, most often because it is being written."
+        },
+        "problem": {
+          "$ref": "#/definitions/ImageProblem"
+        }
+      },
+      "required": [
+        "docId",
+        "name",
+        "bytes",
+        "maxBytes",
+        "complete"
+      ],
+      "description": "`image.show` (H->W event, M9, ADR 0875): the image file of the open document as it is on disk now. A document of an image file has no text (`doc.open` carries an empty one, language `image`); this says what to show. Sent after the document opened and whenever the file, its path or the content policy changed."
+    },
     "ChangeMarksCountPayload": {
       "type": "object",
       "properties": {
@@ -3354,6 +3415,32 @@
             "payload"
           ]
         },
+        "image.show": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ImageShowPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "comments.activated": {
           "type": "object",
           "properties": {
@@ -3684,6 +3771,7 @@
         "content.dataFiles",
         "comments.passage",
         "comments.marks",
+        "image.show",
         "comments.activated",
         "changeMarks.count",
         "view.userActive",

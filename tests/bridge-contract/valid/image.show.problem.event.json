@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "h-124",
+  "kind": "event",
+  "type": "image.show",
+  "payload": {
+    "docId": "d-7f3a",
+    "name": "bomb.png",
+    "format": "PNG",
+    "width": 60000,
+    "height": 60000,
+    "bytes": 4096,
+    "maxBytes": 67108864,
+    "complete": true,
+    "problem": "tooManyPixels"
+  }
+}

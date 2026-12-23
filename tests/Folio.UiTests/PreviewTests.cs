@@ -1,4 +1,5 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using Xunit;
 
 namespace Folio.UiTests;
@@ -221,5 +222,47 @@ public class PreviewTests
         Assert.False(added.IsOffscreen); // Follow end is on for logs: the end is in view
 
         Assert.Equal(after, File.ReadAllBytes(file)); // Folio itself wrote nothing
+    }
+
+    /// <summary>A notebook opens as cells (folio-d64.9, ADR 0875), and the file stays as it is.</summary>
+    [Fact]
+    public void A_notebook_opens_as_rendered_cells()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("data", "sample.ipynb");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "sample.ipynb");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Sample notebook");
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
+    /// <summary>An image opens as a picture with its size, and a rewritten file is shown without a reload by hand (folio-d64.9, ADR 0875).</summary>
+    [Fact]
+    public void An_image_opens_with_its_size_and_follows_the_file()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("images", "picture.png");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "picture.png");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        FolioApp.WaitForPageControl(host, "folio-preview", ControlType.Image, "picture.png, 320 × 200 pixels");
+
+        string other = workspace.CopyFixture(Path.Combine("markdown", "images"), "sample.png");
+        byte[] next = File.ReadAllBytes(other);
+        File.WriteAllBytes(file, next);
+        int width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(next.AsSpan(16));
+        int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(next.AsSpan(20));
+        FolioApp.WaitForPageControl(host, "folio-preview", ControlType.Image, $"picture.png, {width} × {height} pixels");
+
+        Assert.Equal(next, File.ReadAllBytes(file)); // Folio itself wrote nothing
     }
 }

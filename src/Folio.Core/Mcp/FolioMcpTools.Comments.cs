@@ -239,6 +239,7 @@ public sealed partial class FolioMcpTools
             return loaded.Status switch
             {
                 DocumentLoadStatus.TooLarge => (null, $"The file is larger than {MaxPlacedBytes / (1024 * 1024)} MB, so the passages were not looked up."),
+                DocumentLoadStatus.Loaded when !loaded.Document!.IsText => (null, "The file is not text, so the passages were not looked up."),
                 DocumentLoadStatus.Binary => (null, "The file is not text, so the passages were not looked up."),
                 _ => (await Task.Run(
                     () => CommentAnchors.FindAll(loaded.Document!.Text, [.. comments.Select(c => c.Anchor)], cancellationToken), cancellationToken).ConfigureAwait(false), null),

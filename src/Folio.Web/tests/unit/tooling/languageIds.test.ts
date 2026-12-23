@@ -22,6 +22,9 @@ describe('language ids', () => {
     expect(resolveLanguageId('Markdown')).toBe('markdown');
     expect(resolveLanguageId(' latex ')).toBe('latex');
     expect(resolveLanguageId('brainfuck')).toBe('plaintext');
+    expect(isSupportedLanguageId('brainfuck')).toBe(false);
+    expect(resolveLanguageId('svg')).toBe('xml');
+    expect(resolveLanguageId('image')).toBe('plaintext');
   });
 
   it('have one Folio grammar per Folio id and no overlap with Monaco ids', () => {

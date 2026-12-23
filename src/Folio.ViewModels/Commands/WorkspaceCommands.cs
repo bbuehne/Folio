@@ -283,7 +283,7 @@ internal static class WorkspaceCommands
                 Active()!.ToggleFollowEndCommand.Execute(null);
                 return Task.CompletedTask;
             },
-            () => Active() is not null));
+            () => Active() is { IsText: true }));
 
         // Change marks (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys (a window capture listener that also
         // leaves them to the diff and version views), so they are ScopedGesture, not DefaultGesture: the shell binds no key for
@@ -296,7 +296,7 @@ internal static class WorkspaceCommands
                 Active()!.RequestEditorAction(EditorActions.NextChange);
                 return Task.CompletedTask;
             },
-            () => Active() is not null) { ScopedGesture = "F8", GestureScope = FolioCommand.DocumentScope });
+            () => Active() is { IsText: true }) { ScopedGesture = "F8", GestureScope = FolioCommand.DocumentScope });
 
         registry.Register(new FolioCommand(CommandIds.ViewPreviousChange, "Previous Change", View, null,
             (_, _) =>
@@ -304,7 +304,7 @@ internal static class WorkspaceCommands
                 Active()!.RequestEditorAction(EditorActions.PreviousChange);
                 return Task.CompletedTask;
             },
-            () => Active() is not null) { ScopedGesture = "Shift+F8", GestureScope = FolioCommand.DocumentScope });
+            () => Active() is { IsText: true }) { ScopedGesture = "Shift+F8", GestureScope = FolioCommand.DocumentScope });
 
         registry.Register(new FolioCommand(CommandIds.ViewClearChangeMarks, "Clear Change Marks", View, null,
             (_, _) =>
@@ -312,18 +312,18 @@ internal static class WorkspaceCommands
                 Active()!.RequestEditorAction(EditorActions.ClearChangeMarks);
                 return Task.CompletedTask;
             },
-            () => Active() is not null));
+            () => Active() is { IsText: true }));
 
-        // The last outside write against the buffer, at any time (folio-d64.5, ADR 0868). Enabled with any tab: when there is nothing
+        // The last outside write against the buffer, at any time (folio-d64.5, ADR 0868). Enabled with any text tab: when there is nothing
         // to show, the status bar says why, which a grey menu item cannot.
         registry.Register(new FolioCommand(CommandIds.ViewShowWhatChanged, "Show What Changed", View, null,
             (_, _) => Active()!.ShowWhatChangedAsync(),
-            () => Active() is not null));
+            () => Active() is { IsText: true }));
 
         // The last commit against the buffer (folio-d64.7, ADR 0873), with the same rule: the status bar says why there is nothing to show.
         registry.Register(new FolioCommand(CommandIds.ViewShowChangesSinceCommit, "Show Changes Since Last Commit", View, null,
             (_, _) => Active()!.ShowChangesSinceCommitAsync(),
-            () => Active() is not null));
+            () => Active() is { IsText: true }));
 
         // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
         // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.

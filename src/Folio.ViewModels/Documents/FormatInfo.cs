@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Folio.Core.Documents;
 using Folio.ViewModels.Shell;
 
 namespace Folio.ViewModels.Documents;
@@ -39,6 +40,12 @@ public enum FormatKind
 
     /// <summary>A Jupyter notebook: JSON text whose cells are rendered, without running anything (ADR 0875).</summary>
     Notebook,
+
+    /// <summary>A raster image: only shown, never text (ADR 0875). The tab's document has <see cref="TextDocument.IsText"/> false.</summary>
+    Image,
+
+    /// <summary>An SVG drawing: text that can be edited, rendered as a picture that runs and loads nothing (ADR 0875).</summary>
+    Svg,
 }
 
 /// <summary>
@@ -51,6 +58,7 @@ public enum FormatKind
 public sealed record FormatInfo(FormatKind Kind, string LanguageId, string DisplayName)
 {
     private static readonly ViewMode[] RawOnly = [ViewMode.Raw];
+    private static readonly ViewMode[] RenderedOnly = [ViewMode.Rendered];
     private static readonly ViewMode[] AllModes = [ViewMode.Raw, ViewMode.Rendered, ViewMode.Split];
 
     private static readonly FormatInfo Markdown = new(FormatKind.Markdown, "markdown", "Markdown");
@@ -62,6 +70,12 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     private static readonly FormatInfo JsonLines = new(FormatKind.Log, "jsonl", "JSON Lines");
 
     private static readonly FormatInfo Notebook = new(FormatKind.Notebook, "ipynb", "Jupyter Notebook");
+    private static readonly FormatInfo Png = new(FormatKind.Image, "image", "PNG image");
+    private static readonly FormatInfo Jpeg = new(FormatKind.Image, "image", "JPEG image");
+    private static readonly FormatInfo Gif = new(FormatKind.Image, "image", "GIF image");
+    private static readonly FormatInfo WebP = new(FormatKind.Image, "image", "WebP image");
+    private static readonly FormatInfo OtherImage = new(FormatKind.Image, "image", "Image");
+    private static readonly FormatInfo Svg = new(FormatKind.Svg, "svg", "SVG image");
     private static readonly FormatInfo Xml = new(FormatKind.Text, "xml", "XML");
     private static readonly FormatInfo JavaScript = new(FormatKind.Text, "javascript", "JavaScript");
     private static readonly FormatInfo TypeScript = new(FormatKind.Text, "typescript", "TypeScript");
@@ -82,6 +96,12 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         [".tex"] = LaTeX,
         [".csv"] = Csv,
         [".tsv"] = Tsv,
+        [".png"] = Png,
+        [".jpg"] = Jpeg,
+        [".jpeg"] = Jpeg,
+        [".gif"] = Gif,
+        [".webp"] = WebP,
+        [".svg"] = Svg,
         [".log"] = Log,
         [".jsonl"] = JsonLines,
         [".ndjson"] = JsonLines,
@@ -150,6 +170,17 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     }
 
     /// <summary>
+    /// The format of a document that is open: <see cref="FromPath"/>, except that the document decides whether it is a picture. The two
+    /// disagree after a rename to another kind of extension, until the file is read again (ADR 0875).
+    /// </summary>
+    public static FormatInfo Of(TextDocument document, string? path)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        FormatInfo byPath = FromPath(path);
+        return document.IsText == (byPath.Kind != FormatKind.Image) ? byPath : document.IsText ? PlainText : OtherImage;
+    }
+
+    /// <summary>
     /// True when the file name has an extension Folio knows (the table above): the workspace tree's "supported types only"
     /// filter (ADR 0520). Files with other extensions can still be opened as plain text.
     /// </summary>
@@ -163,7 +194,7 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     public static FormatInfo Untitled => Markdown;
 
     /// <summary>
-    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, logs (ADR 0874), notebooks (ADR 0875), and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
+    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, logs (ADR 0874), notebooks and images (ADR 0875), and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
     /// 0203; ADR 0200 had removed it). Plain text and code are text-only.
     /// </summary>
     public bool HasRenderedView => Kind is not FormatKind.Text;
@@ -174,8 +205,11 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     /// </summary>
     public bool HasIsolatedRenderedView => Kind is FormatKind.Html or FormatKind.LaTeX;
 
-    /// <summary>The view modes a tab of this format offers: all three when a rendered view exists, otherwise raw only.</summary>
-    public IReadOnlyList<ViewMode> AvailableViewModes => HasRenderedView ? AllModes : RawOnly;
+    /// <summary>The view modes a tab of this format offers: all three when a rendered view exists, otherwise raw only; a raster image has no text to show raw.</summary>
+    public IReadOnlyList<ViewMode> AvailableViewModes => Kind == FormatKind.Image ? RenderedOnly : HasRenderedView ? AllModes : RawOnly;
+
+    /// <summary><paramref name="wanted"/> when the format offers it, else Raw, or the one view the format has.</summary>
+    public ViewMode NearestViewMode(ViewMode wanted) => AvailableViewModes.Contains(wanted) ? wanted : AvailableViewModes[0];
 
     /// <summary>The extension (with dot) used when suggesting a name for an untitled document.</summary>
     public string DefaultExtension => Kind switch
@@ -186,19 +220,21 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         FormatKind.DelimitedText => LanguageId == "tsv" ? ".tsv" : ".csv",
         FormatKind.Log => LanguageId == "jsonl" ? ".jsonl" : ".log",
         FormatKind.Notebook => ".ipynb",
+        FormatKind.Svg => ".svg",
         _ => ".txt",
     };
 
     /// <summary>File type groups for Open dialogs: everything Folio knows, then each family, then all files.</summary>
     public static IReadOnlyList<FileTypeFilter> OpenFilters { get; } =
     [
-        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "log", "jsonl", "ndjson", "ipynb", "txt", "json", "yaml", "yml", "toml", "xml"]),
+        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "log", "jsonl", "ndjson", "ipynb", "png", "jpg", "jpeg", "gif", "webp", "svg", "txt", "json", "yaml", "yml", "toml", "xml"]),
         new("Markdown", ["md", "markdown", "mdx"]),
         new("HTML", ["html", "htm"]),
         new("LaTeX", ["tex"]),
         new("CSV and TSV", ["csv", "tsv"]),
         new("Logs", ["log", "jsonl", "ndjson"]),
         new("Jupyter notebooks", ["ipynb"]),
+        new("Images", ["png", "jpg", "jpeg", "gif", "webp", "svg"]),
         new("All files", ["*"]),
     ];
 

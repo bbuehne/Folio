@@ -5,6 +5,7 @@ import './editor/changed.css';
 import './editor/comments.css';
 import './views/views.css';
 import './render/preview.css';
+import './image/image.css';
 import './csv/csv.css';
 import './log/log.css';
 import './notebook/notebook.css';
@@ -125,6 +126,12 @@ const preview = new LivePreview({
   },
   reportDataFiles: (docId, urls) => {
     emit('content.dataFiles', { docId, urls });
+  },
+  zoom: {
+    relative: () => contentZoom / (deps.session?.defaultZoom ?? 1),
+    by: (key) => {
+      deps.session?.zoomBy(key);
+    },
   },
   backend: createWorkerBackend(),
   tableBackend: createTableWorkerBackend(),
@@ -253,6 +260,7 @@ const session = new EditorSession(editorPort, {
   onZoom: (zoom) => {
     contentZoom = zoom;
     applyContentZoom(container, zoom);
+    preview.zoomChanged();
     zoomed.diff?.setFontSize(editorPort.editor.getRawOptions().fontSize);
     zoomed.history?.setFontSize(editorPort.editor.getRawOptions().fontSize);
   },
@@ -524,7 +532,8 @@ const regionTargets: RegionTargets = {
     isShown: () => !layout.previewPane.hidden,
     contains: (element) => layout.previewPane.contains(element),
     focus: () => {
-      layout.previewPane.focus(); // a tab stop with a focus outline (ADR 0815)
+      if (preview.image !== undefined) preview.image.focus();
+      else layout.previewPane.focus(); // a tab stop with a focus outline (ADR 0815)
     },
   },
   outline: {
@@ -756,6 +765,9 @@ async function connectHost(): Promise<void> {
       },
       onContentPolicy: (docId, policy) => {
         preview.setContentPolicy(docId, policy);
+      },
+      onImage: (file) => {
+        preview.setImage(file);
       },
       onDataChanged: (docId, urls) => {
         preview.dataFilesChanged(docId, urls);

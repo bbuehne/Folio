@@ -371,7 +371,7 @@ internal sealed class DisplayHost : IDisplayHandler
         {
             throw new DisplayException(
                 DisplayProtocol.ErrorCodes.Unsupported,
-                $"Folio does not show '{Path.GetExtension(path)}' files. It shows Markdown, HTML, CSV/TSV, LaTeX, logs, notebooks, plain text and common code files.");
+                $"Folio does not show '{Path.GetExtension(path)}' files. It shows Markdown, HTML, CSV/TSV, LaTeX, logs, notebooks, images, plain text and common code files.");
         }
 
         DocumentLoadResult probe;
@@ -386,7 +386,7 @@ internal sealed class DisplayHost : IDisplayHandler
 
         return probe.Status switch
         {
-            DocumentLoadStatus.Loaded => FormatInfo.FromPath(path),
+            DocumentLoadStatus.Loaded => FormatInfo.Of(probe.Document!, path),
             DocumentLoadStatus.Binary => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"'{path}' looks like a binary file, which Folio does not open."),
             DocumentLoadStatus.TooLarge => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"'{path}' is too large for Folio to open."),
             _ => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"Folio cannot open '{path}' ({probe.Status})."),
@@ -465,6 +465,8 @@ internal sealed class DisplayHost : IDisplayHandler
             FormatKind.DelimitedText => "csv",
             FormatKind.Log => "log",
             FormatKind.Notebook => "notebook",
+            FormatKind.Image => "image",
+            FormatKind.Svg => "svg",
             FormatKind.LaTeX => "latex",
             _ => "text",
         },

@@ -203,6 +203,17 @@ test.describe('accessibility audit (axe-core)', () => {
       expect(await audit(page)).toEqual([]);
     });
 
+    // The picture view (ADR 0875), with a drawing and with a note.
+    for (const [name, text] of [['drawing', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="90" height="90"/></svg>'], ['note', '<svg']] as const) {
+      test(`SVG ${name} in ${theme}`, async ({ page }) => {
+        await openEditorPage(page);
+        await setTheme(page, theme);
+        await openDocument(page, text, 'svg', 'a.svg', 'rendered');
+        await expect(page.locator(name === 'note' ? '#folio-preview .folio-image-note' : '#folio-preview .folio-image-picture')).toBeVisible();
+        expect(await audit(page)).toEqual([]);
+      });
+    }
+
     test(`split view with the outline open in ${theme}`, async ({ page }) => {
       await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });
       await setTheme(page, theme);

@@ -646,7 +646,7 @@ public sealed partial class WindowViewModel : ObservableObject
         // from disk comes through here; restored tabs (SessionCoordinator) and untitled tabs (NewDocument) do not.
         FolioSettings settings = _app.CurrentSettings;
         ViewMode viewMode = OpenViewMode.ForOpenedFile(
-            FormatInfo.FromPath(fullPath), settings.View.DefaultMode, load.Document!.Text, settings.LargeFile.PreviewThresholdBytes);
+            FormatInfo.Of(load.Document!, fullPath), settings.View.DefaultMode, load.Document!.Text, settings.LargeFile.PreviewThresholdBytes);
         var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs, viewMode: viewMode);
         // Read before the tab is shown, so a read-only file never appears editable first (ADR 0180).
         if (await Task.Run(() => DocumentTabViewModel.ReadsAsReadOnly(fullPath)).ConfigureAwait(true) is true)

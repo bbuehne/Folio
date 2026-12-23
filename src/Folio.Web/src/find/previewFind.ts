@@ -27,6 +27,7 @@ export const SKIPPED_SELECTOR = [
   '.folio-code-tools',
   '.folio-csv-rownum',
   '.folio-remote-bar',
+  '.folio-image',
   '.folio-preview-notice',
   '.folio-comment-marks',
   '.folio-find-dock',

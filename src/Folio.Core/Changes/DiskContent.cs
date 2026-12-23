@@ -18,7 +18,7 @@ namespace Folio.Core.Changes;
 public sealed record DiskContent(DiskState Disk, DocumentLoadStatus Status, TextDocument? Document)
 {
     /// <summary>True when the content could be decoded as text.</summary>
-    public bool IsText => Document is not null;
+    public bool IsText => Document is { IsText: true };
 
     /// <summary>
     /// Set when the file only grew past the document the decode was given as its append base (ADR 0846):
@@ -100,6 +100,15 @@ public static class DiskComparison
     {
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentNullException.ThrowIfNull(disk);
+        if (!buffer.IsText || !disk.IsText)
+        {
+            // Pictures have no text to compare: the bytes decide (ADR 0875).
+            return !buffer.IsText && !disk.IsText && buffer.Disk is { } a && disk.Disk is { } b
+                && string.Equals(a.Sha256, b.Sha256, StringComparison.OrdinalIgnoreCase)
+                ? DiskComparisonResult.Same
+                : DiskComparisonResult.Different;
+        }
+
         if (string.Equals(buffer.Text, disk.Text, StringComparison.Ordinal))
         {
             return buffer.Encoding.Equals(disk.Encoding) && buffer.IsReadOnly == disk.IsReadOnly

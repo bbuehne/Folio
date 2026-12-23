@@ -109,7 +109,10 @@ public sealed class UnreachablePlaceTests
         await rig.Held.Entered.WaitAsync(Wait, Ct);
         TimeSpan limit = new FileChangeMonitorOptions().PlaceSilentAfter;
 
+        // The local lane must rest first: while it sets its timer, the fake clock leaves due timers to that thread and Advance returns early.
+        await rig.CatchUpAsync(local);
         rig.Time.Advance(limit - TimeSpan.FromMilliseconds(1));
+        await rig.CatchUpAsync(local);
         Assert.Empty(rig.Drain());
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
         var silent = Assert.IsType<FilesWatchingChanged>(Assert.Single(rig.Drain()));
@@ -247,7 +250,8 @@ public sealed class UnreachablePlaceTests
             await CatchUpAsync(paths);
         }
 
-        private async Task CatchUpAsync(string[] paths)
+        /// <summary>Waits until the places of <paramref name="paths"/> have handled everything so far and set their timers.</summary>
+        public async Task CatchUpAsync(params string[] paths)
         {
             foreach (string path in paths)
             {

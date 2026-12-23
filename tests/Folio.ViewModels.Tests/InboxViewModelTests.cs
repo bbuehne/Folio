@@ -220,6 +220,24 @@ public sealed class InboxViewModelTests
 
         Assert.Empty(peer.Answers);
         Assert.Equal(InboxAnswerState.Failed, Item("q1").State);
+        Assert.Contains("characters", Item("q1").FailureReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAnswerTooLongForTheProtocol_SaysSo_AndTheDraftStays()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Add("q1"));
+        peer.Validate = true;
+        string text = new('\u6f22', 12_000); // within the character limit, over the line limit once escaped
+        Item("q1").DraftText = text;
+
+        await Item("q1").SendAnswerCommand.ExecuteAsync(null);
+
+        Assert.Empty(peer.Answers);
+        Assert.Equal(InboxAnswerState.Failed, Item("q1").State);
+        Assert.Contains("too long", Item("q1").FailureReason, StringComparison.Ordinal);
+        Assert.Equal(text, Item("q1").DraftText);
     }
 
     [Fact]

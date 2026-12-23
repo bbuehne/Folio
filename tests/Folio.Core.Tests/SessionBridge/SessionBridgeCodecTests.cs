@@ -426,6 +426,7 @@ public sealed class SessionBridgeCodecTests
     [Fact]
     public void Serialize_RefusesInvalidMessages()
     {
+        Assert.Throws<SessionMessageTooLongException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", new string('\u6f22', 12_000), [])));
         Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionBye("bad id")));
         Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", "bell \u0007", [])));
         Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", new string('a', SessionBridgeProtocol.MaxBodyLength + 1), [])));

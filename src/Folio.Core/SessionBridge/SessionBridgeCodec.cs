@@ -114,12 +114,19 @@ public static partial class SessionBridgeCodec
 
     /// <summary><see cref="Serialize"/> as UTF-8 bytes.</summary>
     /// <exception cref="ArgumentException">The message is not valid.</exception>
+    /// <exception cref="SessionMessageTooLongException">The line would be longer than the protocol allows.</exception>
     public static byte[] SerializeToUtf8(SessionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         SessionBridgeDirection direction = DirectionOf(message.Type)!.Value;
         SessionWireContext context = direction == SessionBridgeDirection.ToFolio ? ToFolioContext : SessionWireContext.Default;
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ToWire(message), context.SessionWire);
+        if (bytes.Length > SessionBridgeProtocol.MaxLineBytes)
+        {
+            throw new SessionMessageTooLongException(
+                $"The '{message.Type}' message is longer than {SessionBridgeProtocol.MaxLineBytes} bytes.", nameof(message));
+        }
+
         SessionParseResult check = Parse(bytes, direction);
         return check.IsValid
             ? bytes

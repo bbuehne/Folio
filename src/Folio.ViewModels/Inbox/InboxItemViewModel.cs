@@ -459,6 +459,12 @@ public sealed class InboxItemViewModel : ObservableObject
             // Handed to the session's bridge: keep what the person answered (ADR 0844). A send that failed is not kept.
             _session.AnswerSent(this, answer);
         }
+        catch (SessionMessageTooLongException)
+        {
+            // Within the character limit, but too long once written for the session.
+            FailureReason = "the answer is too long, shorten it and send it again";
+            State = InboxAnswerState.Failed;
+        }
         catch (ArgumentException)
         {
             // The codec refused the text (a control character pasted in, for example), or the connection's protocol cannot carry a

@@ -285,7 +285,8 @@ internal sealed class PrimaryShell
             Folio.Core.Comments.CommentStore.For(_paths, loggerFactory: _logging.LoggerFactory), _logging.LoggerFactory.CreateLogger("Folio.Comments"));
         // Git status and changes since the last commit (ADR 0873): reads the repositories of open files and folders; starts no program.
         appViewModel.AttachGit(log: _logging.LoggerFactory.CreateLogger("Folio.Git"));
-        appViewModel.AttachIssues(_logging.LoggerFactory.CreateLogger("Folio.Issues"));
+        // Issue ids (ADR 0880); an Eponine server's lists (ADR 0882) are asked for only when that source is chosen and connected.
+        appViewModel.AttachIssues(Services.ProtectedSecrets.In(_paths.SecretsDirectory), _paths.IssueListsDirectory, _logging.LoggerFactory.CreateLogger("Folio.Issues"));
         var workspaceShell = new Services.WorkspaceShellService(() => windowManager.MostRecentWindow);
         appViewModel.AttachWorkspaceServices(workspaceShell, Folio.Core.Workspace.ShellRecycleBin.Instance);
         // The notice after a crash or an editor restart (ADR 0800); shows the crash report or the log in File Explorer.

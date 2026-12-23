@@ -31,7 +31,7 @@ public sealed partial class BridgeSession
         {
             DocId = DocId,
             Source = issues.Source,
-            Issues = [.. issues.Issues.Select(i => new IssueInfo { Id = i.Id, Title = i.Title, State = ToWire(i.State) })],
+            Issues = [.. issues.Issues.Select(i => new IssueInfo { Id = i.Id, Title = i.Title, State = ToWire(i.State), StateText = i.StateText })],
         });
     }
 

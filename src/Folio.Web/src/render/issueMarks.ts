@@ -120,9 +120,15 @@ function setEdge(nodes: readonly Text[], offset: number, end: boolean, set: (nod
   }
 }
 
+/** Folio's word for the state, or the source's own for one Folio does not know. */
+function stateOf(state: IssueInfoState, text: string | undefined): string {
+  return state === 'other' ? (text ?? '') : STATES[state];
+}
+
 /** "folio-7f1, In progress: Issue ids", for a screen reader. */
-export function describeIssue({ id, title, state }: IssueInfo): string {
-  const head = STATES[state] === '' ? id : `${id}, ${STATES[state]}`;
+export function describeIssue({ id, title, state, stateText }: IssueInfo): string {
+  const said = stateOf(state, stateText);
+  const head = said === '' ? id : `${id}, ${said}`;
   return title === '' ? head : `${head}: ${title}`;
 }
 
@@ -427,7 +433,8 @@ export class IssueLayer {
   #showCard(mark: IssueMark): void {
     const { card } = this.#ensureLayer();
     const doc = this.#root.ownerDocument;
-    const { id, title, state } = mark.issue;
+    const { id, title, state, stateText } = mark.issue;
+    const said = stateOf(state, stateText);
     const body = doc.createElement('div');
     body.className = 'folio-issue-card-body';
     const line = (name: string, text: string): HTMLElement => {
@@ -437,7 +444,7 @@ export class IssueLayer {
       el.textContent = text;
       return el;
     };
-    body.append(line('id', STATES[state] === '' ? id : `${id} · ${STATES[state]}`));
+    body.append(line('id', said === '' ? id : `${id} · ${said}`));
     if (title !== '') body.append(line('title', title));
     if (this.#source !== '') body.append(line('source', this.#source));
     card.replaceChildren(body);

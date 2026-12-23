@@ -16,7 +16,11 @@ public enum IssueState
 /// <param name="Id">The id as it is written in documents, for example <c>folio-d64.6</c>.</param>
 /// <param name="Title">The title on one line, without control characters.</param>
 /// <param name="State">The state.</param>
-public sealed record Issue(string Id, string Title, IssueState State);
+public sealed record Issue(string Id, string Title, IssueState State)
+{
+    /// <summary>The source's own word for a state Folio does not know (<see cref="IssueState.Other"/>), or null.</summary>
+    public string? StateText { get; init; }
+}
 
 /// <summary>
 /// The issues of one project, from whatever source (ADR 0880): nothing here knows where they come from.

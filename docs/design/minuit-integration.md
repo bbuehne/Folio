@@ -79,6 +79,6 @@ the rest stands. Still a discussion, nothing approved.
 ## 6. The owner's answers (2026-12-23)
 
 - **Issue ids:** yes, with both sources, each chosen in Settings. The repository's file is built ([ADR 0880](../decisions/0880-issue-ids-in-documents.md)).
-  Eponine's list is folio-7f1.2; its format is agreed between the sessions as a draft only.
+  Eponine's list is built too ([ADR 0882](../decisions/0882-issue-lists-from-eponine.md), folio-7f1.2); Minuit does not publish lists yet.
 - **Opening a project file from Minuit:** a security review first ([open-from-minuit-security.md](open-from-minuit-security.md), folio-je2h). The owner then chose both ways
   (q78): Copy path in Minuit, and the connector. Folio's side of the connector is built ([ADR 0881](../decisions/0881-connector-asks-to-open-a-project-file.md), folio-15c4).

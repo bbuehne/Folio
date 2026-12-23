@@ -102,7 +102,17 @@ public static class SettingsCatalog
     [
         new(IssueIdSource.Off, "Off"),
         new(IssueIdSource.RepositoryFile, "Issue file in the repository"),
+        new(IssueIdSource.Eponine, "Eponine"),
     ];
+
+    /// <summary>
+    /// What the Eponine source does with the person's data, approved word for word by the owner (q81, ADR 0882). Changing it, or what Folio
+    /// does so that it no longer holds, needs the owner.
+    /// </summary>
+    internal const string EponinePrivacyText =
+        "Folio downloads the list of issue numbers, titles and states for your project from Eponine, over the internet, with a key that can only read these lists. "
+        + "Folio tells Eponine which project it wants. It never sends your documents, their names, or which issues you look at. "
+        + "A copy of the list stays on this computer so that ids also work offline; switching this off deletes it.";
 
     /// <summary>The choices for the watch mode new tabs start in (ADR 0838), in the order of the ADR's owner decision.</summary>
     public static IReadOnlyList<SettingsChoice<WatchMode>> WatchModeChoices { get; } =
@@ -305,9 +315,15 @@ public static class SettingsCatalog
             "The status bar and the folder tree show which files are modified, staged, untracked or in conflict, and Changes, Show Changes Since Last Commit compares with the last commit. Folio only reads the repository.",
             "git repository status modified staged untracked ignored conflict commit head diff version control", s => s.Git.Status) with { Glyph = "\uE943" },
         Value("issues.source", "files", "files.issues", "Explain issue ids",
-            "Marks ids such as folio-d64.6 in rendered Markdown and notebooks, and shows the issue's title and state when you point at one. The list is the file the beads issue tracker keeps in the repository, .beads/issues.jsonl. Folio only reads it and sends nothing.",
-            "issue ids beads bd tracker ticket title state status hover tooltip repository jsonl underline",
+            "Marks ids such as folio-d64.6 in rendered Markdown and notebooks, and shows the issue's title and state when you point at one. The list is the file the beads issue tracker keeps in the repository, .beads/issues.jsonl, which Folio only reads, or it comes from your Eponine server.",
+            "issue ids beads bd tracker ticket title state status hover tooltip repository jsonl underline eponine",
             s => Choice(IssueIdSourceChoices, s.Issues.Source)) with { Glyph = "\uE8EC" },
+        Action("#eponine", "files", "files.issues", "Issue lists from Eponine", EponinePrivacyText,
+            "eponine server connect disconnect key sign in code issue list network privacy download copy offline") with { Child = true },
+        Value("issues.otherDocuments", "files", "files.issues", "List for documents without a project",
+            "Explains ids in documents that are in no repository with an issue tracker. The others always use the list of their own project.",
+            "eponine issue list default project other documents outside repository",
+            s => s.Issues.OtherDocuments.Length == 0 ? "None" : "Chosen") with { Child = true },
         Value("search.excludedFolders", "files", "files.search", "Folders searches skip",
             "Folders with these names are left out at any depth, whatever they hold. Takes effect the next time you search and the next time Quick Open's file list refreshes (a moment after this changes).",
             "search find in files quick open exclude excluded skip ignore folder directory node_modules git bin obj",

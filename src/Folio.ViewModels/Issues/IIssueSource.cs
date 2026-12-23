@@ -17,6 +17,9 @@ internal readonly record struct IssueAnswer(string? Folder, DocumentIssues? Issu
 /// <summary>Where <see cref="IssueMarksService"/> gets issues from (ADR 0880): one implementation per choice of <c>issues.source</c>.</summary>
 internal interface IIssueSource
 {
+    /// <summary>The issues may be others now, though no watched folder changed: the shown documents are to be read again. Raised on any thread.</summary>
+    event Action? Changed;
+
     /// <summary>The issues of the project the document is in that <paramref name="text"/> names. Does disk work; called on the thread pool.</summary>
     IssueAnswer Read(string documentPath, string text);
 }
@@ -25,6 +28,13 @@ internal interface IIssueSource
 internal sealed class RepositoryIssueSource : IIssueSource
 {
     private readonly IssueListFile _file = new();
+
+    /// <summary>Never raised: the folder of the list is watched.</summary>
+    public event Action? Changed
+    {
+        add { }
+        remove { }
+    }
 
     public IssueAnswer Read(string documentPath, string text)
     {

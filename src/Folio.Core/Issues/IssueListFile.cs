@@ -1,5 +1,4 @@
 using System.Security;
-using System.Text;
 using System.Text.Json;
 using Folio.Core.Git;
 using Folio.Core.IO;
@@ -22,7 +21,7 @@ public sealed class IssueListFile
 
     internal const int MaxBytes = 64 * 1024 * 1024;
     internal const int MaxIssues = 100_000;
-    internal const int MaxTitleLength = 300;
+    internal const int MaxTitleLength = IssueText.MaxTitleLength;
 
     private const int MaxDepth = 256;
 
@@ -39,8 +38,7 @@ public sealed class IssueListFile
         ArgumentException.ThrowIfNullOrWhiteSpace(documentPath);
         try
         {
-            string full = Path.GetFullPath(documentPath);
-            return GitRepository.IsOnThisComputer(full) && Find(full) is { } file ? new IssueListFileContent(file.DirectoryName!, Load(file)) : null;
+            return FindIn(documentPath, FileName) is { } file ? new IssueListFileContent(file.DirectoryName!, Load(file)) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException)
         {
@@ -48,7 +46,21 @@ public sealed class IssueListFile
         }
     }
 
-    private static FileInfo? Find(string documentPath)
+    /// <summary>The file <paramref name="name"/> of the tracker's folder of the document's project, by the rules of <see cref="Read"/>, or null.</summary>
+    internal static FileInfo? FindIn(string documentPath, string name)
+    {
+        try
+        {
+            string full = Path.GetFullPath(documentPath);
+            return GitRepository.IsOnThisComputer(full) ? Find(full, name) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException)
+        {
+            return null;
+        }
+    }
+
+    private static FileInfo? Find(string documentPath, string name)
     {
         int depth = 0;
         for (string? folder = Path.GetDirectoryName(documentPath); folder is not null && depth < MaxDepth; folder = Path.GetDirectoryName(folder), depth++)
@@ -56,7 +68,7 @@ public sealed class IssueListFile
             var beads = new DirectoryInfo(Path.Join(folder, FolderName));
             if (beads.Exists)
             {
-                var file = new FileInfo(Path.Join(beads.FullName, FileName));
+                var file = new FileInfo(Path.Join(beads.FullName, name));
                 return !GitRepository.IsLink(beads) && file.Exists && !GitRepository.IsLink(file) && !GitReader.IsElsewhere(file.Attributes) ? file : null;
             }
 
@@ -178,41 +190,6 @@ public sealed class IssueListFile
             return null;
         }
 
-        return kind is null or "issue" && status != "tombstone" && IssueList.IsId(id) && title is not null ? new Issue(id!, OneLine(title), StateOf(status)) : null;
-    }
-
-    private static IssueState StateOf(string? status) => status switch
-    {
-        "open" => IssueState.Open,
-        "in_progress" => IssueState.InProgress,
-        "blocked" => IssueState.Blocked,
-        "deferred" => IssueState.Deferred,
-        "closed" => IssueState.Closed,
-        _ => IssueState.Other,
-    };
-
-    // One line; nothing that hides or reorders text.
-    private static string OneLine(string title)
-    {
-        var builder = new StringBuilder(Math.Min(title.Length, MaxTitleLength + 1));
-        foreach (Rune rune in title.EnumerateRunes())
-        {
-            if (builder.Length >= MaxTitleLength)
-            {
-                return builder.ToString().TrimEnd() + "…";
-            }
-
-            bool isHidden = Rune.IsControl(rune) || rune.Value is 0x061C or 0x200E or 0x200F or (>= 0x202A and <= 0x202E) or (>= 0x2066 and <= 0x2069) or 0x2028 or 0x2029;
-            if (!isHidden)
-            {
-                builder.Append(rune.ToString());
-            }
-            else if (builder.Length > 0 && builder[^1] != ' ')
-            {
-                builder.Append(' ');
-            }
-        }
-
-        return builder.ToString().Trim();
+        return kind is null or "issue" && status != "tombstone" && IssueList.IsId(id) && title is not null ? new Issue(id!, IssueText.OneLine(title), IssueText.StateOf(status)) : null;
     }
 }

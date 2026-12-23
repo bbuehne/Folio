@@ -403,12 +403,51 @@
                         <!-- Where the issues of marked ids come from (issues.source, ADR 0880). -->
                         <StackPanel Visibility="{Binding Groups[files.issues].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.issues].Heading}" Style="{StaticResource SettingsGroupHeading}" />
-                            <s:SettingCard Row="{Binding Rows[issues.source]}">
+                            <s:SettingCard Row="{Binding Rows[issues.source]}" IsStacked="True">
                                 <s:ChoiceGroupPanel AutomationProperties.AutomationId="Setting_IssueIdSource"
                                                     AutomationProperties.Name="{Binding Rows[issues.source].Label}" AutomationProperties.HelpText="{Binding Rows[issues.source].HelpText}">
                                     <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[0].Label}" Margin="0,0,16,0" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=Off}" AutomationProperties.AutomationId="Setting_IssueIdSource_Off" />
-                                    <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[1].Label}" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=RepositoryFile}" AutomationProperties.AutomationId="Setting_IssueIdSource_RepositoryFile" />
+                                    <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[1].Label}" Margin="0,0,16,0" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=RepositoryFile}" AutomationProperties.AutomationId="Setting_IssueIdSource_RepositoryFile" />
+                                    <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[2].Label}" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=Eponine}" AutomationProperties.AutomationId="Setting_IssueIdSource_Eponine" />
                                 </s:ChoiceGroupPanel>
+                            </s:SettingCard>
+                            <!-- Connecting an Eponine server (ADR 0882). The description is the privacy text the owner approved; both cards are there only while Eponine is chosen. -->
+                            <s:SettingCard Row="{Binding Rows[#eponine]}" IsStacked="True" DescriptionAutomationId="Setting_EponinePrivacy">
+                                <s:SettingCard.Footer>
+                                    <TextBlock Text="{Binding Eponine.StatusText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"
+                                               AutomationProperties.AutomationId="Settings_EponineStatus"
+                                               controls:LiveAnnounce.Setting="Polite"
+                                               Visibility="{Binding Eponine.StatusText, Converter={StaticResource VisibleWhen}}" />
+                                </s:SettingCard.Footer>
+                                <StackPanel>
+                                    <WrapPanel Visibility="{Binding Eponine.IsDisconnected, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+                                        <TextBlock Text="Server address" VerticalAlignment="Center" Margin="0,0,8,8" />
+                                        <TextBox Width="280" Margin="0,0,8,8" MaxLength="300" Text="{Binding Eponine.Address, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 AutomationProperties.AutomationId="Settings_EponineAddress" AutomationProperties.Name="Address of your Eponine server"
+                                                 AutomationProperties.HelpText="For example https://eponine.example.com" />
+                                        <Button Content="Connect" Padding="12,4" Margin="0,0,0,8" Command="{Binding Eponine.ConnectCommand}"
+                                                AutomationProperties.AutomationId="Settings_EponineConnect" AutomationProperties.Name="Connect to Eponine"
+                                                AutomationProperties.HelpText="Shows a code that you approve on the server's page in your browser." />
+                                    </WrapPanel>
+                                    <WrapPanel Visibility="{Binding Eponine.IsWaiting, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+                                        <TextBox Text="{Binding Eponine.UserCode, Mode=OneWay}" IsReadOnly="True" FontSize="20" FontWeight="SemiBold" Margin="0,0,8,8"
+                                                 AutomationProperties.AutomationId="Settings_EponineCode" AutomationProperties.Name="Code to type on the server's page" />
+                                        <Button Content="Open page" Padding="12,4" Margin="0,0,8,8" Command="{Binding Eponine.OpenPageCommand}"
+                                                AutomationProperties.AutomationId="Settings_EponineOpenPage" AutomationProperties.Name="Open the server's page in the browser" />
+                                        <Button Content="Cancel" Padding="12,4" Margin="0,0,0,8" Command="{Binding Eponine.CancelCommand}"
+                                                AutomationProperties.AutomationId="Settings_EponineCancel" AutomationProperties.Name="Cancel connecting to Eponine" />
+                                    </WrapPanel>
+                                    <Button Content="Disconnect" Padding="12,4" HorizontalAlignment="Left" Command="{Binding Eponine.DisconnectCommand}"
+                                            Visibility="{Binding Eponine.IsConnected, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}"
+                                            AutomationProperties.AutomationId="Settings_EponineDisconnect" AutomationProperties.Name="Disconnect from Eponine"
+                                            AutomationProperties.HelpText="Deletes Folio's key and the copies of the lists from this computer." />
+                                </StackPanel>
+                            </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[issues.otherDocuments]}">
+                                <ComboBox Width="220" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" ItemsSource="{Binding Eponine.Lists}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Eponine.OtherDocuments, Mode=TwoWay}" IsEnabled="{Binding Eponine.IsConnected, FallbackValue=False}"
+                                          AutomationProperties.AutomationId="Setting_IssueOtherDocuments" AutomationProperties.Name="{Binding Rows[issues.otherDocuments].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[issues.otherDocuments].HelpText}" />
                             </s:SettingCard>
                         </StackPanel>
                         <!-- Folders Find in Files and Quick Open skip (search.excludedFolders, ADR 0508 addendum): the same add, edit and remove list as the history names. -->

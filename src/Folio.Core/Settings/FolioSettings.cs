@@ -230,7 +230,7 @@ public sealed record GitSettings
     public bool Status { get; init; } = true;
 }
 
-/// <summary>Where the issues come from whose ids are marked in documents (ADR 0880). File key values <c>off</c>, <c>repositoryfile</c>.</summary>
+/// <summary>Where the issues come from whose ids are marked in documents (ADR 0880). File key values <c>off</c>, <c>repositoryfile</c>, <c>eponine</c>.</summary>
 public enum IssueIdSource
 {
     /// <summary>Ids stay plain text and no list is read.</summary>
@@ -238,6 +238,9 @@ public enum IssueIdSource
 
     /// <summary>The list the beads tracker exports into the repository, <c>.beads/issues.jsonl</c>.</summary>
     RepositoryFile,
+
+    /// <summary>The list of the project on the Eponine server the person connected (ADR 0882).</summary>
+    Eponine,
 }
 
 /// <summary>Issue ids in documents (ADR 0880).</summary>
@@ -245,6 +248,14 @@ public sealed record IssueSettings
 {
     /// <summary>Default <see cref="IssueIdSource.Off"/>.</summary>
     public IssueIdSource Source { get; init; } = IssueIdSource.Off;
+
+    /// <summary>The longest <see cref="OtherDocuments"/>.</summary>
+    public const int MaxProjectLength = 100;
+
+    /// <summary>
+    /// The project whose Eponine list explains documents that are in no project of their own (ADR 0882). Empty, the default: none.
+    /// </summary>
+    public string OtherDocuments { get; init; } = string.Empty;
 }
 
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>

@@ -123,6 +123,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         InitializeExcludedFolders();
         InitializeLinkSites();
         InitializeOpenRequests();
+        InitializeEponine();
         InitializeConnections();
         InitializeShortcuts();
         InitializeNavigation();
@@ -616,6 +617,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _store.Changed -= OnStoreChanged;
         _store.DiagnosticsChanged -= OnStoreDiagnosticsChanged;
         DisposeConnections();
+        Eponine?.Dispose();
         if (_display is not null)
         {
             _display.Changed -= OnDisplayChanged;
@@ -735,6 +737,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         OpenRequestFolderList?.Sync();
         OpenRequestFolderList?.NotifyCanEditChanged();
         Shortcuts?.Sync();
+        Eponine?.Sync();
         RefreshRows();
         OnPropertyChanged(string.Empty);
     }

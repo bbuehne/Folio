@@ -127,6 +127,26 @@ public sealed class IssueMarksTests : IDisposable
     }
 
     [Fact]
+    public async Task What_is_shown_is_read_again_when_the_source_says_so_and_only_while_it_is_the_source()
+    {
+        Service.Source = IssueIdSource.RepositoryFile;
+        await OpenAsync("a.md");
+        await OpenAsync("b.md");
+        Assert.Equal(2, _source.Reads.Count);
+        _source.RaiseChanged();
+        _ui.Pump();
+        await SettleAsync();
+        Assert.EndsWith("b.md", _source.Reads[^1], StringComparison.Ordinal);
+        Assert.Equal(3, _source.Reads.Count);
+
+        Service.Source = IssueIdSource.Off;
+        _source.RaiseChanged();
+        _ui.Pump();
+        await SettleAsync();
+        Assert.Equal(3, _source.Reads.Count);
+    }
+
+    [Fact]
     public async Task A_list_that_cannot_be_read_now_leaves_what_is_shown()
     {
         Service.Source = IssueIdSource.RepositoryFile;
@@ -160,11 +180,15 @@ public sealed class IssueMarksTests : IDisposable
 
     private sealed class FakeSource : IIssueSource
     {
+        public event Action? Changed;
+
         public string? Folder { get; set; }
 
         public IssueList? Known { get; set; } = new([new Issue("p-1", "one", IssueState.Open), new Issue("p-2", "two", IssueState.Open)], DateTimeOffset.UnixEpoch);
 
         public List<string> Reads { get; } = [];
+
+        public void RaiseChanged() => Changed?.Invoke();
 
         public IssueAnswer Read(string documentPath, string text)
         {

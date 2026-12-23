@@ -4248,13 +4248,21 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 
 - **Built:** `Folio.Core/Issues` (the list, and its reader for `.beads/issues.jsonl`), `IssueMarksService` (one read at a time, follows the file), the bridge event `issues.marks`, `render/issueMarks.ts` (dotted lines painted by the browser, a card, a list box for the keyboard), and Settings > Files > Issues, off by default.
 - **Tested:** unit tests for the word rule on both sides, damaged and hostile lists, limits, the service and the bridge; Playwright for pointing, the keyboard, zoom, a rewrite, export and Select All; axe in the four themes and in forced colours. Looked at in light, dark and light high contrast. A UI test (`IssueIdsUiTests`) runs on CI only.
-- **Not built:** the second source the owner asked for, Eponine's list (folio-7f1.2): its format, key and privacy text are not settled. Settings does not show it. Marks in the source view.
+- **Not built:** marks in the source view. The second source, Eponine's list, is ADR 0882 below.
 - **Not verified:** a real screen reader.
 
 ### M9: another program asks to open a project file (folio-15c4, ADR 0881)
 
 - **Built:** `folio --ask-open`, the pipe capability `openRequests`, the file and link checks, the question bar, the switch and the list of allowed folders in Settings > Connections. Off by default. Minuit's side is built in its own repository.
 - **Changed while building:** the permission is stored for the folder only, not with the program's name, which proves nothing. No list of file kinds: the loader refuses binary and too large files. While the person works in Folio, a file of an allowed folder opens behind their tab.
-- **Tested:** Core and ViewModels tests for each rule. `Folio.exe --ask-open` was run here with no Folio running and with a malformed line: right answer, no window. The whole path with a running window is `OpenRequestUiTests`, written for CI and not run here.
+- **Tested:** Core and ViewModels tests for each rule. `Folio.exe --ask-open` was run here with no Folio running and with a malformed line: right answer, no window. The whole path with a running window is `OpenRequestUiTests`.
 - **Not verified:** a real connector; the look of the bar in light, dark and high contrast; a screen reader.
 - **Known:** on macOS the paths are refused until folio-kgc.16 is done.
+
+### M9: issue lists from Eponine (folio-7f1.2, ADR 0882)
+
+- **Built:** `Folio.Core/Issues/Eponine` (address rules, client, format, copies), `Folio.Core/Secrets` (`ISecretStore`; on Windows files encrypted with DPAPI), `EponineIssues` (when to ask, what a document gets) and the card in Settings > Files > Issues with the privacy text the owner approved (q81). Folio signs in with a code that the person approves on the server's page.
+- **Decided while building:** the server's address is kept with the key and not in `settings.json`, which programs may edit. Folio asks first which lists there are, so the id of an unknown repository is not sent. It asks every 10 minutes and does not hold Eponine's event stream open.
+- **Tested:** Core and ViewModels tests for each rule, with a server in the test; `EponineUiTests` runs `Folio.exe` against a small local server: connect, approve, explain an id, switch off, copy gone, key in no file.
+- **Not verified:** the owner's real server; Minuit does not publish lists yet. A screen reader.
+- **Known:** macOS needs an `ISecretStore` over the Keychain.

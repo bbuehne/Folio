@@ -274,14 +274,29 @@ Good to know:
 
 ## Issue ids
 
-Documents that agents write are full of issue ids such as `folio-d64.6`. Folio can say what they are. Choose **Settings > Files > Issues > Issue file in the repository**. It is off to begin with.
+Documents that agents write are full of issue ids such as `folio-d64.6`. Folio can say what they are. Choose a source under **Settings > Files > Issues**: the issue file in the repository, or [Eponine](#issue-lists-from-eponine). It is off to begin with.
 
 Ids that Folio knows then have a dotted line in rendered Markdown and in notebooks. Point at one to see its title, its state and how old the list is; Escape closes the card. With the keyboard, press Tab in the page until the first id has a frame, then use the arrow keys, Home and End.
 
-- The list is the file `.beads/issues.jsonl` that the issue tracker [Beads](https://github.com/gastownhall/beads) keeps in a repository. Folio takes the nearest one in the folders above the document, up to the repository's own folder. It is as new as the last time Beads wrote it.
-- Folio only reads the file. It starts no program and uses no network, and it does not read lists on network drives.
+- **Issue file in the repository:** the list is the file `.beads/issues.jsonl` that the issue tracker [Beads](https://github.com/gastownhall/beads) keeps in a repository. Folio takes the nearest one in the folders above the document, up to the repository's own folder. It is as new as the last time Beads wrote it.
+- Folio only reads that file. For it Folio starts no program and uses no network, and it does not read lists on network drives.
 - The lines are never part of the document, a copy, a print or an export. Raw view does not show them yet.
 - An id counts only as a word of its own, in upper and lower case exactly as in the list. Folio marks up to 2,000 places and 500 different ids in one document.
+
+### Issue lists from Eponine
+
+If you run an [Eponine](https://github.com/bbuehne/eponine) server that your issue tracker sends its lists to, Folio can read them from there. That also works for documents outside a repository.
+
+1. Choose **Settings > Files > Issues > Eponine**.
+2. Type your server's address and choose **Connect**. The address must start with `https://`.
+3. Choose **Open page**, type the code that Folio shows and approve it on the server's page. Keep the Settings window open until it says **Connected**.
+
+- **What Folio sends:** its key and the id of the project whose list it wants. It never sends your documents, their names, or which issues you look at. The server sees your IP address, like any web server.
+- **The key** can only read issue lists. Windows encrypts it for your account, and it is not in `settings.json`.
+- **Which list:** the one of the project the document is in, by the project id that Beads keeps in `.beads/metadata.json`. For documents in no such project, choose one under **List for documents without a project**.
+- **How new:** Folio asks when it shows a document that needs a list, then every 10 minutes while one is shown. The card says how old the list is, and "Not updated since" when that is more than two hours.
+- **Offline** the copy on this computer is used, for up to 30 days after the last successful check.
+- **To stop:** choose another source, which deletes the copies and keeps the connection, or **Disconnect**, which also deletes the key from this computer. To end the key itself, delete it on your server's page of keys.
 
 ## Activity and Follow
 
@@ -441,7 +456,7 @@ There are ten pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. Show Git status. Explain issue ids (off by default). |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. Show Git status. Explain issue ids, from the repository or from your Eponine server (off by default). |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |

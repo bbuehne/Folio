@@ -351,4 +351,13 @@ public sealed record SettingsWindowServices
 
     /// <summary>The running app's connectors and their state (ADR 0844); null shows the switches without a session count.</summary>
     public Connections.ConnectionsViewModel? Connections { get; init; }
+
+    /// <summary>The issue lists of an Eponine server (ADR 0882); null hides its cards.</summary>
+    internal Issues.EponineIssues? EponineIssues { get; init; }
+
+    /// <summary>Opens a page in the browser; null disables the buttons that do.</summary>
+    public Shell.IExternalLauncher? Launcher { get; init; }
+
+    /// <summary>The clock; null for the system's.</summary>
+    internal TimeProvider? Time { get; init; }
 }

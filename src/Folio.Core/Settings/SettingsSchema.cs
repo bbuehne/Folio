@@ -62,6 +62,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("git.status", s => s.Git.Status, (s, v) => s with { Git = s.Git with { Status = v } }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<IssueIdSource>("issues.source", s => s.Issues.Source, (s, v) => s with { Issues = s.Issues with { Source = v } }, Parsers.Enum<IssueIdSource>, Writers.Enum));
+        list.Add(new SettingDescriptor<string>("issues.otherDocuments", s => s.Issues.OtherDocuments, (s, v) => s with { Issues = s.Issues with { OtherDocuments = v } }, Parsers.Text(IssueSettings.MaxProjectLength, v => v.Length == 0 || Issues.Eponine.EponineList.IsProject(v) ? null : "expected the id of a project"), Writers.Text));
 
         list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
@@ -482,6 +483,27 @@ internal static class Parsers
         return true;
     };
 
+    /// <summary>A string of at most <paramref name="maxLength"/> characters that <paramref name="validate"/> accepts (it returns the problem, or null).</summary>
+    public static TryParse<string> Text(int maxLength, Func<string, string?> validate) => (JsonElement e, out string value, out string problem) =>
+    {
+        value = string.Empty;
+        problem = $"expected a string, found {Kind(e)}";
+        if (e.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        string text = e.GetString() ?? string.Empty;
+        problem = text.Length > maxLength ? $"is longer than {maxLength} characters" : validate(text) ?? string.Empty;
+        if (problem.Length > 0)
+        {
+            return false;
+        }
+
+        value = text;
+        return true;
+    };
+
     /// <summary>
     /// A JSON array of strings. The whole value is refused (the setting uses its default, with a diagnostic naming the first
     /// problem) when it is not an array, has more than <paramref name="maxCount"/> entries, or an entry is not a string or fails
@@ -575,6 +597,8 @@ internal static class Writers
     public static JsonNode Long(long value) => JsonValue.Create(value);
 
     public static JsonNode Double(double value) => JsonValue.Create(value);
+
+    public static JsonNode Text(string value) => JsonValue.Create(value);
 
     public static JsonNode StringList(StringListSetting value) => new JsonArray([.. value.Select(v => (JsonNode?)JsonValue.Create(v))]);
 

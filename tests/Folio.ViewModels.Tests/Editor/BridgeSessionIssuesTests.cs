@@ -82,6 +82,15 @@ public sealed class BridgeSessionIssuesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_sources_own_word_for_a_state_goes_to_the_page()
+    {
+        await StartAsync(new DocumentIssues([new Issue("p-1", "one", IssueState.Other) { StateText = "In review" }], "From a test"));
+        await _page.WaitForAsync(Marks, 1);
+        IssueInfo issue = Assert.Single(_page.LastEvent(BridgeMessages.IssuesMarks)!.Issues);
+        Assert.Equal((IssueInfoState.Other, "In review"), (issue.State, issue.StateText));
+    }
+
+    [Fact]
     public async Task A_new_set_replaces_the_old_one_and_none_clears_it()
     {
         await StartAsync();

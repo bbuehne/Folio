@@ -786,6 +786,8 @@ export interface IssueInfo {
   /** Untrusted text on one line. */
   title: string;
   state: IssueInfoState;
+  /** With `other`: the source's own word for the state. Untrusted text on one line. */
+  stateText?: string;
 }
 
 /**

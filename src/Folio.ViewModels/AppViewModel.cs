@@ -581,6 +581,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 if (!_disposed && _issues is { } issues)
                 {
                     issues.Source = _settingsStore!.Current.Issues.Source;
+                    issues.ReadAgain(); // the list for other documents may be another
                 }
             });
         }
@@ -1014,6 +1015,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,
                     DeleteAllComments = _comments is { } comments ? () => comments.DeleteAllAsync() : null,
                     Connections = _connections,
+                    EponineIssues = _eponineIssues,
+                    Launcher = ExternalLauncher,
                 });
             model.Disposed += (_, _) =>
             {
@@ -1266,6 +1269,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         _git?.Dispose(); // before the windows' folders and the monitor its watches belong to
         _issues?.Dispose();
+        _eponineIssues?.Dispose();
         foreach (WindowViewModel window in _windows)
         {
             window.Workspace?.Dispose(); // stops the folder watches

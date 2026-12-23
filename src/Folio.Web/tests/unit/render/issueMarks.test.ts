@@ -77,6 +77,11 @@ describe('describeIssue', () => {
     expect(describeIssue(issue('a-1', { state: 'inProgress', title: 'Do it' }))).toBe('a-1, In progress: Do it');
     expect(describeIssue(issue('a-1', { state: 'other', title: '' }))).toBe('a-1');
   });
+
+  it("says the source's own word only for a state Folio does not know", () => {
+    expect(describeIssue(issue('a-1', { state: 'other', stateText: 'In review', title: 'Do it' }))).toBe('a-1, In review: Do it');
+    expect(describeIssue(issue('a-1', { state: 'open', stateText: 'In review', title: 'Do it' }))).toBe('a-1, Open: Do it');
+  });
 });
 
 describe('IssueLayer', () => {

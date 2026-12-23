@@ -231,6 +231,7 @@ public sealed partial class SettingsViewModel
                 "#defaultApp" => DefaultApp is not null,
                 "#historyStorage" => HasHistoryService,
                 "#commentsStorage" => HasCommentsService,
+                "#eponine" or "issues.otherDocuments" => ShowsEponine,
                 _ => true,
             };
             row.DefaultText = row.Info.Format?.Invoke(FolioSettings.Defaults) ?? string.Empty;
@@ -262,6 +263,10 @@ public sealed partial class SettingsViewModel
         foreach (SettingRowViewModel row in _rows)
         {
             row.IsChanged = row.Info.Key is { } key && !SettingsStore.IsDefault(_shown, key);
+            if (row.Id is "#eponine" or "issues.otherDocuments")
+            {
+                row.IsPresent = ShowsEponine;
+            }
         }
 
         foreach (SettingsPageViewModel page in _pages)

@@ -1,6 +1,6 @@
 # 0841. Extensions are out-of-process connectors, not in-process plugins
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR 0882](0882-issue-lists-from-eponine.md) (Folio may read data from a service itself, under five conditions)
 - **Date:** 2026-12-18
 - **Decided by:** the owner, after the comparison in `docs/design/claude-session-bridge.md` section 10
 - **Builds on:** [ADR 0840](0840-claude-session-bridge-protocol.md) (session bridge protocol, `inbox` pipe capability)

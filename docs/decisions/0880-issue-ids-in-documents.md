@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-23
-- **Task:** folio-7f1.1 (the repository's file), folio-7f1.2 (Eponine, not built). Builds on ADR 0841 (connectors), 0842 (platforms), 0869 (marks beside
+- **Task:** folio-7f1.1 (the repository's file), folio-7f1.2 (Eponine, [ADR 0882](0882-issue-lists-from-eponine.md)). Builds on ADR 0841 (connectors), 0842 (platforms), 0869 (marks beside
   the article), 0824 (find without touching the document), 0523 (watching). Talks with Minuit: [minuit-integration.md](../design/minuit-integration.md).
 
 ## Context

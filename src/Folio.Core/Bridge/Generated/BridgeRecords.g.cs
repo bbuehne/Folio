@@ -1164,6 +1164,12 @@ public sealed record IssueInfo
 
     [JsonPropertyName("state")]
     public required IssueInfoState State { get; init; }
+
+    /// <summary>
+    /// With <c>other</c>: the source's own word for the state. Untrusted text on one line.
+    /// </summary>
+    [JsonPropertyName("stateText")]
+    public string? StateText { get; init; }
 }
 
 /// <summary>

@@ -104,6 +104,12 @@ public sealed class AppPaths
     /// <see cref="CacheDirectory"/>: they cannot be regenerated.
     /// </summary>
     public string KeptVersionsDirectory => Path.Combine(LocalRoot, "KeptVersions");
+
+    /// <summary>Copies of issue lists from Eponine (ADR 0882); deleted when that source is switched off.</summary>
+    public string IssueListsDirectory => Path.Combine(LocalRoot, "IssueLists");
+
+    /// <summary>Encrypted secrets (ADR 0882), where the platform keeps them in files.</summary>
+    public string SecretsDirectory => Path.Combine(LocalRoot, "Secrets");
     public string LogsDirectory { get; }
     public string CrashDirectory => Path.Combine(LocalRoot, "Crash");
 

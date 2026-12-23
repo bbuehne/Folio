@@ -54,7 +54,8 @@ internal sealed class IssueMarksService : IDisposable
             }
 
             _choice = value;
-            _source = _sources(value);
+            Connect(null);
+            Connect(_sources(value));
             foreach (WindowViewModel window in _windows.Keys.ToArray())
             {
                 foreach (DocumentTabViewModel tab in window.Tabs)
@@ -123,9 +124,36 @@ internal sealed class IssueMarksService : IDisposable
                 Unfollow(window);
             }
 
+            Connect(null);
             _disposed = true;
             _timer.Dispose();
             _idle?.TrySetResult();
+        }
+    }
+
+    private void Connect(IIssueSource? source)
+    {
+        if (_source is not null)
+        {
+            _source.Changed -= OnSourceChanged;
+        }
+
+        _source = source;
+        if (source is not null)
+        {
+            source.Changed += OnSourceChanged;
+        }
+    }
+
+    // On any thread.
+    private void OnSourceChanged() => _dispatcher.Post(ReadAgain);
+
+    /// <summary>Reads what is shown again.</summary>
+    public void ReadAgain()
+    {
+        foreach (Target target in Targets().ToArray())
+        {
+            Request(target, TimeSpan.Zero);
         }
     }
 

@@ -48,7 +48,7 @@ extension, a split or sparse index, a repository or data on a network drive.
 - A rename is recognised when it is staged and the content is the same. A changed and renamed file counts as new.
 - `.gitignore`, `info/exclude` and the user's own ignore file count, as in Git.
 
-**When it is read again:** after the file, the folder, the index or HEAD changes, on a save and when a tab is shown. Requests within 250 ms are joined. The next
+**When it is read again:** after the file, the folder, the index, HEAD or the current branch changes, on a save and when a tab is shown. Requests within 250 ms are joined. The next
 read of the same thing waits at least one second and five times as long as the last one took. One read at a time in all of Folio, on the thread pool.
 
 **In the window**
@@ -61,6 +61,10 @@ read of the same thing waits at least one second and five times as long as the l
   (ADR 0868), so changes can be put back one by one. Enabled with any tab, like Show What Changed; the status bar says why when there is nothing to show.
 - **Setting** `git.status` (Settings, Files), on by default. Off reads nothing of Git, the command included.
 
+**What is watched** (added 2026-12-23): the Git folder and the folder with the file of the branch HEAD names (`refs/heads`, or `reftable`). At first
+only the Git folder was. A commit moves the branch last, after its hooks, and writes nothing in the Git folder after that, so a commit that took longer
+than 250 ms there could leave the old status standing until the next change.
+
 ## Consequences
 
 - Folio has about 2,000 lines of format code to keep correct. Tests compare it with the real git over every state and format, and feed it damaged files.
@@ -71,7 +75,7 @@ read of the same thing waits at least one second and five times as long as the l
 ## Platforms
 
 - **Logic:** Core (reader), ViewModels (`GitStatusService`, words, command). The shell draws one text in the status bar and one in the tree.
-- **Platform services:** the change monitor, for the Git folder's direct children. No process, no Git installation.
+- **Platform services:** the change monitor, for the direct children of the watched folders. No process, no Git installation.
 - **macOS:** same; "a local drive" is any place the change monitor does not call poll-only. Paths compare by the platform's rule (`PathIdentity`).
 - **iOS companion (iPhone, iPad):** has no repositories; it can show the words the desktop sends.
 - **Data and protocol:** nothing stored but the setting. No bridge change.

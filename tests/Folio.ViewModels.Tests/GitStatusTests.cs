@@ -202,6 +202,32 @@ public sealed class GitStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task A_commit_that_moves_its_branch_long_after_its_last_write_in_the_Git_folder_is_followed()
+    {
+        string heads = _git.BranchFolder = Path.Join(_gitDirectory, "refs", "heads");
+        _git.File = new GitFileStatus(GitFileState.Staged);
+        DocumentTabViewModel tab = await OpenAsync("a.md");
+        Assert.Equal(2, Service.WatchedFolders.Count);
+
+        // git commit writes COMMIT_EDITMSG, runs a hook, and then only replaces the branch's file.
+        Service.OnFolderChange(GitWrote("COMMIT_EDITMSG"));
+        await SettleAsync();
+        Assert.Equal(GitFileState.Staged, tab.GitStatus!.State);
+
+        _git.File = new GitFileStatus(GitFileState.Clean);
+        Service.OnFolderChange(new(_time.GetUtcNow(), PathPolicy.Normalize(heads), Path.Join(heads, "main"), FolderEntryChangeKind.Changed, IsDirectory: false, ChildrenOnly: true));
+        await SettleAsync();
+        Assert.Equal(GitFileState.Clean, tab.GitStatus!.State);
+
+        // Another branch: its folder is watched in place of the old one.
+        _git.BranchFolder = Path.Join(heads, "feature");
+        Service.OnFolderChange(GitWrote("HEAD"));
+        await SettleAsync();
+        Assert.Equal(
+            new[] { _gitDirectory, _git.BranchFolder }.Select(PathPolicy.Normalize).Order(StringComparer.Ordinal), Service.WatchedFolders.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task A_save_is_read_again()
     {
         DocumentTabViewModel tab = await OpenAsync("a.md");
@@ -286,6 +312,8 @@ public sealed class GitStatusTests : IDisposable
 
         public string? GitDirectory { get; set; }
 
+        public string? BranchFolder { get; set; }
+
         public GitFileStatus? File { get; set; } = new(GitFileState.Clean);
 
         public TimeSpan Takes { get; set; }
@@ -345,7 +373,7 @@ public sealed class GitStatusTests : IDisposable
                     time.Advance(Takes);
                 }
 
-                return Failure is { } failure ? throw failure : new GitAnswer<T>(GitDirectory, value);
+                return Failure is { } failure ? throw failure : new GitAnswer<T>(GitDirectory is null ? null : BranchFolder is null ? [GitDirectory] : [GitDirectory, BranchFolder], value);
             }
             finally
             {

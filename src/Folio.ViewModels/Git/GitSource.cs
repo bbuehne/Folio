@@ -2,9 +2,9 @@ using Folio.Core.Git;
 
 namespace Folio.ViewModels.Git;
 
-/// <param name="GitDirectory">The folder with the repository's HEAD and index, which is watched; null without a repository.</param>
+/// <param name="StateFolders">The folders to watch for changes of the repository (<see cref="GitRepository.StateFolders"/>); null without a repository.</param>
 /// <param name="Value">What was read; null when there is nothing to say.</param>
-internal readonly record struct GitAnswer<T>(string? GitDirectory, T? Value)
+internal readonly record struct GitAnswer<T>(IReadOnlyList<string>? StateFolders, T? Value)
     where T : class;
 
 /// <summary>Where <see cref="GitStatusService"/> reads from. Every member does disk work and is called on the thread pool.</summary>
@@ -45,6 +45,7 @@ internal sealed class GitSource(GitReaderOptions? options = null) : IGitSource
             return default;
         }
 
+        IReadOnlyList<string> folders = repository.StateFolders(); // before the reading: what changes after it is reported
         GitReader? reader;
         lock (_gate)
         {
@@ -61,7 +62,7 @@ internal sealed class GitSource(GitReaderOptions? options = null) : IGitSource
                 }
                 catch (IOException)
                 {
-                    return new GitAnswer<T>(repository.GitDirectory, null);
+                    return new GitAnswer<T>(folders, null);
                 }
             }
 
@@ -72,6 +73,6 @@ internal sealed class GitSource(GitReaderOptions? options = null) : IGitSource
             }
         }
 
-        return new GitAnswer<T>(repository.GitDirectory, read(reader));
+        return new GitAnswer<T>(folders, read(reader));
     }
 }

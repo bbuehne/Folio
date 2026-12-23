@@ -32,6 +32,12 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
     internal bool HasReftable { get; private init; }
 
     /// <summary>
+    /// The folders whose direct entries change with the repository's state: its Git folder (HEAD, the index) and the one with the branch
+    /// HEAD names now (ADR 0873). Reads the disk; never throws for what it finds.
+    /// </summary>
+    public IReadOnlyList<string> StateFolders() => [.. new[] { GitDirectory }.Concat(GitHead.BranchFolders(this)).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
     /// The repository whose working tree holds <paramref name="path"/> (a file or a folder), or null: there is none, the path is inside a
     /// Git folder, the repository is bare or of a kind Folio cannot read, or it (or its data) is not on a drive of this computer.
     /// Reads the disk: call it off the UI thread. Never throws for what it finds.
@@ -214,7 +220,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
     private static bool IsGitDirectory(string gitDirectory, string common) =>
         File.Exists(Path.Join(gitDirectory, "HEAD")) && IsPlainFolder(Path.Join(common, "objects")) && IsPlainFolder(Path.Join(common, "refs"));
 
-    private static bool IsPlainFolder(string path)
+    internal static bool IsPlainFolder(string path)
     {
         var info = new DirectoryInfo(path);
         return info.Exists && !IsLink(info);

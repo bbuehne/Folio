@@ -58,7 +58,7 @@ public class HtmlPreviewUiTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
 
         AutomationElement divider = WaitForHtmlPart(window, "SplitDivider");
-        AutomationElement page = WaitForHtmlPart(window, "HtmlPreview");
+        AutomationElement page = WaitForHtmlPart(window, "HtmlRenderedView");
         Assert.Equal("Resize editor and preview", divider.Name);
         Assert.Equal(50, divider.Patterns.RangeValue.Pattern.Value.Value);
         int before = page.BoundingRectangle.Width;

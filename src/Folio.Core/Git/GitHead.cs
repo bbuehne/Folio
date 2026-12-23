@@ -43,6 +43,49 @@ internal static class GitHead
         throw new GitFormatException("HEAD leads in a circle.");
     }
 
+    /// <summary>
+    /// The folders, besides the repository's own Git folder, in which something is written when the branch HEAD names moves. Git writes
+    /// there after everything else a commit writes, and nothing in the Git folder itself has to follow. Never throws for what it finds.
+    /// </summary>
+    public static IReadOnlyList<string> BranchFolders(GitRepository repository)
+    {
+        try
+        {
+            if (repository.HasReftable)
+            {
+                // A linked worktree has its HEAD in tables of its own.
+                return [.. new[] { repository.CommonDirectory, repository.GitDirectory }
+                    .Distinct(StringComparer.Ordinal).Select(f => Path.Join(f, "reftable")).Where(GitRepository.IsPlainFolder)];
+            }
+
+            const string Link = "ref:";
+            if (ReadFiles(repository, repository.GitDirectory, "HEAD") is not { } value || !value.StartsWith(Link, StringComparison.Ordinal)
+                || value[Link.Length..].Trim() is not { } name || !IsBranchName(name))
+            {
+                return []; // a commit without a branch: HEAD itself is written
+            }
+
+            // A packed branch may have no folder yet: the closest one there is hears of the next.
+            string folder = repository.CommonDirectory;
+            foreach (string part in name.Split('/')[..^1])
+            {
+                string next = Path.Join(folder, part);
+                if (!GitRepository.IsPlainFolder(next))
+                {
+                    break;
+                }
+
+                folder = next;
+            }
+
+            return [folder];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GitFormatException or ArgumentException or NotSupportedException)
+        {
+            return [];
+        }
+    }
+
     // The name becomes a path below the Git folder.
     private static bool IsBranchName(string name) =>
         name.StartsWith("refs/", StringComparison.Ordinal)

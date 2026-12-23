@@ -318,6 +318,48 @@ public sealed class GitReaderTests : IDisposable
         Assert.Equal("main\n", Text(_git.Reader().ReadHead(_git.P("a.md"), 1 << 20, TestContext.Current.CancellationToken)));
     }
 
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void A_commit_writes_in_the_folder_of_the_branch(string kind)
+    {
+        string work = Build(kind);
+        GitRepository repository = GitRepository.Find(work)!;
+        IReadOnlyList<string> folders = repository.StateFolders();
+        Assert.Equal(repository.GitDirectory, folders[0]);
+        string[] before = [.. folders.Skip(1).Select(Entries)];
+        Assert.NotEmpty(before);
+
+        _git.GitIn(work, "commit", "-q", "--allow-empty", "-m", "next");
+
+        Assert.NotEqual(before, folders.Skip(1).Select(Entries));
+
+        static string Entries(string folder) => string.Join('\n', new DirectoryInfo(folder).EnumerateFiles().OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => $"{f.Name}|{f.LastWriteTimeUtc.Ticks}"));
+    }
+
+    [Fact]
+    public void The_folder_of_the_branch_is_found_for_every_kind_of_head()
+    {
+        _git.Init();
+        _git.Write("a.md", "a\n");
+        string gitFolder = _git.P(".git");
+        IReadOnlyList<string> Folders() => GitRepository.Find(_git.Repo)!.StateFolders();
+        Assert.Equal([gitFolder, Path.Join(gitFolder, "refs", "heads")], Folders()); // no commit yet
+
+        _git.Commit();
+        _git.Git("switch", "-q", "-c", "team/topic");
+        Assert.Equal([gitFolder, Path.Join(gitFolder, "refs", "heads", "team")], Folders());
+
+        _git.Git("pack-refs", "--all"); // git removes the empty folder
+        Assert.False(Directory.Exists(Path.Join(gitFolder, "refs", "heads", "team")));
+        Assert.Equal([gitFolder, Path.Join(gitFolder, "refs", "heads")], Folders());
+
+        _git.Git("switch", "-q", "--detach");
+        Assert.Equal([gitFolder], Folders());
+
+        File.WriteAllText(Path.Join(gitFolder, "HEAD"), "ref: refs/heads/../../../outside/x\n");
+        Assert.Equal([gitFolder], new GitRepository(_git.Repo, gitFolder, gitFolder).StateFolders());
+    }
+
     [Fact]
     public void Lfs_files_are_compared_by_the_pointer()
     {

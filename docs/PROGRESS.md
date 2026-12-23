@@ -4241,4 +4241,5 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 
 - **Built:** a fourth page theme for light Windows contrast themes (editor, preview, code, diagrams, charts, maps, diff, history, find, outline, comments, Explorer preview, export). Open pages now hear of a contrast theme or accent colour that changes while light or dark stays.
 - **Tested:** stylesheet test for both contrast themes (same components, 7:1), axe in the new theme on every Markdown fixture, unit tests for the host's choice and for the announcement. Pictures of alerts, code, diagrams and maps looked at.
+- **Found on CI:** the Git status could stay old after a commit that took long (hook, slow PC), because only `.git` itself was watched; the current branch's folder is watched too now (ADR 0873). The test for the Split divider looked for an element UI Automation does not list; the test was wrong, not the divider.
 - **Not verified:** a real Windows contrast theme (owner rule: it is not switched on on this PC), and so the shell's own look under one and the live switch.

@@ -46,6 +46,8 @@ public class GitStatusTests
         Assert.Equal(before, TempGit.Fingerprint(git.P(".git")));
         Assert.Equal(rewritten, await File.ReadAllTextAsync(file, Ct));
 
+        // A hook that takes longer than Folio waits: the branch moves long after the commit's last write in .git itself (ADR 0873).
+        git.Write(".git/hooks/commit-msg", "#!/bin/sh\nsleep 2\n");
         git.Commit("by the agent");
         FolioApp.WaitForStatus(window, "StatusGit", e => e.Name.StartsWith("Git: the file on disk has not changed", StringComparison.Ordinal));
         WaitForRow(tree, "notes.md");

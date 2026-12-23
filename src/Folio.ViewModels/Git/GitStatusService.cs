@@ -114,7 +114,7 @@ internal sealed class GitStatusService : IDisposable
         }
     }
 
-    /// <summary>A change the monitor reported: below a workspace, or directly in a watched Git folder.</summary>
+    /// <summary>A change the monitor reported: below a workspace, or directly in a watched folder of a repository.</summary>
     public void OnFolderChange(FolderEntryChange change)
     {
         if (!_isEnabled || _disposed)
@@ -247,11 +247,11 @@ internal sealed class GitStatusService : IDisposable
         }
     }
 
-    private void RequestRepository(string gitDirectory)
+    private void RequestRepository(string folder)
     {
         foreach (Target target in Targets().ToArray())
         {
-            if (target.GitDirectory is { } own && PathPolicy.Comparer.Equals(PathPolicy.Normalize(own), gitDirectory))
+            if (target.StateFolders.Contains(folder, PathPolicy.Comparer))
             {
                 Request(target, Quiet);
             }
@@ -323,7 +323,7 @@ internal sealed class GitStatusService : IDisposable
         target.Due = null;
         string path = target.Path;
         long started = _time.GetTimestamp();
-        (string? GitDirectory, Action Apply) answer = (null, target.Clear);
+        (IReadOnlyList<string>? StateFolders, Action Apply) answer = (null, target.Clear);
         try
         {
             answer = await Task.Run(() => target.Read(_source, path, _stop.Token)).ConfigureAwait(false);
@@ -340,7 +340,7 @@ internal sealed class GitStatusService : IDisposable
         _dispatcher.Post(() => Finish(target, path, answer, took));
     }
 
-    private void Finish(Target target, string path, (string? GitDirectory, Action Apply) answer, TimeSpan took)
+    private void Finish(Target target, string path, (IReadOnlyList<string>? StateFolders, Action Apply) answer, TimeSpan took)
     {
         _isReading = false;
         if (_disposed)
@@ -352,7 +352,7 @@ internal sealed class GitStatusService : IDisposable
         target.NotBefore = _time.GetUtcNow() + (rest > MinInterval ? rest : MinInterval);
         if (!target.IsDropped && _isEnabled && string.Equals(path, target.Path, StringComparison.Ordinal))
         {
-            target.GitDirectory = answer.GitDirectory;
+            target.StateFolders = [.. (answer.StateFolders ?? []).Select(PathPolicy.Normalize)];
             answer.Apply();
             SyncWatches();
         }
@@ -360,10 +360,11 @@ internal sealed class GitStatusService : IDisposable
         Arm();
     }
 
-    // The index and HEAD are replaced by a rename in the Git folder; what only moves a branch also writes there (ORIG_HEAD, COMMIT_EDITMSG).
+    // The index and HEAD are replaced by a rename in the Git folder, a branch in the folder it is in. A commit moves the branch last, after
+    // a hook that can take long, so what it wrote in the Git folder before does not tell when it is done.
     private void SyncWatches()
     {
-        var wanted = new HashSet<string>(_isEnabled ? Targets().Select(t => t.GitDirectory).OfType<string>().Select(PathPolicy.Normalize) : [], PathPolicy.Comparer);
+        var wanted = new HashSet<string>(_isEnabled ? Targets().SelectMany(t => t.StateFolders) : [], PathPolicy.Comparer);
         foreach (string folder in _watches.Keys.Where(f => !wanted.Contains(f)).ToArray())
         {
             _watches.Remove(folder, out IDisposable? watch);
@@ -419,16 +420,17 @@ internal sealed class GitStatusService : IDisposable
 
         public bool IsDropped { get; set; }
 
-        public string? GitDirectory { get; set; }
+        /// <summary>The folders that tell of a change in its repository, normalized.</summary>
+        public IReadOnlyList<string> StateFolders { get; set; } = [];
 
         /// <summary>What is read; empty for a tab without a file.</summary>
         public abstract string Path { get; }
 
         /// <summary>Reads on the thread pool; the action shows the answer on the UI thread.</summary>
-        public abstract (string? GitDirectory, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken);
+        public abstract (IReadOnlyList<string>? StateFolders, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken);
 
         /// <summary>Shows nothing.</summary>
-        public virtual void Clear() => GitDirectory = null;
+        public virtual void Clear() => StateFolders = [];
 
         public abstract void Detach();
     }
@@ -450,10 +452,10 @@ internal sealed class GitStatusService : IDisposable
 
         public override string Path => _path;
 
-        public override (string? GitDirectory, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken)
+        public override (IReadOnlyList<string>? StateFolders, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken)
         {
             GitAnswer<GitFileStatus> answer = source.ReadFile(path, cancellationToken);
-            return (answer.GitDirectory, () => _tab.GitStatus = answer.Value);
+            return (answer.StateFolders, () => _tab.GitStatus = answer.Value);
         }
 
         public override void Clear()
@@ -503,10 +505,10 @@ internal sealed class GitStatusService : IDisposable
 
         public override string Path => _workspace.Root;
 
-        public override (string? GitDirectory, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken)
+        public override (IReadOnlyList<string>? StateFolders, Action Apply) Read(IGitSource source, string path, CancellationToken cancellationToken)
         {
             GitAnswer<GitTreeSnapshot> answer = source.ReadFolder(path, cancellationToken);
-            return (answer.GitDirectory, () => _workspace.GitSnapshot = answer.Value);
+            return (answer.StateFolders, () => _workspace.GitSnapshot = answer.Value);
         }
 
         public override void Clear()

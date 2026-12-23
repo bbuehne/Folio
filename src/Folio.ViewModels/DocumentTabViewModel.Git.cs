@@ -73,7 +73,7 @@ public sealed partial class DocumentTabViewModel
 
         switch (answer.Value)
         {
-            case null when answer.GitDirectory is null:
+            case null when answer.StateFolders is null:
                 return "This file is not in a Git repository Folio can read.";
             case null or { Status: GitHeadVersionStatus.Unreadable }:
                 return "Folio could not read this file's Git repository.";

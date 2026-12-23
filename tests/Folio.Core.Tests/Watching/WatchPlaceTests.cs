@@ -1,5 +1,6 @@
 using Folio.Core.Watching;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -14,13 +15,35 @@ public sealed class WatchPlaceTests
     [InlineData(@"\\server\share", @"\\server\share")]
     [InlineData(@"\\?\UNC\server\share\folder\a.md", @"\\server\share")]
     [InlineData(@"\\wsl.localhost\Ubuntu\home\a.md", @"\\wsl.localhost\Ubuntu")]
-    public void PlaceOf_IsTheDriveOrShare(string path, string place) => Assert.Equal(place, PathPolicy.PlaceOf(path));
+    public void PlaceOf_IsTheDriveOrShare(string path, string place)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+        Assert.Equal(place, PathPolicy.PlaceOf(path));
+    }
+
+    [Theory]
+    [InlineData("/Users/me/a.md", "/")]
+    [InlineData("/", "/")]
+    [InlineData("/Volumes", "/")]
+    [InlineData("/Volumes/USB", "/Volumes/USB")]
+    [InlineData("/Volumes/My Share/docs/a.md", "/Volumes/My Share")]
+    [InlineData("/net/server/docs/a.md", "/net/server")]
+    [InlineData("/dev/null", "/")]
+    public void PlaceOf_OnAMac_IsTheVolume(string path, string place)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Volumes have drive letters on Windows.");
+        Assert.Equal(place, PathPolicy.PlaceOf(path));
+    }
 
     [Theory]
     [InlineData(@"\\server\share\PROGRA~1\x\..\a~1.md", @"\\server\share\PROGRA~1\a~1.md")]
     [InlineData(@"\\server\share\folder~\", @"\\server\share\folder~")]
     [InlineData(@"//server/share/a~1.md", @"\\server\share\a~1.md")]
-    public void Normalize_KeepsShortNamesOnAShare(string path, string expected) => Assert.Equal(expected, PathPolicy.Normalize(path));
+    public void Normalize_KeepsShortNamesOnAShare(string path, string expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+        Assert.Equal(expected, PathPolicy.Normalize(path));
+    }
 
     [Theory]
     [InlineData(@"C:\work\plain\a.md", null)]
@@ -34,21 +57,21 @@ public sealed class WatchPlaceTests
     {
         var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            [@"C:\share"] = @"\\dead\share",
-            [@"C:\work\file.md"] = @"\\dead\share\real.md",
-            [@"C:\near"] = @"..\work", // relative, clamped at the root
-            [@"C:\work\far"] = @"\\dead\share",
-            [@"C:\up"] = @"D:\data",
-            [@"C:\loop"] = @"C:\loop",
+            [Here(@"C:\share")] = Here(@"\\dead\share"),
+            [Here(@"C:\work\file.md")] = Here(@"\\dead\share\real.md"),
+            [Here(@"C:\near")] = Here(@"..\work"), // relative, clamped at the root
+            [Here(@"C:\work\far")] = Here(@"\\dead\share"),
+            [Here(@"C:\up")] = Here(@"D:\data"),
+            [Here(@"C:\loop")] = Here(@"C:\loop"),
         };
 
-        string? leads = LinkPlaces.Leaves(path, asked =>
+        string? leads = LinkPlaces.Leaves(Here(path), asked =>
         {
-            Assert.StartsWith(@"C:\", asked, StringComparison.OrdinalIgnoreCase); // nothing behind the link is touched
+            Assert.StartsWith(Here(@"C:\"), asked, StringComparison.OrdinalIgnoreCase); // nothing behind the link is touched
             return links.GetValueOrDefault(asked);
         });
 
-        Assert.Equal(expected, leads);
+        Assert.Equal(expected is null ? null : Here(expected), leads);
     }
 
     [Fact]
@@ -77,7 +100,7 @@ public sealed class WatchPlaceTests
         public FileStat Stat(string path) => fs.Stat(path);
 
         public FileStat StatEntry(string path) =>
-            path.EndsWith(@"\link", StringComparison.Ordinal) ? new FileStat(true, true, 0, default, LeadsElsewhere: true) : fs.Stat(path);
+            path.EndsWith(Path.DirectorySeparatorChar + "link", StringComparison.Ordinal) ? new FileStat(true, true, 0, default, LeadsElsewhere: true) : fs.Stat(path);
 
         public FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken) =>
             fs.Read(path, maxContentBytes, sizeHint, cancellationToken);

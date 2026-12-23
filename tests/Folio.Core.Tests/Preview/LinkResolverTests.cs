@@ -1,11 +1,12 @@
 using Folio.Core.Preview;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Preview;
 
 public sealed class LinkResolverTests
 {
-    private const string Doc = @"C:\notes\project\readme.md";
+    private static readonly string Doc = Here(@"C:\notes\project\readme.md");
 
     [Theory]
     [InlineData("https://example.com/a?b=1#c", "https://example.com/a?b=1#c")]
@@ -75,6 +76,7 @@ public sealed class LinkResolverTests
     [InlineData("?query")]
     public void Unsafe_or_unusable_local_links_are_refused(string href)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || !href.StartsWith("%5C", StringComparison.Ordinal), "A backslash separates folders only on Windows.");
         Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve(href, Doc).Kind);
     }
 
@@ -91,15 +93,18 @@ public sealed class LinkResolverTests
     [InlineData("a%zz.md", @"C:\notes\project\a%zz.md", null)] // an invalid escape stays literal, as in the browser
     public void Relative_links_resolve_against_the_document_folder(string href, string path, string? fragment)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || !href.Contains('\\', StringComparison.Ordinal), "A backslash separates folders only on Windows.");
         LinkTarget target = LinkResolver.Resolve(href, Doc);
         Assert.Equal(LinkTargetKind.LocalFile, target.Kind);
-        Assert.Equal(path, target.Path);
+        Assert.Equal(Here(path), target.Path);
         Assert.Equal(fragment, target.Fragment);
     }
 
     [Fact]
     public void Relative_links_stay_on_the_share_of_a_unc_document()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+
         const string unc = @"\\server\share\notes\a.md";
         Assert.Equal(@"\\server\share\b.md", LinkResolver.Resolve("../b.md", unc).Path);
         // GetFullPath never climbs above the share root, so the root check holds even here.

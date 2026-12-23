@@ -16,6 +16,8 @@ public sealed class FirstRunWelcomeTests
     [Fact]
     public void An_installed_copy_describes_its_install()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         WelcomeInstallInfo info = Assert.IsType<WelcomeInstallInfo>(Describe());
 
         Assert.Equal(Root, info.InstallRoot);
@@ -37,6 +39,8 @@ public sealed class FirstRunWelcomeTests
     [Fact]
     public void The_simulated_install_needs_an_overridden_data_folder_and_an_absolute_path()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         Assert.Null(Describe(installRoot: null, overridden: false, testRoot: Fake)); // a real profile ignores the hook
         Assert.Null(Describe(installRoot: null, overridden: true, testRoot: @"relative\FolioApp"));
         Assert.Null(Describe(installRoot: null, overridden: true, testRoot: " "));
@@ -61,6 +65,8 @@ public sealed class FirstRunWelcomeTests
     [Fact]
     public void A_simulated_install_opens_it_only_with_the_first_run_hook()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         WelcomeInstallInfo simulated = Describe(installRoot: null, overridden: true, testRoot: Fake)!;
         Assert.True(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: false, testFirstRun: "1", backgroundPrimary: false));
         Assert.False(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: false, testFirstRun: null, backgroundPrimary: false));

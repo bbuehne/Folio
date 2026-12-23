@@ -27,6 +27,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void Paths_follow_the_install_s_current_folder()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
         Assert.Equal(Root + @"\current\Folio.exe", integration.ExePath);
         Assert.Equal(CommandFolder, integration.CommandFolder);
@@ -57,6 +59,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void Install_adds_PATH_only_when_the_setting_is_on()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         using var dir = new TempSettingsDir();
         dir.WriteSettings("""{ "shell": { "folioOnPath": true } }""");
         using var store = new SettingsStore(dir.Paths);
@@ -95,6 +99,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void An_update_of_an_older_install_keeps_its_PATH_entry_and_records_the_choice()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         // An install from before shell.folioOnPath existed: PATH holds the entry, settings.json does not hold the key.
         using var dir = new TempSettingsDir();
         const string original = """
@@ -132,6 +138,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void An_update_of_an_older_install_without_a_settings_file_creates_it_with_the_choice()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         using var dir = new TempSettingsDir();
         using var store = new SettingsStore(dir.Paths);
         InMemoryRegistry registry = Hive(UserPathBefore + ";" + CommandFolder);
@@ -147,6 +155,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void An_explicit_off_is_the_user_s_choice_and_removes_the_entry()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         using var dir = new TempSettingsDir();
         dir.WriteSettings("""{ "shell": { "folioOnPath": false } }""");
         using var store = new SettingsStore(dir.Paths);
@@ -165,6 +175,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void An_unusable_settings_file_never_removes_an_existing_entry_and_is_left_untouched()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         using var dir = new TempSettingsDir();
         dir.WriteSettings("{ not json");
         using var store = new SettingsStore(dir.Paths);
@@ -318,6 +330,8 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void The_preview_handler_path_is_in_the_install_s_current_folder()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
         Assert.Equal(Root + @"\current\Folio.PreviewHandler.exe", integration.PreviewHandlerPath);
         Assert.Equal(InstallLayout.CurrentPreviewHandlerPath(Root), integration.PreviewHandlerPath);

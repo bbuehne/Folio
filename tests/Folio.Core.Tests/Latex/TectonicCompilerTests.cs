@@ -2,6 +2,7 @@ using Folio.Core.Latex;
 using Folio.Core.Tests.Documents;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Latex;
 
@@ -283,13 +284,13 @@ public class TectonicCompilerTests
     [Fact]
     public void Build_folders_are_per_root_and_stable()
     {
-        var compiler = new TectonicCompiler(new FakeEngine(), new TectonicLayout(@"C:\cache\Tectonic"), new FakeRunner((_, _, _) => throw new InvalidOperationException()));
+        var compiler = new TectonicCompiler(new FakeEngine(), new TectonicLayout(Here(@"C:\cache\Tectonic")), new FakeRunner((_, _, _) => throw new InvalidOperationException()));
 
-        string a = compiler.BuildDirectoryFor(@"C:\docs\paper\main.tex");
+        string a = compiler.BuildDirectoryFor(Here(@"C:\docs\paper\main.tex"));
 
-        Assert.Equal(a, compiler.BuildDirectoryFor(@"c:\DOCS\paper\main.tex"));
-        Assert.NotEqual(a, compiler.BuildDirectoryFor(@"C:\docs\other\main.tex"));
-        Assert.StartsWith(@"C:\cache\Tectonic\builds\main-", a);
+        Assert.Equal(a, compiler.BuildDirectoryFor(Here(@"c:\DOCS\paper\main.tex")));
+        Assert.NotEqual(a, compiler.BuildDirectoryFor(Here(@"C:\docs\other\main.tex")));
+        Assert.StartsWith(Here(@"C:\cache\Tectonic\builds\main-"), a);
     }
 
     private static void InterlockedMax(ref int target, int value)

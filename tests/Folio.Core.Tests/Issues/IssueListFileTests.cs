@@ -1,6 +1,7 @@
 using System.Text;
 using Folio.Core.Issues;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Issues;
 
@@ -41,7 +42,7 @@ public sealed class IssueListFileTests : IDisposable
     {
         File.WriteAllText(Path.Join(_root, "repo", ".git"), "gitdir: elsewhere"); // the top of a linked worktree
         Assert.Null(_file.Read(Document));
-        Assert.Null(_file.Read(@"\\server.invalid\share\plan.md"));
+        Assert.Null(_file.Read(Here(@"\\server.invalid\share\plan.md")));
     }
 
     [Fact]

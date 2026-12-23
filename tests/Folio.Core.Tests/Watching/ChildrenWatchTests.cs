@@ -1,5 +1,6 @@
 using Folio.Core.Watching;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -11,7 +12,7 @@ namespace Folio.Core.Tests.Watching;
 /// </summary>
 public sealed class ChildrenWatchTests
 {
-    private const string Root = @"C:\work\ws";
+    private static readonly string Root = Here(@"C:\work\ws");
 
     private static readonly string NodeModules = Path.Combine(Root, "node_modules");
 

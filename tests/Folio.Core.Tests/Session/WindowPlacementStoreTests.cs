@@ -53,7 +53,7 @@ public sealed class WindowPlacementStoreTests : IDisposable
         string path = _dir.Paths.WindowPlacementsFile;
 
         // Another program reads it without sharing reads, but lets it be replaced (FileShare.Delete): only the read fails.
-        FileStream hold = new(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        HeldFile hold = HeldFile.AgainstReading(path);
         using (hold)
         {
             Assert.False(new WindowPlacementStore(_dir.Paths, _ => { }).Set(WindowPlacementStore.Settings, b));
@@ -63,7 +63,7 @@ public sealed class WindowPlacementStoreTests : IDisposable
         Assert.Null(Create().Get(WindowPlacementStore.Settings));
 
         // A short hold is waited out.
-        FileStream brief = new(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        HeldFile brief = HeldFile.AgainstReading(path);
         Assert.True(new WindowPlacementStore(_dir.Paths, _ => brief.Dispose()).Set(WindowPlacementStore.Settings, b));
         Assert.Equal(a, Create().Get("other"));
         Assert.Equal(b, Create().Get(WindowPlacementStore.Settings));

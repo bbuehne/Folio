@@ -451,7 +451,7 @@ public sealed class SessionStoreTests
         string v1Buffer = Assert.Single(dir.BufferFiles());
 
         SessionFlushResult failed;
-        using (new FileStream(dir.SessionFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (HeldFile.AgainstReplacing(dir.SessionFile))
         {
             store.Update(OneWindow(Tab("t", Edit(v1, "two "), true)));
             failed = await store.FlushAsync(Ct);

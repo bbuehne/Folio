@@ -159,6 +159,7 @@ public sealed class ExplorerPreviewRegistrationRegistryTests : IDisposable
 
     public ExplorerPreviewRegistrationRegistryTests()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows registry.");
         _registry = WindowsRegistryAccess.ForTests(_name);
     }
 

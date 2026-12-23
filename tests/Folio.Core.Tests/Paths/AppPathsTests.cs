@@ -1,5 +1,6 @@
 using Xunit;
 using Folio.Core.Paths;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Paths;
 
@@ -21,6 +22,7 @@ public sealed class AppPathsTests
     [Fact]
     public void Default_UsesRoamingForSettingsAndLocalForState()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows folders.");
         AppPaths paths = AppPaths.Resolve(null, Env(null), Folders);
 
         Assert.False(paths.IsOverridden);
@@ -42,27 +44,28 @@ public sealed class AppPathsTests
     [Fact]
     public void EnvironmentVariable_RedirectsBothRoots()
     {
-        AppPaths paths = AppPaths.Resolve(null, Env(@"D:\tmp\folio-test"), Folders);
+        AppPaths paths = AppPaths.Resolve(null, Env(Here(@"D:\tmp\folio-test")), Folders);
 
         Assert.True(paths.IsOverridden);
-        Assert.Equal(@"D:\tmp\folio-test", paths.OverrideRoot);
-        Assert.Equal(@"D:\tmp\folio-test\roaming\settings.json", paths.SettingsFile);
-        Assert.Equal(@"D:\tmp\folio-test\local\HotExit", paths.HotExitDirectory);
-        Assert.Equal(@"D:\tmp\folio-test\local\History", paths.HistoryDirectory);
-        Assert.Equal(@"D:\tmp\folio-test\local\Comments", paths.CommentsDirectory);
+        Assert.Equal(Here(@"D:\tmp\folio-test"), paths.OverrideRoot);
+        Assert.Equal(Here(@"D:\tmp\folio-test\roaming\settings.json"), paths.SettingsFile);
+        Assert.Equal(Here(@"D:\tmp\folio-test\local\HotExit"), paths.HotExitDirectory);
+        Assert.Equal(Here(@"D:\tmp\folio-test\local\History"), paths.HistoryDirectory);
+        Assert.Equal(Here(@"D:\tmp\folio-test\local\Comments"), paths.CommentsDirectory);
     }
 
     [Fact]
     public void CommandLine_TakesPrecedenceOverEnvironment()
     {
-        AppPaths paths = AppPaths.Resolve(@"E:\cli", Env(@"D:\env"), Folders);
+        AppPaths paths = AppPaths.Resolve(Here(@"E:\cli"), Env(Here(@"D:\env")), Folders);
 
-        Assert.Equal(@"E:\cli\local\State\session.json", paths.SessionFile);
+        Assert.Equal(Here(@"E:\cli\local\State\session.json"), paths.SessionFile);
     }
 
     [Fact]
     public void BlankOverrides_AreIgnored()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows folders.");
         AppPaths paths = AppPaths.Resolve("   ", Env(""), Folders);
 
         Assert.False(paths.IsOverridden);
@@ -72,9 +75,9 @@ public sealed class AppPathsTests
     [Fact]
     public void Override_IsNormalized()
     {
-        AppPaths paths = AppPaths.Resolve(@"  D:\tmp\a\..\b  ", Env(null), Folders);
+        AppPaths paths = AppPaths.Resolve("  " + Here(@"D:\tmp\a\..\b") + "  ", Env(null), Folders);
 
-        Assert.Equal(@"D:\tmp\b", paths.OverrideRoot);
+        Assert.Equal(Here(@"D:\tmp\b"), paths.OverrideRoot);
     }
 
     [Theory]
@@ -105,6 +108,7 @@ public sealed class AppPathsTests
     [Fact]
     public void LowIntegrityRoot_UsesLocalAppDataLow_ForThePreviewHandler()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows folders.");
         // folio-4x5.18: the Explorer preview handler runs at Low integrity and may write only below LocalLow.
         AppPaths paths = AppPaths.Resolve(null, Env(null), Folders, () => @"D:\Profiles\u\AppData\LocalLow");
 
@@ -120,6 +124,7 @@ public sealed class AppPathsTests
     [InlineData("")]
     public void LowIntegrityRoot_FallsBackToTheLocalLowSiblingOfLocal(string? knownFolder)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows folders.");
         AppPaths paths = AppPaths.Resolve(null, Env(null), Folders, () => knownFolder);
         Assert.Equal(@"C:\Users\u\AppData\LocalLow\Folio", paths.LowIntegrityRoot);
 
@@ -130,11 +135,11 @@ public sealed class AppPathsTests
     [Fact]
     public void LowIntegrityRoot_FollowsTheOverride_AndNeverAsksForTheRealFolder()
     {
-        AppPaths paths = AppPaths.Resolve(@"D:\tmp\folio-test", Env(null), Folders, () => throw new InvalidOperationException("must not be called"));
+        AppPaths paths = AppPaths.Resolve(Here(@"D:\tmp\folio-test"), Env(null), Folders, () => throw new InvalidOperationException("must not be called"));
 
-        Assert.Equal(@"D:\tmp\folio-test\locallow", paths.LowIntegrityRoot);
-        Assert.Equal(@"D:\tmp\folio-test\locallow\PreviewHandler\Logs", paths.PreviewHandlerLogsDirectory);
-        Assert.Equal(@"D:\tmp\folio-test\locallow\PreviewHandler\WebView2", paths.PreviewHandlerWebView2Directory);
+        Assert.Equal(Here(@"D:\tmp\folio-test\locallow"), paths.LowIntegrityRoot);
+        Assert.Equal(Here(@"D:\tmp\folio-test\locallow\PreviewHandler\Logs"), paths.PreviewHandlerLogsDirectory);
+        Assert.Equal(Here(@"D:\tmp\folio-test\locallow\PreviewHandler\WebView2"), paths.PreviewHandlerWebView2Directory);
     }
 
     [Fact]
@@ -189,6 +194,8 @@ public sealed class AppPathsTests
     [Fact]
     public void KnownFolder_ResolvesTheRealLocalLowFolder()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows folders.");
+
         // Read-only: SHGetKnownFolderPath(FOLDERID_LocalAppDataLow); nothing is created.
         AppPaths paths = AppPaths.Resolve(null, _ => null, folder => Environment.GetFolderPath(folder), KnownFolders.LocalAppDataLow); // FOLIO_DATA_DIR ignored
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "Folio");

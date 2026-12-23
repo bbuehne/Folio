@@ -1,11 +1,12 @@
 using Folio.Core.CommandLine;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.CommandLine;
 
 public sealed class CommandLineParserTests
 {
-    private const string Cwd = @"C:\work\repo";
+    private static readonly string Cwd = Here(@"C:\work\repo");
 
     private static CommandLineParseResult Parse(params string[] args) => CommandLineParser.Parse(args, Cwd);
 
@@ -42,10 +43,10 @@ public sealed class CommandLineParserTests
     [Fact]
     public void RelativePaths_ResolveAgainstTheCallersWorkingDirectory()
     {
-        LaunchOptions options = Ok("README.md", @"docs\guide.md", @"..\other", ".");
+        LaunchOptions options = Ok("README.md", Here(@"docs\guide.md"), Here(@"..\other"), ".");
 
         Assert.Equal(
-            [@"C:\work\repo\README.md", @"C:\work\repo\docs\guide.md", @"C:\work\other", @"C:\work\repo"],
+            [Here(@"C:\work\repo\README.md"), Here(@"C:\work\repo\docs\guide.md"), Here(@"C:\work\other"), Here(@"C:\work\repo")],
             options.Targets.Select(t => t.Path));
         Assert.All(options.Targets, t => Assert.Null(t.Line));
     }
@@ -53,9 +54,9 @@ public sealed class CommandLineParserTests
     [Fact]
     public void AbsolutePaths_AreKeptAndNormalized()
     {
-        LaunchOptions options = Ok(@"D:\notes\a.md", @"D:\notes\sub\..\b.md", "D:/x/y.md");
+        LaunchOptions options = Ok(Here(@"D:\notes\a.md"), Here(@"D:\notes\sub\..\b.md"), Here("D:/x/y.md"));
 
-        Assert.Equal([@"D:\notes\a.md", @"D:\notes\b.md", @"D:\x\y.md"], options.Targets.Select(t => t.Path));
+        Assert.Equal([Here(@"D:\notes\a.md"), Here(@"D:\notes\b.md"), Here(@"D:\x\y.md")], options.Targets.Select(t => t.Path));
     }
 
     [Fact]
@@ -163,22 +164,22 @@ public sealed class CommandLineParserTests
     [Fact]
     public void DataDir_RelativeValue_ResolvesAgainstWorkingDirectory()
     {
-        Assert.Equal(@"C:\work\repo\tmp\data", Ok("--data-dir", @"tmp\data").DataDir);
-        Assert.Equal(@"E:\folio-data", Ok(@"--data-dir=E:\folio-data").DataDir);
+        Assert.Equal(Here(@"C:\work\repo\tmp\data"), Ok("--data-dir", Here(@"tmp\data")).DataDir);
+        Assert.Equal(Here(@"E:\folio-data"), Ok(Here(@"--data-dir=E:\folio-data")).DataDir);
     }
 
     [Fact]
     public void DataDir_IsNotTakenAsAPath()
     {
-        LaunchOptions options = Ok("--data-dir", @"E:\d", "a.md");
+        LaunchOptions options = Ok("--data-dir", Here(@"E:\d"), "a.md");
 
-        Assert.Equal(@"C:\work\repo\a.md", Assert.Single(options.Targets).Path);
+        Assert.Equal(Here(@"C:\work\repo\a.md"), Assert.Single(options.Targets).Path);
     }
 
     [Fact]
     public void DataDir_Twice_IsAnError()
     {
-        Assert.Contains("more than once", Fails("--data-dir", @"E:\a", "--data-dir", @"E:\b"), StringComparison.Ordinal);
+        Assert.Contains("more than once", Fails("--data-dir", Here(@"E:\a"), "--data-dir", Here(@"E:\b")), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -205,10 +206,10 @@ public sealed class CommandLineParserTests
     public void Automation_IsAHiddenFlag_OffByDefault()
     {
         Assert.False(Ok("a.md").Automation);
-        LaunchOptions options = Ok("--automation", "--data-dir", @"D:\snap", "--automation");
+        LaunchOptions options = Ok("--automation", "--data-dir", Here(@"D:\snap"), "--automation");
 
         Assert.True(options.Automation);
-        Assert.Equal(@"D:\snap", options.DataDir);
+        Assert.Equal(Here(@"D:\snap"), options.DataDir);
         Assert.Empty(options.Targets);
         Assert.DoesNotContain("--automation", CommandLineParser.HelpText, StringComparison.Ordinal);
     }
@@ -223,12 +224,12 @@ public sealed class CommandLineParserTests
     public void BackgroundPrimary_IsAHiddenFlag_AllowedOnlyAlone()
     {
         Assert.False(Ok("a.md").BackgroundPrimary);
-        LaunchOptions options = Ok("--background-primary", "--data-dir", @"D:\data");
+        LaunchOptions options = Ok("--background-primary", "--data-dir", Here(@"D:\data"));
 
         Assert.True(options.BackgroundPrimary);
-        Assert.Equal(@"D:\data", options.DataDir);
+        Assert.Equal(Here(@"D:\data"), options.DataDir);
         Assert.Empty(options.Targets);
-        Assert.True(Ok("--background-primary", "--automation", "--data-dir", @"D:\data").Automation);
+        Assert.True(Ok("--background-primary", "--automation", "--data-dir", Here(@"D:\data")).Automation);
         Assert.DoesNotContain("--background-primary", CommandLineParser.HelpText, StringComparison.Ordinal);
     }
 
@@ -247,15 +248,15 @@ public sealed class CommandLineParserTests
     [Fact]
     public void QuietStart_IsAHiddenFlag_OnlyForABackgroundPrimary()
     {
-        Assert.False(Ok("--background-primary", "--data-dir", @"D:\data").QuietStart);
-        LaunchOptions options = Ok("--background-primary", "--quiet-start", "--data-dir", @"D:\data");
+        Assert.False(Ok("--background-primary", "--data-dir", Here(@"D:\data")).QuietStart);
+        LaunchOptions options = Ok("--background-primary", "--quiet-start", "--data-dir", Here(@"D:\data"));
 
         Assert.True(options.BackgroundPrimary);
         Assert.True(options.QuietStart);
-        Assert.Equal(@"D:\data", options.DataDir);
+        Assert.Equal(Here(@"D:\data"), options.DataDir);
         Assert.DoesNotContain("--quiet-start", CommandLineParser.HelpText, StringComparison.Ordinal);
         Assert.Contains("--quiet-start is only valid with --background-primary", Fails("--quiet-start"), StringComparison.Ordinal);
-        Assert.Contains("--quiet-start is only valid with --background-primary", Fails("--quiet-start", "--data-dir", @"D:\data"), StringComparison.Ordinal);
+        Assert.Contains("--quiet-start is only valid with --background-primary", Fails("--quiet-start", "--data-dir", Here(@"D:\data")), StringComparison.Ordinal);
         Assert.Contains("does not take a value", Fails("--background-primary", "--quiet-start=1"), StringComparison.Ordinal);
     }
 
@@ -299,7 +300,7 @@ public sealed class CommandLineParserTests
 
         Assert.True(options.Wait);
         Assert.Equal(
-            [@"C:\work\repo\-notes.md", @"C:\work\repo\--help", @"C:\work\repo\--line"],
+            [Here(@"C:\work\repo\-notes.md"), Here(@"C:\work\repo\--help"), Here(@"C:\work\repo\--line")],
             options.Targets.Select(t => t.Path));
     }
 
@@ -357,6 +358,8 @@ public sealed class CommandLineParserTests
     [InlineData("d:\"", @"d:\")]
     public void QuotedDriveRoot_IsReadBackAsTheRoot(string arg, string expected)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+
         // Explorer's folder-background verb passes "%V" (ADR 0737); for a drive root that is "C:\", which arrives as C:".
         LaunchOptions options = Ok(arg);
         Assert.Equal(expected, Assert.Single(options.Targets).Path);
@@ -376,8 +379,8 @@ public sealed class CommandLineParserTests
     {
         // The parser does no file system access: a folder (the Explorer "Open with Folio" verb's %1) is an ordinary target,
         // and the shell decides it is a folder (ADR 0525).
-        LaunchOptions options = Ok(@"C:\Users\Ada Lovelace\notes");
-        Assert.Equal(new OpenTarget(@"C:\Users\Ada Lovelace\notes", null), Assert.Single(options.Targets));
+        LaunchOptions options = Ok(Here(@"C:\Users\Ada Lovelace\notes"));
+        Assert.Equal(new OpenTarget(Here(@"C:\Users\Ada Lovelace\notes"), null), Assert.Single(options.Targets));
     }
 
     [Theory]
@@ -431,10 +434,10 @@ public sealed class CommandLineParserTests
     [InlineData(@"--data-dir=D:\folio-data")]
     public void Mcp_TakesADataDirectory(params string[] rest)
     {
-        LaunchOptions options = Ok(["mcp", .. rest]);
+        LaunchOptions options = Ok(["mcp", .. rest.Select(Here)]);
 
         Assert.True(options.Mcp);
-        Assert.Equal(@"D:\folio-data", options.DataDir);
+        Assert.Equal(Here(@"D:\folio-data"), options.DataDir);
     }
 
     [Theory]
@@ -477,11 +480,11 @@ public sealed class CommandLineParserTests
     [Fact]
     public void AskOpen_AsTheFirstArgument_PassesOnARequest_WithNothingToOpen()
     {
-        LaunchOptions options = Ok("--ask-open", "--data-dir", @"D:\folio-data");
+        LaunchOptions options = Ok("--ask-open", "--data-dir", Here(@"D:\folio-data"));
 
         Assert.True(options.AskOpen);
         Assert.Empty(options.Targets);
-        Assert.Equal(@"D:\folio-data", options.DataDir);
+        Assert.Equal(Here(@"D:\folio-data"), options.DataDir);
         Assert.False(options.BackgroundPrimary);
         Assert.Null(Ok("--ask-open").DataDir);
         Assert.False(Ok("notes.md").AskOpen);
@@ -523,10 +526,10 @@ public sealed class CommandLineParserTests
     [InlineData(@"--data-dir=D:\folio-data")]
     public void Bridge_TakesADataDirectory(params string[] rest)
     {
-        LaunchOptions options = Ok(["bridge", .. rest]);
+        LaunchOptions options = Ok(["bridge", .. rest.Select(Here)]);
 
         Assert.True(options.SessionBridge);
-        Assert.Equal(@"D:\folio-data", options.DataDir);
+        Assert.Equal(Here(@"D:\folio-data"), options.DataDir);
     }
 
     [Theory]
@@ -535,11 +538,11 @@ public sealed class CommandLineParserTests
     [InlineData("bridge", @"--data-dir=D:\folio-data", "--no-start")]
     public void Bridge_NoStart_ConnectsToARunningFolioOnly(params string[] args)
     {
-        LaunchOptions options = Ok(args);
+        LaunchOptions options = Ok([.. args.Select(Here)]);
 
         Assert.True(options.SessionBridge);
         Assert.True(options.NoStart);
-        Assert.Equal(args.Length > 2 ? @"D:\folio-data" : null, options.DataDir);
+        Assert.Equal(args.Length > 2 ? Here(@"D:\folio-data") : null, options.DataDir);
         Assert.False(Ok("bridge").NoStart);
         Assert.Contains("--no-start", CommandLineParser.HelpText, StringComparison.Ordinal);
     }

@@ -1,6 +1,7 @@
 using Folio.Core.Tests.Documents;
 using Folio.Core.Workspace;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Workspace;
 
@@ -168,14 +169,14 @@ public sealed class WorkspaceFileOperationsTests
     [InlineData(@"C:\ws\other.md", @"C:\ws\old.md", @"C:\ws\new.md", null)]
     public void MapMovedPath_FollowsTheEntryAndItsChildrenOnly(string path, string oldPath, string newPath, string? expected)
     {
-        Assert.Equal(expected, WorkspaceFileOperations.MapMovedPath(path, oldPath, newPath));
+        Assert.Equal(expected is null ? null : Here(expected), WorkspaceFileOperations.MapMovedPath(Here(path), Here(oldPath), Here(newPath)));
     }
 
     [Fact]
     public void IsSameOrUnder_DoesNotMatchASiblingWithTheSamePrefix()
     {
-        Assert.True(WorkspaceFileOperations.IsSameOrUnder(@"C:\ws\a\b.md", @"C:\WS\a"));
-        Assert.True(WorkspaceFileOperations.IsSameOrUnder(@"C:\ws\a", @"C:\ws\a\"));
-        Assert.False(WorkspaceFileOperations.IsSameOrUnder(@"C:\ws\ab\b.md", @"C:\ws\a"));
+        Assert.True(WorkspaceFileOperations.IsSameOrUnder(Here(@"C:\ws\a\b.md"), Here(@"C:\WS\a")));
+        Assert.True(WorkspaceFileOperations.IsSameOrUnder(Here(@"C:\ws\a"), Here(@"C:\ws\a\")));
+        Assert.False(WorkspaceFileOperations.IsSameOrUnder(Here(@"C:\ws\ab\b.md"), Here(@"C:\ws\a")));
     }
 }

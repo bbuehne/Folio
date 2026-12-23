@@ -71,6 +71,8 @@ public sealed class UninstallCleanupTests
     [Fact]
     public void A_locked_cache_file_is_retried_until_the_budget_is_spent_then_reported_without_throwing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         using var temp = new TempDirectory();
         AppPaths paths = PathsIn(temp);
         Dictionary<string, byte[]> userData = SeedUserData(paths);
@@ -97,6 +99,8 @@ public sealed class UninstallCleanupTests
     [Fact]
     public void A_lock_released_during_the_budget_lets_the_delete_finish()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         using var temp = new TempDirectory();
         AppPaths paths = PathsIn(temp);
         SeedCache(paths);
@@ -176,6 +180,8 @@ public sealed class UninstallCleanupTests
     [Fact]
     public void A_locked_preview_handler_file_with_no_budget_is_one_attempt_reported_without_throwing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         using var temp = new TempDirectory();
         AppPaths paths = PathsIn(temp);
         SeedPreviewHandler(paths);

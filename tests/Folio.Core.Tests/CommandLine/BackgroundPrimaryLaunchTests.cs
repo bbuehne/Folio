@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Folio.Core.CommandLine;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.CommandLine;
 
@@ -8,13 +9,13 @@ namespace Folio.Core.Tests.CommandLine;
 public sealed class BackgroundPrimaryLaunchTests
 {
     private static LaunchOptions WaitLaunch(string? dataDir) =>
-        new(@"C:\work", [new OpenTarget(@"C:\work\COMMIT_EDITMSG", 3)], newWindow: true, wait: true, dataDir);
+        new(Here(@"C:\work"), [new OpenTarget(Here(@"C:\work\COMMIT_EDITMSG"), 3)], newWindow: true, wait: true, dataDir);
 
     [Fact]
     public void Arguments_AreTheHiddenFlagAndTheDataDirectory_NeverThePathsOrFlags()
     {
         Assert.Equal(["--background-primary"], BackgroundPrimaryLaunch.Arguments(WaitLaunch(null)));
-        Assert.Equal(["--background-primary", "--data-dir", @"D:\my data\"], BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\my data\")));
+        Assert.Equal(["--background-primary", "--data-dir", Here(@"D:\my data\")], BackgroundPrimaryLaunch.Arguments(WaitLaunch(Here(@"D:\my data\"))));
     }
 
     [Fact]
@@ -22,38 +23,38 @@ public sealed class BackgroundPrimaryLaunchTests
     {
         // folio-cat: the primary folio mcp starts for a display command must never take the foreground; the one a --wait
         // launch starts serves the person's own launch and brings its window forward as before.
-        var mcp = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, @"D:\data", mcp: true);
-        var mcpDefault = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, null, mcp: true);
+        var mcp = new LaunchOptions(Here(@"C:\work"), [], newWindow: false, wait: false, Here(@"D:\data"), mcp: true);
+        var mcpDefault = new LaunchOptions(Here(@"C:\work"), [], newWindow: false, wait: false, null, mcp: true);
 
-        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", @"D:\data"], BackgroundPrimaryLaunch.Arguments(mcp));
+        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", Here(@"D:\data")], BackgroundPrimaryLaunch.Arguments(mcp));
         Assert.Equal(["--background-primary", "--quiet-start"], BackgroundPrimaryLaunch.Arguments(mcpDefault));
-        Assert.DoesNotContain("--quiet-start", BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")));
+        Assert.DoesNotContain("--quiet-start", BackgroundPrimaryLaunch.Arguments(WaitLaunch(Here(@"D:\data"))));
 
-        LaunchOptions quiet = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(mcp), @"C:\elsewhere").Options!;
+        LaunchOptions quiet = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(mcp), Here(@"C:\elsewhere")).Options!;
         Assert.True(quiet.BackgroundPrimary);
         Assert.True(quiet.QuietStart);
-        Assert.Equal(@"D:\data", quiet.DataDir);
-        Assert.False(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")), @"C:\elsewhere").Options!.QuietStart);
+        Assert.Equal(Here(@"D:\data"), quiet.DataDir);
+        Assert.False(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(Here(@"D:\data"))), Here(@"C:\elsewhere")).Options!.QuietStart);
     }
 
     [Fact]
     public void Folio_bridge_also_starts_a_quiet_background_primary()
     {
         // ADR 0840: a Claude session starting its bridge must never bring Folio forward.
-        var bridge = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, @"D:\data", sessionBridge: true);
+        var bridge = new LaunchOptions(Here(@"C:\work"), [], newWindow: false, wait: false, Here(@"D:\data"), sessionBridge: true);
 
-        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", @"D:\data"], BackgroundPrimaryLaunch.Arguments(bridge));
-        Assert.True(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(bridge), @"C:\elsewhere").Options!.QuietStart);
+        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", Here(@"D:\data")], BackgroundPrimaryLaunch.Arguments(bridge));
+        Assert.True(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(bridge), Here(@"C:\elsewhere")).Options!.QuietStart);
     }
 
     [Fact]
     public void Arguments_ParseBackAsABackgroundPrimaryLaunch()
     {
-        CommandLineParseResult parsed = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")), @"C:\elsewhere");
+        CommandLineParseResult parsed = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(Here(@"D:\data"))), Here(@"C:\elsewhere"));
 
         Assert.Equal(CommandLineAction.Run, parsed.Action);
         Assert.True(parsed.Options!.BackgroundPrimary);
-        Assert.Equal(@"D:\data", parsed.Options.DataDir);
+        Assert.Equal(Here(@"D:\data"), parsed.Options.DataDir);
     }
 
     [Fact]

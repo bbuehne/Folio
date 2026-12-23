@@ -1,5 +1,6 @@
 using Folio.Core.SessionBridge;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.SessionBridge;
 
@@ -18,7 +19,7 @@ public class FolioLinkSampleTests
 
         foreach (string line in lines)
         {
-            SessionParseResult result = SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToFolio);
+            SessionParseResult result = SessionBridgeCodec.Parse(HereInJson(line), SessionBridgeDirection.ToFolio);
             Assert.True(result.IsValid, $"{result.Error?.Message}: {line[..Math.Min(line.Length, 200)]}");
 
             // The relay writes each message again, with its own escaping: it must still fit in a line.

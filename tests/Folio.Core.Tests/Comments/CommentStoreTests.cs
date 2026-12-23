@@ -8,6 +8,7 @@ using Folio.Core.Paths;
 using Folio.Core.Tests.Documents;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Comments;
 
@@ -58,6 +59,10 @@ public sealed class CommentStoreTests : IDisposable
 
     // ---- the life of a comment ---------------------------------------------------------------------------------------
 
+    /// <summary>What the comments folder holds, without the lock files that stay elsewhere than on Windows (deleting one there can split a lock).</summary>
+    private string[] FolderEntries() =>
+        [.. Directory.GetFileSystemEntries(Folder).Where(entry => OperatingSystem.IsWindows() || !entry.EndsWith(".lock", StringComparison.Ordinal))];
+
     [Fact]
     public async Task A_comment_is_added_answered_resolved_reopened_and_deleted()
     {
@@ -90,7 +95,7 @@ public sealed class CommentStoreTests : IDisposable
 
         Assert.Equal(added.Id, (await store.DeleteAsync(_doc, added.Id, Ct)).Comment!.Id);
         Assert.Empty((await store.ListAsync(_doc, Ct)).Comments);
-        Assert.Empty(Directory.GetFileSystemEntries(Folder)); // the last comment takes its file and lock along
+        Assert.Empty(FolderEntries()); // the last comment takes its file along, on Windows also its lock
     }
 
     [Fact]
@@ -317,22 +322,22 @@ public sealed class CommentStoreTests : IDisposable
     public async Task A_folder_lists_what_is_below_it_and_not_its_namesakes()
     {
         CommentStore store = Store();
-        foreach (string path in (string[])[@"C:\a\two.md", @"C:\a\sub\one.md", @"C:\ab\three.md", @"C:\a.md", @"D:\a\four.md"])
+        foreach (string path in (string[])[Here(@"C:\a\two.md"), Here(@"C:\a\sub\one.md"), Here(@"C:\ab\three.md"), Here(@"C:\a.md"), Here(@"D:\a\four.md")])
         {
             await Add(store, path);
         }
 
         async Task<string[]> Below(string folder) => [.. (await store.ListFolderAsync(folder, cancellationToken: Ct)).Files.Select(f => f.Path)];
-        Assert.Equal([@"C:\a\sub\one.md", @"C:\a\two.md"], await Below(@"C:\a"));
-        Assert.Equal([@"C:\a\sub\one.md", @"C:\a\two.md"], await Below(@"c:/A/"));
-        Assert.Equal([@"C:\a\sub\one.md"], await Below(@"C:\a\sub"));
-        Assert.Equal(4, (await Below(@"C:\")).Length);
-        Assert.Empty(await Below(@"C:\nothing"));
+        Assert.Equal([Here(@"C:\a\sub\one.md"), Here(@"C:\a\two.md")], await Below(Here(@"C:\a")));
+        Assert.Equal([Here(@"C:\a\sub\one.md"), Here(@"C:\a\two.md")], await Below(Here(@"c:/A/")));
+        Assert.Equal([Here(@"C:\a\sub\one.md")], await Below(Here(@"C:\a\sub")));
+        Assert.Equal(OperatingSystem.IsWindows() ? 4 : 5, (await Below(Here(@"C:\"))).Length); // elsewhere the other drive is below the root too
+        Assert.Empty(await Below(Here(@"C:\nothing")));
 
-        CommentFolderResult two = await store.ListFolderAsync(@"C:\", maxFiles: 3, Ct);
-        Assert.Equal((3, 1), (two.Files.Count, two.Omitted));
+        CommentFolderResult two = await store.ListFolderAsync(Here(@"C:\"), maxFiles: 3, Ct);
+        Assert.Equal((3, OperatingSystem.IsWindows() ? 1 : 2), (two.Files.Count, two.Omitted));
         Assert.Equal(CommentStatus.Invalid, (await store.ListFolderAsync("a", cancellationToken: Ct)).Status);
-        Assert.Equal(CommentStatus.Done, (await new CommentStore(Path.Combine(_temp.Path, "none")).ListFolderAsync(@"C:\a", cancellationToken: Ct)).Status);
+        Assert.Equal(CommentStatus.Done, (await new CommentStore(Path.Combine(_temp.Path, "none")).ListFolderAsync(Here(@"C:\a"), cancellationToken: Ct)).Status);
     }
 
     // ---- places ------------------------------------------------------------------------------------------------------
@@ -378,11 +383,11 @@ public sealed class CommentStoreTests : IDisposable
             File.WriteAllText(Path.Combine(Folder, name), "not Folio's");
         }
 
-        string[] keptFolder = [Path.Combine(Folder, HistoryStore.FileKey(@"C:\folder.md") + ".json")];
+        string[] keptFolder = [Path.Combine(Folder, HistoryStore.FileKey(Here(@"C:\folder.md")) + ".json")];
         Directory.CreateDirectory(keptFolder[0]);
 
         Assert.Equal(new CommentDeleteAllResult(CommentStatus.Done, 2, 0, null), await store.DeleteAllAsync(Ct));
-        Assert.Equal(strangers.Select(n => Path.Combine(Folder, n)).Concat(keptFolder).Order(), Directory.GetFileSystemEntries(Folder).Order());
+        Assert.Equal(strangers.Select(n => Path.Combine(Folder, n)).Concat(keptFolder).Order(), FolderEntries().Order());
     }
 
     [Fact]

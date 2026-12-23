@@ -49,8 +49,9 @@ the monitor (closing Folio) waited for the call.
 - **Logic:** Core (`WatchLane`, `PlaceCalls`, `LinkPlaces`, `FileChangeMonitor`).
 - **Platform services:** file watching and listing, behind `IFileSystemAccess` and `IDirectoryWatcherFactory` as before; `IFileSystemAccess` gained
   `LeavesPlace` and `StatEntry`.
-- **macOS:** `PlaceOf` knows drives and UNC shares only, so every path would be one place (`/`), as before this ADR. The port must take the mount
-  point (`/Volumes/...`) as the place, read once per mount and not per call. Everything else is the same.
+- **macOS:** the places are each mounted volume (`/Volumes/name`), each computer below an automatic mount (`/net/server`), and `/` for the rest
+  (`MacPlaces.VolumeOf`). Taken from the path's text, as on Windows, so no call can wait for it. Limits: a volume mounted anywhere else counts
+  as part of `/`; not verified with a real network volume. Everything else is the same.
 - **iOS companion:** desktop only; it shows what the desktop reports.
 - **Data and protocol:** nothing stored or sent; `FilesWatchingChanged` is an in-process event with full paths.
 - **Web layer:** not affected.

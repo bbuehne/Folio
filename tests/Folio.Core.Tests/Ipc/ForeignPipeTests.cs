@@ -60,6 +60,8 @@ public sealed class ForeignPipeTests
     [Fact]
     public async Task StartAsync_with_a_pipe_that_also_lets_others_in_fails_fast_with_InstanceUnavailable_and_sends_nothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         InstanceIdentity identity = NewIdentity();
         await using NamedPipeServerStream squatter = SquatWithExtraEveryoneEntry(identity.PipeName);
         Task connected = squatter.WaitForConnectionAsync(Ct);
@@ -87,6 +89,8 @@ public sealed class ForeignPipeTests
     [Fact]
     public async Task StartAsync_with_a_pipe_this_user_cannot_open_fails_fast_with_InstanceUnavailable()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         InstanceIdentity identity = NewIdentity();
         await using NamedPipeServerStream squatter = SquatForAnotherAccount(identity.PipeName);
 
@@ -103,6 +107,8 @@ public sealed class ForeignPipeTests
     [Fact]
     public async Task StartAsync_with_the_mutex_name_held_by_another_kind_of_object_fails_fast_with_InstanceUnavailable()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         InstanceIdentity identity = NewIdentity();
         // Same session namespace as the primary's mutex (NamedWaitHandleOptions.CurrentSessionOnly = Local\, ADR 0042).
         using var squatter = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\" + identity.MutexName);
@@ -122,6 +128,8 @@ public sealed class ForeignPipeTests
     [Fact]
     public async Task ConnectOrStartPrimary_with_a_pipe_that_also_lets_others_in_fails_fast_with_InstanceUnavailable_and_sends_nothing()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         InstanceIdentity identity = NewIdentity();
         await using NamedPipeServerStream squatter = SquatWithExtraEveryoneEntry(identity.PipeName);
         Task connected = squatter.WaitForConnectionAsync(Ct);
@@ -146,6 +154,8 @@ public sealed class ForeignPipeTests
     [Fact]
     public async Task ConnectOrStartPrimary_with_a_pipe_this_user_cannot_open_fails_fast_with_InstanceUnavailable()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         InstanceIdentity identity = NewIdentity();
         await using NamedPipeServerStream squatter = SquatForAnotherAccount(identity.PipeName);
         var started = new NeverReadyPrimary();

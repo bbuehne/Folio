@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Folio.Core.Paths;
 using Folio.Core.TabColors;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.TabColors;
 
@@ -156,11 +157,11 @@ public sealed class TabColorTests
 
     private static readonly TabColorRule[] Nested =
     [
-        new(@"C:\work", TabColor.Slate), // a folder above the repository
-        new(@"C:\work\repo", TabColor.Green), // the repository root
-        new(@"C:\work\repo\docs", TabColor.Blue),
-        new(@"C:\work\repo\docs\deep", TabColor.Red),
-        new(@"C:\work\repo\docs\deep\pinned.md", TabColor.Pink), // a file rule
+        new(Here(@"C:\work"), TabColor.Slate), // a folder above the repository
+        new(Here(@"C:\work\repo"), TabColor.Green), // the repository root
+        new(Here(@"C:\work\repo\docs"), TabColor.Blue),
+        new(Here(@"C:\work\repo\docs\deep"), TabColor.Red),
+        new(Here(@"C:\work\repo\docs\deep\pinned.md"), TabColor.Pink), // a file rule
     ];
 
     [Fact]
@@ -175,8 +176,8 @@ public sealed class TabColorTests
     [Fact]
     public void A_file_tab_ignores_an_own_color_its_rules_decide()
     {
-        Assert.Equal(TabColor.Red, TabColorRules.Resolve(TabColor.Pink, @"C:\work\repo\docs\deep\a.md", Nested).Color);
-        Assert.Null(TabColorRules.Resolve(TabColor.Pink, @"D:\a.md", Nested).Color);
+        Assert.Equal(TabColor.Red, TabColorRules.Resolve(TabColor.Pink, Here(@"C:\work\repo\docs\deep\a.md"), Nested).Color);
+        Assert.Null(TabColorRules.Resolve(TabColor.Pink, Here(@"D:\a.md"), Nested).Color);
     }
 
     [Theory]
@@ -188,16 +189,16 @@ public sealed class TabColorTests
     [InlineData(@"C:\work\other\a.md", TabColor.Slate, TabColorSource.Folder, @"C:\work")]
     public void The_deepest_rule_wins_and_a_file_rule_beats_every_folder(string file, TabColor color, TabColorSource source, string rulePath)
     {
-        Assert.Equal(new TabColorResolution(color, source, rulePath), TabColorRules.Resolve(null, file, Nested));
+        Assert.Equal(new TabColorResolution(color, source, Here(rulePath)), TabColorRules.Resolve(null, Here(file), Nested));
     }
 
     [Fact]
     public void A_file_rule_colors_only_that_file()
     {
-        TabColorRule[] rules = [new(@"C:\docs\a.md", TabColor.Cyan)];
-        Assert.Equal(TabColor.Cyan, TabColorRules.Resolve(null, @"C:\docs\a.md", rules).Color);
-        Assert.Null(TabColorRules.Resolve(null, @"C:\docs\a.md.bak", rules).Color);
-        Assert.Null(TabColorRules.Resolve(null, @"C:\docs\b.md", rules).Color);
+        TabColorRule[] rules = [new(Here(@"C:\docs\a.md"), TabColor.Cyan)];
+        Assert.Equal(TabColor.Cyan, TabColorRules.Resolve(null, Here(@"C:\docs\a.md"), rules).Color);
+        Assert.Null(TabColorRules.Resolve(null, Here(@"C:\docs\a.md.bak"), rules).Color);
+        Assert.Null(TabColorRules.Resolve(null, Here(@"C:\docs\b.md"), rules).Color);
     }
 
     [Theory]
@@ -206,44 +207,51 @@ public sealed class TabColorTests
     [InlineData("relative\\a.md")]
     public void Files_outside_every_rule_have_no_color(string file)
     {
-        Assert.Equal(TabColorResolution.None, TabColorRules.Resolve(null, file, Nested));
+        Assert.Equal(TabColorResolution.None, TabColorRules.Resolve(null, Here(file), Nested));
         Assert.Null(TabColorResolution.None.Description);
     }
 
     [Fact]
     public void Paths_compare_without_case_and_after_normalization()
     {
-        Assert.Equal(TabColor.Red, TabColorRules.Resolve(null, @"c:\WORK\Repo\Docs\DEEP\A.md", Nested).Color);
-        Assert.Equal(TabColor.Red, TabColorRules.Resolve(null, @"C:/work/repo/docs/x/../deep/a.md", Nested).Color);
-        Assert.Equal(TabColor.Blue, TabColorRules.Resolve(null, @"\\?\C:\work\repo\docs\a.md", Nested).Color);
-        Assert.Equal(TabColorSource.File, TabColorRules.Resolve(null, @"C:\WORK\REPO\DOCS\DEEP\PINNED.MD", Nested).Source);
+        Assert.Equal(TabColor.Red, TabColorRules.Resolve(null, Here(@"c:\WORK\Repo\Docs\DEEP\A.md"), Nested).Color);
+        Assert.Equal(TabColor.Red, TabColorRules.Resolve(null, Here("C:/work/repo/docs/x/../deep/a.md"), Nested).Color);
+        Assert.Equal(TabColor.Blue, TabColorRules.Resolve(null, OperatingSystem.IsWindows() ? @"\\?\C:\work\repo\docs\a.md" : Here(@"C:\work\repo\docs\a.md"), Nested).Color);
+        Assert.Equal(TabColorSource.File, TabColorRules.Resolve(null, Here(@"C:\WORK\REPO\DOCS\DEEP\PINNED.MD"), Nested).Source);
     }
 
     [Fact]
     public void A_drive_root_rule_contains_everything_on_the_drive()
     {
-        TabColorRule[] rules = [new(@"C:\", TabColor.Yellow)];
-        Assert.Equal(TabColor.Yellow, TabColorRules.Resolve(null, @"C:\a.md", rules).Color);
-        Assert.Equal(TabColor.Yellow, TabColorRules.Resolve(null, @"C:\x\y\a.md", rules).Color);
-        Assert.Null(TabColorRules.Resolve(null, @"D:\a.md", rules).Color);
+        TabColorRule[] rules = [new(Here(@"C:\"), TabColor.Yellow)];
+        Assert.Equal(TabColor.Yellow, TabColorRules.Resolve(null, Here(@"C:\a.md"), rules).Color);
+        Assert.Equal(TabColor.Yellow, TabColorRules.Resolve(null, Here(@"C:\x\y\a.md"), rules).Color);
+
+        // Another drive has its own root on Windows; elsewhere every volume is below the one root.
+        TabColor? elsewhere = OperatingSystem.IsWindows() ? null : TabColor.Yellow;
+        Assert.Equal(elsewhere, TabColorRules.Resolve(null, Here(@"D:\a.md"), rules).Color);
     }
 
     [Fact]
     public void Descriptions_name_the_color_and_where_it_comes_from()
     {
-        Assert.Equal(@"Color: Blue, from folder C:\work\repo\docs", TabColorRules.Resolve(null, @"C:\work\repo\docs\a.md", Nested).Description);
-        Assert.Equal("Color: Pink, set on this file", TabColorRules.Resolve(null, @"C:\work\repo\docs\deep\pinned.md", Nested).Description);
+        Assert.Equal("Color: Blue, from folder " + Here(@"C:\work\repo\docs"), TabColorRules.Resolve(null, Here(@"C:\work\repo\docs\a.md"), Nested).Description);
+        Assert.Equal("Color: Pink, set on this file", TabColorRules.Resolve(null, Here(@"C:\work\repo\docs\deep\pinned.md"), Nested).Description);
     }
 
     [Fact]
     public void FolderOf_and_Levels_give_normalized_paths()
     {
-        Assert.Equal(@"C:\repo\docs", TabColorRules.FolderOf(@"C:/repo/docs/a.md"));
-        Assert.Equal(@"C:\", TabColorRules.FolderOf(@"C:\a.md"));
+        Assert.Equal(Here(@"C:\repo\docs"), TabColorRules.FolderOf(Here("C:/repo/docs/a.md")));
+        Assert.Equal(Here(@"C:\"), TabColorRules.FolderOf(Here(@"C:\a.md")));
         Assert.Null(TabColorRules.FolderOf(null));
         Assert.Null(TabColorRules.FolderOf("a.md"));
-        Assert.Equal([@"C:\", @"C:\repo", @"C:\repo\docs", @"C:\repo\docs\a.md"], TabColorRules.Levels(@"C:/repo/docs/a.md"));
-        Assert.Equal([@"\\server\share", @"\\server\share\a.md"], TabColorRules.Levels(@"\\server\share\a.md"));
+        Assert.Equal([Here(@"C:\"), Here(@"C:\repo"), Here(@"C:\repo\docs"), Here(@"C:\repo\docs\a.md")], TabColorRules.Levels(Here("C:/repo/docs/a.md")));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal([@"\\server\share", @"\\server\share\a.md"], TabColorRules.Levels(@"\\server\share\a.md")); // a share is a root
+        }
+
         Assert.Empty(TabColorRules.Levels(null));
         Assert.Empty(TabColorRules.Levels("a.md"));
     }
@@ -251,7 +259,7 @@ public sealed class TabColorTests
     [Fact]
     public void IsSameOrInside_covers_the_path_itself_and_what_is_inside()
     {
-        string root = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        string root = OperatingSystem.IsWindows() ? Here(@"C:\") : "/";
         string repo = root + "repo";
         Assert.True(TabColorRules.IsSameOrInside(repo, root + "REPO"));
         Assert.True(TabColorRules.IsSameOrInside(repo, Path.Combine(repo, "a.md")));
@@ -314,18 +322,18 @@ public sealed class TabColorTests
     [Fact]
     public void A_repository_beats_the_workspace_folder_and_a_failing_check_counts_as_no_marker()
     {
-        Assert.Equal(new ProjectRootResult(@"C:\ws\repo", ProjectRootKind.GitRepository),
-            ProjectRoot.Find(@"C:\ws\repo\a.md", @"C:\ws", d => string.Equals(d, @"C:\ws\repo", StringComparison.OrdinalIgnoreCase)));
-        Assert.Equal(new ProjectRootResult(@"C:\ws", ProjectRootKind.WorkspaceFolder),
-            ProjectRoot.Find(@"C:\ws\repo\a.md", @"C:\ws", _ => throw new UnauthorizedAccessException()));
+        Assert.Equal(new ProjectRootResult(Here(@"C:\ws\repo"), ProjectRootKind.GitRepository),
+            ProjectRoot.Find(Here(@"C:\ws\repo\a.md"), Here(@"C:\ws"), d => string.Equals(d, Here(@"C:\ws\repo"), StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(new ProjectRootResult(Here(@"C:\ws"), ProjectRootKind.WorkspaceFolder),
+            ProjectRoot.Find(Here(@"C:\ws\repo\a.md"), Here(@"C:\ws"), _ => throw new UnauthorizedAccessException()));
     }
 
     [Fact]
     public void The_walk_stops_at_the_drive_root()
     {
         var asked = new List<string>();
-        Assert.Null(ProjectRoot.Find(@"C:\a\b\c.md", null, d => { asked.Add(d); return false; }));
-        Assert.Equal([@"C:\a\b", @"C:\a", @"C:\"], asked);
+        Assert.Null(ProjectRoot.Find(Here(@"C:\a\b\c.md"), null, d => { asked.Add(d); return false; }));
+        Assert.Equal([Here(@"C:\a\b"), Here(@"C:\a"), Here(@"C:\")], asked);
     }
 
     // ---- store ----
@@ -334,37 +342,37 @@ public sealed class TabColorTests
     public void Rules_on_every_level_coexist_and_removing_one_leaves_the_others()
     {
         using TabColorStore store = TabColorStore.InMemory();
-        store.SetRule(@"C:\repo", TabColor.Green);
-        store.SetRule(@"C:\repo\docs", TabColor.Blue);
-        store.SetRule(@"C:\repo\docs\a.md", TabColor.Pink);
+        store.SetRule(Here(@"C:\repo"), TabColor.Green);
+        store.SetRule(Here(@"C:\repo\docs"), TabColor.Blue);
+        store.SetRule(Here(@"C:\repo\docs\a.md"), TabColor.Pink);
         Assert.Equal(3, store.Rules.Count);
-        Assert.Equal(TabColor.Pink, store.Resolve(null, @"C:\repo\docs\a.md").Color);
+        Assert.Equal(TabColor.Pink, store.Resolve(null, Here(@"C:\repo\docs\a.md")).Color);
 
-        Assert.True(store.RemoveRule(@"C:\repo\docs\a.md"));
-        Assert.Equal(TabColor.Blue, store.Resolve(null, @"C:\repo\docs\a.md").Color);
-        Assert.True(store.RemoveRule(@"C:\repo\docs"));
-        Assert.Equal(TabColor.Green, store.Resolve(null, @"C:\repo\docs\a.md").Color);
+        Assert.True(store.RemoveRule(Here(@"C:\repo\docs\a.md")));
+        Assert.Equal(TabColor.Blue, store.Resolve(null, Here(@"C:\repo\docs\a.md")).Color);
+        Assert.True(store.RemoveRule(Here(@"C:\repo\docs")));
+        Assert.Equal(TabColor.Green, store.Resolve(null, Here(@"C:\repo\docs\a.md")).Color);
     }
 
     [Fact]
     public void Moving_a_file_or_folder_moves_its_rules_along()
     {
         using TabColorStore store = TabColorStore.InMemory();
-        store.SetRule(@"C:\repo\docs", TabColor.Blue);
-        store.SetRule(@"C:\repo\docs\a.md", TabColor.Pink);
-        store.SetRule(@"C:\repo\docsx", TabColor.Red); // a sibling with the same prefix stays
+        store.SetRule(Here(@"C:\repo\docs"), TabColor.Blue);
+        store.SetRule(Here(@"C:\repo\docs\a.md"), TabColor.Pink);
+        store.SetRule(Here(@"C:\repo\docsx"), TabColor.Red); // a sibling with the same prefix stays
         int changes = 0;
         store.Changed += (_, _) => changes++;
 
-        Assert.Equal(1, store.MoveRules(@"C:\repo\docs\a.md", @"C:\repo\docs\b.md"));
-        Assert.Equal(TabColor.Pink, store.RuleAt(@"C:\repo\docs\b.md")!.Color);
-        Assert.Null(store.RuleAt(@"C:\repo\docs\a.md"));
+        Assert.Equal(1, store.MoveRules(Here(@"C:\repo\docs\a.md"), Here(@"C:\repo\docs\b.md")));
+        Assert.Equal(TabColor.Pink, store.RuleAt(Here(@"C:\repo\docs\b.md"))!.Color);
+        Assert.Null(store.RuleAt(Here(@"C:\repo\docs\a.md")));
 
-        Assert.Equal(2, store.MoveRules(@"C:\repo\docs", @"C:\repo\notes"));
-        Assert.Equal(TabColor.Blue, store.RuleAt(@"C:\repo\notes")!.Color);
-        Assert.Equal(TabColor.Pink, store.RuleAt(@"C:\repo\notes\b.md")!.Color);
-        Assert.Equal(TabColor.Red, store.RuleAt(@"C:\repo\docsx")!.Color);
-        Assert.Equal(0, store.MoveRules(@"C:\nothing", @"C:\else"));
+        Assert.Equal(2, store.MoveRules(Here(@"C:\repo\docs"), Here(@"C:\repo\notes")));
+        Assert.Equal(TabColor.Blue, store.RuleAt(Here(@"C:\repo\notes"))!.Color);
+        Assert.Equal(TabColor.Pink, store.RuleAt(Here(@"C:\repo\notes\b.md"))!.Color);
+        Assert.Equal(TabColor.Red, store.RuleAt(Here(@"C:\repo\docsx"))!.Color);
+        Assert.Equal(0, store.MoveRules(Here(@"C:\nothing"), Here(@"C:\else")));
         Assert.Equal(2, changes);
     }
 
@@ -374,15 +382,15 @@ public sealed class TabColorTests
         using var dir = new TempTree();
         using (var store = new TabColorStore(dir.Paths))
         {
-            store.SetRule(@"C:\repo", TabColor.Green);
-            store.SetRule(@"C:\repo\docs\", TabColor.Blue);
+            store.SetRule(Here(@"C:\repo"), TabColor.Green);
+            store.SetRule(Here(@"C:\repo\docs\"), TabColor.Blue);
             Assert.True(store.Flush());
         }
 
         using var reopened = new TabColorStore(dir.Paths);
         Assert.Empty(reopened.Diagnostics);
         Assert.Equal(
-            [new TabColorRule(@"C:\repo", TabColor.Green), new TabColorRule(@"C:\repo\docs", TabColor.Blue)],
+            [new TabColorRule(Here(@"C:\repo"), TabColor.Green), new TabColorRule(Here(@"C:\repo\docs"), TabColor.Blue)],
             reopened.Rules);
         JsonObject json = JsonNode.Parse(File.ReadAllText(dir.Paths.TabColorsFile))!.AsObject();
         Assert.Equal(1, (int)json["schemaVersion"]!);
@@ -399,19 +407,19 @@ public sealed class TabColorTests
         int changes = 0;
         store.Changed += (_, _) => changes++;
 
-        store.SetRule(@"C:\Repo", TabColor.Green);
-        store.SetRule(@"c:\repo", TabColor.Red);
-        store.SetRule(@"c:\repo", TabColor.Red); // no change, no event
+        store.SetRule(Here(@"C:\Repo"), TabColor.Green);
+        store.SetRule(Here(@"c:\repo"), TabColor.Red);
+        store.SetRule(Here(@"c:\repo"), TabColor.Red); // no change, no event
 
         Assert.Equal(2, changes);
         TabColorRule rule = Assert.Single(store.Rules);
         Assert.Equal(TabColor.Red, rule.Color);
-        Assert.Equal(TabColor.Red, store.RuleAt(@"C:\REPO\")!.Color);
-        Assert.Equal(TabColor.Red, store.Resolve(null, @"C:\repo\x\a.md").Color);
+        Assert.Equal(TabColor.Red, store.RuleAt(Here(@"C:\REPO\"))!.Color);
+        Assert.Equal(TabColor.Red, store.Resolve(null, Here(@"C:\repo\x\a.md")).Color);
         Assert.Equal(TabColor.Teal, store.Resolve(TabColor.Teal, null).Color);
 
-        Assert.True(store.RemoveRule(@"C:\REPO"));
-        Assert.False(store.RemoveRule(@"C:\REPO"));
+        Assert.True(store.RemoveRule(Here(@"C:\REPO")));
+        Assert.False(store.RemoveRule(Here(@"C:\REPO")));
         Assert.False(store.RemoveRule("not absolute"));
         Assert.Equal(3, changes);
         Assert.Empty(store.Rules);
@@ -446,7 +454,7 @@ public sealed class TabColorTests
         Assert.True(store.Flush());
         Assert.Equal(garbage, File.ReadAllText(dir.Paths.TabColorsFile)); // nothing changed: left alone
 
-        store.SetRule(@"C:\repo", TabColor.Blue);
+        store.SetRule(Here(@"C:\repo"), TabColor.Blue);
         Assert.True(store.Flush());
         Assert.Equal(garbage, File.ReadAllText(dir.Paths.TabColorsFile + ".corrupt"));
         Assert.Contains("\"blue\"", File.ReadAllText(dir.Paths.TabColorsFile), StringComparison.Ordinal);
@@ -457,19 +465,19 @@ public sealed class TabColorTests
     {
         using var dir = new TempTree();
         Directory.CreateDirectory(dir.Paths.StateDirectory);
-        File.WriteAllText(dir.Paths.TabColorsFile, """
+        File.WriteAllText(dir.Paths.TabColorsFile, HereInJson("""
             { "schemaVersion": 9, "future": true, "rules": [
               { "path": "C:\\ok", "color": "teal", "scope": "project", "extra": 1 },
               { "path": "relative", "color": "red" },
               { "path": "C:\\nocolor", "color": "chartreuse" },
               { "path": "C:\\noscope", "color": "PINK" },
               42 ] }
-            """);
+            """));
 
         using var store = new TabColorStore(dir.Paths);
 
         Assert.Equal(
-            [new TabColorRule(@"C:\noscope", TabColor.Pink), new TabColorRule(@"C:\ok", TabColor.Teal)],
+            [new TabColorRule(Here(@"C:\noscope"), TabColor.Pink), new TabColorRule(Here(@"C:\ok"), TabColor.Teal)],
             store.Rules);
         Assert.Contains(store.Diagnostics, d => d.Code == TabColorDiagnosticCode.NewerSchema);
         Assert.Equal(3, store.Diagnostics.Count(d => d.Code == TabColorDiagnosticCode.InvalidEntry));
@@ -479,7 +487,7 @@ public sealed class TabColorTests
     public void An_in_memory_store_never_writes()
     {
         using var store = TabColorStore.InMemory();
-        store.SetRule(@"C:\repo", TabColor.Blue);
+        store.SetRule(Here(@"C:\repo"), TabColor.Blue);
         Assert.Null(store.FilePath);
         Assert.True(store.Flush());
         Assert.Single(store.Rules);
@@ -490,11 +498,11 @@ public sealed class TabColorTests
     {
         using var dir = new TempTree();
         using var store = new TabColorStore(dir.Paths);
-        store.SetRule(@"C:\repo", TabColor.Blue);
+        store.SetRule(Here(@"C:\repo"), TabColor.Blue);
         Assert.True(store.Flush());
 
-        store.SetRule(@"C:\repo", TabColor.Red);
-        using (new FileStream(dir.Paths.TabColorsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        store.SetRule(Here(@"C:\repo"), TabColor.Red);
+        using (HeldFile.AgainstReplacing(dir.Paths.TabColorsFile))
         {
             Assert.False(store.Flush());
             Assert.Contains(store.Diagnostics, d => d.Code == TabColorDiagnosticCode.WriteFailed);

@@ -156,6 +156,8 @@ public sealed class DocumentFileTests
     [Fact]
     public async Task Save_WhileOtherHandleHasReadWriteSharingWithoutDelete_FallsBackToInPlace()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         // File.Replace needs DELETE access, which a handle opened without FileShare.Delete denies.
         // Folio then writes in place, which FileShare.ReadWrite allows; the other handle sees the new bytes.
         using var temp = new TempDirectory();
@@ -201,6 +203,8 @@ public sealed class DocumentFileTests
     [Fact]
     public async Task Save_WhileOtherHandleDeniesWriting_FailsCleanly_OriginalIntact()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         using var temp = new TempDirectory();
         string path = temp.File("a.md");
         await File.WriteAllBytesAsync(path, "old\n"u8.ToArray(), Ct);
@@ -238,6 +242,8 @@ public sealed class DocumentFileTests
     [SupportedOSPlatform("windows")]
     public async Task Save_PreservesExplicitAcl()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Access control lists are a Windows feature.");
+
         // An explicit (non-inherited) ACE the temp file would not get from its folder.
         using var temp = new TempDirectory();
         string path = temp.File("a.md");

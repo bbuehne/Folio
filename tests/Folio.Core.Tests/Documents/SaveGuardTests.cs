@@ -4,6 +4,7 @@ using Folio.Core.Documents;
 using Folio.Core.Text;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Documents;
 
@@ -122,6 +123,8 @@ public sealed class SaveGuardTests
     [Fact]
     public async Task FallbackToInPlace_WhenReplaceIsBlocked_AlsoWritesNothingOverAnUnexpectedVersion()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         using var temp = new TempDirectory();
         using var data = new TempDirectory();
         string path = temp.File("a.md");
@@ -169,7 +172,7 @@ public sealed class SaveGuardTests
         for (int i = 0; i < 5; i++)
         {
             clock.Advance(TimeSpan.FromSeconds(1));
-            store.Keep(@"C:\work\notes.md", Encoding.UTF8.GetBytes(i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            store.Keep(Here(@"C:\work\notes.md"), Encoding.UTF8.GetBytes(i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         string[] kept = [.. Directory.GetFiles(store.Directory).Order(StringComparer.Ordinal)];
@@ -177,7 +180,7 @@ public sealed class SaveGuardTests
         Assert.All(kept, k => Assert.EndsWith("-notes.md", k, StringComparison.Ordinal));
 
         clock.Advance(TimeSpan.FromSeconds(1));
-        string large = store.Keep(@"C:\work\" + new string('x', 200) + ".md", new byte[50]);
+        string large = store.Keep(Here(@"C:\work\") + new string('x', 200) + ".md", new byte[50]);
         Assert.Equal([large], Directory.GetFiles(store.Directory));
         Assert.EndsWith(".md", large, StringComparison.Ordinal);
 

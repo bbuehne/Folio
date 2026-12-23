@@ -4,6 +4,7 @@ using Folio.Core.TabColors;
 using Folio.Core.Tests.Documents;
 using Folio.Core.Tests.Settings;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.IO;
 
@@ -31,8 +32,8 @@ public sealed class UnreadableStoreFilesTests : IDisposable
     public UnreadableStoreFilesTests()
     {
         _paths = AppPaths.Resolve(_temp.Path, _ => null, _ => throw new InvalidOperationException("No real known folders."));
-        Write(_paths.RecentFile, Recent);
-        Write(_paths.TabColorsFile, Colors);
+        Write(_paths.RecentFile, HereInJson(Recent));
+        Write(_paths.TabColorsFile, HereInJson(Colors));
     }
 
     public void Dispose() => _temp.Dispose();
@@ -67,8 +68,8 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         {
             store = new RecentStore(_paths);
             Assert.Empty(store.Files);
-            store.AddFile(@"C:\Docs\new.md");
-            store.AddFile(@"C:\docs\PINNED.md");
+            store.AddFile(Here(@"C:\Docs\new.md"));
+            store.AddFile(Here(@"C:\docs\PINNED.md"));
             Assert.False(store.Flush());
             Assert.Contains(store.Diagnostics, d => d.Code == RecentDiagnosticCode.UnreadableFile);
             Assert.Contains(store.Diagnostics, d => d.Code == RecentDiagnosticCode.WriteFailed);
@@ -79,9 +80,9 @@ public sealed class UnreadableStoreFilesTests : IDisposable
             // The queued background write may get there first; either way the lists end up merged.
             Assert.True(store.Flush());
             Assert.Empty(store.Diagnostics);
-            Assert.Equal([@"C:\docs\PINNED.md", @"C:\Docs\new.md", @"C:\Docs\old.md"], store.Files.Select(f => f.Path));
+            Assert.Equal([Here(@"C:\docs\PINNED.md"), Here(@"C:\Docs\new.md"), Here(@"C:\Docs\old.md")], store.Files.Select(f => f.Path));
             Assert.True(store.Files[0].Pinned);
-            Assert.Equal([@"C:\Docs"], store.Folders.Select(f => f.Path));
+            Assert.Equal([Here(@"C:\Docs")], store.Folders.Select(f => f.Path));
         }
 
         using var again = new RecentStore(_paths);
@@ -97,7 +98,7 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         using (Hold(_paths.RecentFile))
         {
             store = new RecentStore(_paths, new RecentStoreOptions { MaxFiles = 1 });
-            store.AddFile(@"C:\Docs\new.md");
+            store.AddFile(Here(@"C:\Docs\new.md"));
             Assert.False(store.Flush());
             store.Changed += (_, e) =>
             {
@@ -120,7 +121,7 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         {
             Assert.True(store.Flush());
             Assert.True(store.Flush());
-            Assert.Equal([@"C:\Docs\pinned.md", @"C:\Docs\new.md"], store.Files.Select(f => f.Path)); // pinned ones do not count
+            Assert.Equal([Here(@"C:\Docs\pinned.md"), Here(@"C:\Docs\new.md")], store.Files.Select(f => f.Path)); // pinned ones do not count
             await StoreRecorder.WaitUntil(() => EventCount() > 0); // the queued background write may be the one that merges
             lock (events)
             {
@@ -139,8 +140,8 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         {
             store = new TabColorStore(_paths);
             Assert.Empty(store.Rules);
-            store.SetRule(@"C:\repo", TabColor.Red);
-            store.SetRule(@"C:\new", TabColor.Pink);
+            store.SetRule(Here(@"C:\repo"), TabColor.Red);
+            store.SetRule(Here(@"C:\new"), TabColor.Pink);
             Assert.False(store.Flush());
             store.Changed += (_, _) => Interlocked.Increment(ref changes);
         }
@@ -150,8 +151,8 @@ public sealed class UnreadableStoreFilesTests : IDisposable
             Assert.True(store.Flush());
             Assert.Empty(store.Diagnostics);
             await StoreRecorder.WaitUntil(() => Volatile.Read(ref changes) == 1);
-            Assert.Equal(TabColor.Red, store.RuleAt(@"C:\repo")!.Color); // the newer choice
-            Assert.Equal(TabColor.Green, store.RuleAt(@"C:\other")!.Color);
+            Assert.Equal(TabColor.Red, store.RuleAt(Here(@"C:\repo"))!.Color); // the newer choice
+            Assert.Equal(TabColor.Green, store.RuleAt(Here(@"C:\other"))!.Color);
         }
 
         using var again = new TabColorStore(_paths);
@@ -165,13 +166,13 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         using (Hold(_paths.TabColorsFile))
         {
             using var recent = new RecentStore(_paths);
-            recent.AddFile(@"C:\Docs\new.md");
+            recent.AddFile(Here(@"C:\Docs\new.md"));
             using var colors = new TabColorStore(_paths);
-            colors.SetRule(@"C:\new", TabColor.Pink);
+            colors.SetRule(Here(@"C:\new"), TabColor.Pink);
         }
 
-        Assert.Equal(Recent, File.ReadAllText(_paths.RecentFile));
-        Assert.Equal(Colors, File.ReadAllText(_paths.TabColorsFile));
+        Assert.Equal(HereInJson(Recent), File.ReadAllText(_paths.RecentFile));
+        Assert.Equal(HereInJson(Colors), File.ReadAllText(_paths.TabColorsFile));
     }
 
     [Fact]
@@ -186,7 +187,7 @@ public sealed class UnreadableStoreFilesTests : IDisposable
         File.Delete(_paths.RecentFile);
         using (store)
         {
-            store.AddFile(@"C:\Docs\new.md");
+            store.AddFile(Here(@"C:\Docs\new.md"));
             Assert.True(store.Flush());
         }
 

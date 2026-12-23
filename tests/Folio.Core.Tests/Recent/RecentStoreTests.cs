@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Xunit;
 using Folio.Core.Recent;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Recent;
 
@@ -26,13 +27,13 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
 
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFile(@"C:\Docs\b.md");
-        store.AddFile(@"C:\Docs\c.md");
-        Assert.Equal([@"C:\Docs\c.md", @"C:\Docs\b.md", @"C:\Docs\a.md"], Paths(store.Files));
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFile(Here(@"C:\Docs\b.md"));
+        store.AddFile(Here(@"C:\Docs\c.md"));
+        Assert.Equal([Here(@"C:\Docs\c.md"), Here(@"C:\Docs\b.md"), Here(@"C:\Docs\a.md")], Paths(store.Files));
 
-        store.AddFile(@"C:\Docs\a.md");
-        Assert.Equal([@"C:\Docs\a.md", @"C:\Docs\c.md", @"C:\Docs\b.md"], Paths(store.Files));
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        Assert.Equal([Here(@"C:\Docs\a.md"), Here(@"C:\Docs\c.md"), Here(@"C:\Docs\b.md")], Paths(store.Files));
         Assert.True(store.Files[0].LastOpenedUtc > store.Files[1].LastOpenedUtc);
     }
 
@@ -42,13 +43,13 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
 
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFolder(@"C:\Docs");
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFolder(Here(@"C:\Docs"));
 
-        Assert.Equal([@"C:\Docs\a.md"], Paths(store.Files));
-        Assert.Equal([@"C:\Docs"], Paths(store.Folders));
-        Assert.True(store.Contains(RecentKind.Folder, @"C:\Docs"));
-        Assert.False(store.Contains(RecentKind.File, @"C:\Docs"));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs")], Paths(store.Folders));
+        Assert.True(store.Contains(RecentKind.Folder, Here(@"C:\Docs")));
+        Assert.False(store.Contains(RecentKind.File, Here(@"C:\Docs")));
     }
 
     [Fact]
@@ -59,12 +60,12 @@ public sealed class RecentStoreTests
 
         for (int i = 1; i <= 5; i++)
         {
-            store.AddFile($@"C:\Docs\f{i}.md");
-            store.AddFolder($@"C:\Docs\d{i}");
+            store.AddFile(Here($@"C:\Docs\f{i}.md"));
+            store.AddFolder(Here($@"C:\Docs\d{i}"));
         }
 
-        Assert.Equal([@"C:\Docs\f5.md", @"C:\Docs\f4.md", @"C:\Docs\f3.md"], Paths(store.Files));
-        Assert.Equal([@"C:\Docs\d5", @"C:\Docs\d4"], Paths(store.Folders));
+        Assert.Equal([Here(@"C:\Docs\f5.md"), Here(@"C:\Docs\f4.md"), Here(@"C:\Docs\f3.md")], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\d5"), Here(@"C:\Docs\d4")], Paths(store.Folders));
     }
 
     [Fact]
@@ -75,13 +76,13 @@ public sealed class RecentStoreTests
 
         for (int i = 0; i < 30; i++)
         {
-            store.AddFile($@"C:\Docs\f{i}.md");
-            store.AddFolder($@"C:\Docs\d{i}");
+            store.AddFile(Here($@"C:\Docs\f{i}.md"));
+            store.AddFolder(Here($@"C:\Docs\d{i}"));
         }
 
         Assert.Equal(20, store.Files.Count);
         Assert.Equal(10, store.Folders.Count);
-        Assert.Equal(@"C:\Docs\f29.md", store.Files[0].Path);
+        Assert.Equal(Here(@"C:\Docs\f29.md"), store.Files[0].Path);
     }
 
     [Fact]
@@ -90,20 +91,20 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir, maxFiles: 2);
 
-        store.AddFile(@"C:\Docs\old.md");
-        Assert.True(store.SetPinned(RecentKind.File, @"C:\Docs\old.md", true));
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFile(@"C:\Docs\b.md");
-        store.AddFile(@"C:\Docs\c.md");
+        store.AddFile(Here(@"C:\Docs\old.md"));
+        Assert.True(store.SetPinned(RecentKind.File, Here(@"C:\Docs\old.md"), true));
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFile(Here(@"C:\Docs\b.md"));
+        store.AddFile(Here(@"C:\Docs\c.md"));
 
-        Assert.Equal([@"C:\Docs\old.md", @"C:\Docs\c.md", @"C:\Docs\b.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\old.md"), Here(@"C:\Docs\c.md"), Here(@"C:\Docs\b.md")], Paths(store.Files));
         Assert.True(store.Files[0].Pinned);
 
-        store.AddFile(@"C:\Docs\old.md");
+        store.AddFile(Here(@"C:\Docs\old.md"));
         Assert.True(store.Files[0].Pinned);
 
-        Assert.True(store.SetPinned(RecentKind.File, @"C:\Docs\old.md", false));
-        Assert.Equal([@"C:\Docs\old.md", @"C:\Docs\c.md"], Paths(store.Files));
+        Assert.True(store.SetPinned(RecentKind.File, Here(@"C:\Docs\old.md"), false));
+        Assert.Equal([Here(@"C:\Docs\old.md"), Here(@"C:\Docs\c.md")], Paths(store.Files));
     }
 
     [Fact]
@@ -112,7 +113,7 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
 
-        Assert.False(store.SetPinned(RecentKind.File, @"C:\Nope\x.md", true));
+        Assert.False(store.SetPinned(RecentKind.File, Here(@"C:\Nope\x.md"), true));
         Assert.False(store.SetPinned(RecentKind.File, "not absolute", true));
     }
 
@@ -121,19 +122,19 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFile(@"C:\Docs\b.md");
-        store.AddFile(@"C:\Docs\c.md");
-        store.SetPinned(RecentKind.File, @"C:\Docs\a.md", true);
-        store.AddFolder(@"C:\Docs");
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFile(Here(@"C:\Docs\b.md"));
+        store.AddFile(Here(@"C:\Docs\c.md"));
+        store.SetPinned(RecentKind.File, Here(@"C:\Docs\a.md"), true);
+        store.AddFolder(Here(@"C:\Docs"));
 
-        Assert.True(store.Remove(RecentKind.File, @"c:\docs\C.MD"));
-        Assert.False(store.Remove(RecentKind.File, @"C:\Docs\c.md"));
+        Assert.True(store.Remove(RecentKind.File, Here(@"c:\docs\C.MD")));
+        Assert.False(store.Remove(RecentKind.File, Here(@"C:\Docs\c.md")));
         Assert.False(store.Remove(RecentKind.File, "relative.md"));
-        Assert.Equal([@"C:\Docs\a.md", @"C:\Docs\b.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md"), Here(@"C:\Docs\b.md")], Paths(store.Files));
 
         Assert.Equal(1, store.Clear(RecentKind.File));
-        Assert.Equal([@"C:\Docs\a.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(store.Files));
         Assert.Equal(1, store.Clear(RecentKind.File, includePinned: true));
         Assert.Empty(store.Files);
         Assert.Single(store.Folders);
@@ -157,12 +158,14 @@ public sealed class RecentStoreTests
     [InlineData(@"\\srv\share\", @"\\srv\share")]
     public void Normalize_ProducesCanonicalForm(string input, string expected)
     {
-        Assert.Equal(expected, RecentPath.Normalize(input));
+        Assert.SkipUnless(OperatingSystem.IsWindows() || !input.StartsWith(@"\\", StringComparison.Ordinal), WindowsForms);
+        Assert.Equal(Here(expected), RecentPath.Normalize(Here(input)));
     }
 
     [Fact]
     public void Normalize_KeepsOtherExtendedForms()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
         const string volume = @"\\?\Volume{12345678-1234-1234-1234-123456789abc}\Docs\a.md";
         Assert.Equal(volume, RecentPath.Normalize(volume));
     }
@@ -170,9 +173,9 @@ public sealed class RecentStoreTests
     [Fact]
     public void Normalize_HandlesLongPaths()
     {
-        string deep = @"C:\" + string.Join('\\', Enumerable.Repeat(new string('d', 40), 10)) + @"\a.md";
+        string deep = Here(@"C:\" + string.Join('\\', Enumerable.Repeat(new string('d', 40), 10)) + @"\a.md");
         Assert.True(deep.Length > 260);
-        Assert.Equal(deep, RecentPath.Normalize(@"\\?\" + deep));
+        Assert.Equal(deep, RecentPath.Normalize((OperatingSystem.IsWindows() ? @"\\?\" : "") + deep));
     }
 
     [Theory]
@@ -193,21 +196,23 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
 
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFile(@"c:\DOCS\A.MD");
-        store.AddFile("C:/Docs/a.md");
-        store.AddFile(@"\\?\C:\Docs\x\..\a.md");
-        store.AddFolder(@"C:\Docs\");
-        store.AddFolder(@"\\?\C:\Docs");
-        store.AddFolder(@"C:\docs");
-        store.AddFolder(@"\\?\UNC\srv\share\d");
-        store.AddFolder(@"\\srv\SHARE\d\");
+        bool windows = OperatingSystem.IsWindows(); // the \\?\ forms exist only there
+
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFile(Here(@"c:\DOCS\A.MD"));
+        store.AddFile(Here("C:/Docs/a.md"));
+        store.AddFile(windows ? @"\\?\C:\Docs\x\..\a.md" : Here(@"C:\Docs\x\..\a.md"));
+        store.AddFolder(Here(@"C:\Docs\"));
+        store.AddFolder(windows ? @"\\?\C:\Docs" : Here(@"C:\Docs"));
+        store.AddFolder(Here(@"C:\docs"));
+        store.AddFolder(windows ? @"\\?\UNC\srv\share\d" : Here(@"\\srv\share\d"));
+        store.AddFolder(Here(@"\\srv\SHARE\d\"));
 
         Assert.Single(store.Files);
-        Assert.Equal(@"C:\Docs\a.md", store.Files[0].Path);
+        Assert.Equal(Here(@"C:\Docs\a.md"), store.Files[0].Path);
         Assert.Equal(2, store.Folders.Count);
-        Assert.Equal(@"\\srv\SHARE\d", store.Folders[0].Path);
-        Assert.Equal(@"C:\docs", store.Folders[1].Path);
+        Assert.Equal(Here(@"\\srv\SHARE\d"), store.Folders[0].Path);
+        Assert.Equal(Here(@"C:\docs"), store.Folders[1].Path);
     }
 
     [Fact]
@@ -216,7 +221,7 @@ public sealed class RecentStoreTests
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
 
-        Assert.Throws<ArgumentException>(() => store.AddFile(@"docs\a.md"));
+        Assert.Throws<ArgumentException>(() => store.AddFile(Here(@"docs\a.md")));
         Assert.Empty(store.Files);
     }
 
@@ -265,7 +270,7 @@ public sealed class RecentStoreTests
         var never = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool> Check(string path, RecentKind kind, CancellationToken ct)
         {
-            if (path.StartsWith(@"\\slow\", StringComparison.OrdinalIgnoreCase))
+            if (path.StartsWith(Here(@"\\slow\"), StringComparison.OrdinalIgnoreCase))
             {
                 ct.Register(() => timedOutTokenCancelled.TrySetResult());
                 return never.Task;
@@ -275,14 +280,14 @@ public sealed class RecentStoreTests
         }
 
         using RecentStore store = Create(dir, check: Check, timeout: TimeSpan.FromMilliseconds(50));
-        store.AddFile(@"\\slow\share\a.md");
-        store.AddFile(@"C:\Docs\gone.md");
-        store.AddFile(@"C:\Docs\here.md");
+        store.AddFile(Here(@"\\slow\share\a.md"));
+        store.AddFile(Here(@"C:\Docs\gone.md"));
+        store.AddFile(Here(@"C:\Docs\here.md"));
 
         int removed = await store.PruneAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, removed);
-        Assert.Equal([@"C:\Docs\here.md", @"\\slow\share\a.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\here.md"), Here(@"\\slow\share\a.md")], Paths(store.Files));
         await timedOutTokenCancelled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         never.SetResult(true); // release the abandoned check
     }
@@ -320,7 +325,7 @@ public sealed class RecentStoreTests
         });
         for (int i = 0; i < 12; i++)
         {
-            store.AddFile($@"\\dead\share\f{i}.md");
+            store.AddFile(Here($@"\\dead\share\f{i}.md"));
         }
 
         Assert.Equal(0, await store.PruneAsync(TestContext.Current.CancellationToken));
@@ -338,8 +343,8 @@ public sealed class RecentStoreTests
                 : Task.FromException<bool>(new IOException("network"));
 
         using RecentStore store = Create(dir, check: Check);
-        store.AddFile(@"C:\denied\a.md");
-        store.AddFile(@"C:\other\b.md");
+        store.AddFile(Here(@"C:\denied\a.md"));
+        store.AddFile(Here(@"C:\other\b.md"));
 
         Assert.Equal(0, await store.PruneAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, store.Files.Count);
@@ -363,8 +368,8 @@ public sealed class RecentStoreTests
         }
 
         using RecentStore store = Create(dir, check: Check);
-        store.AddFile(@"C:\Docs\gone.md");
-        store.AddFile(@"C:\Docs\hang.md");
+        store.AddFile(Here(@"C:\Docs\gone.md"));
+        store.AddFile(Here(@"C:\Docs\hang.md"));
 
         Task<int> prune = store.PruneAsync(cts.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -379,8 +384,8 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir, check: (_, _, _) => Task.FromResult(false));
-        store.AddFile(@"C:\Docs\a.md");
-        store.SetPinned(RecentKind.File, @"C:\Docs\a.md", true);
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.SetPinned(RecentKind.File, Here(@"C:\Docs\a.md"), true);
 
         Assert.Equal(1, await store.PruneAsync(TestContext.Current.CancellationToken));
         Assert.Empty(store.Files);
@@ -410,12 +415,12 @@ public sealed class RecentStoreTests
         IReadOnlyList<RecentEntry> folders;
         using (RecentStore store = Create(dir))
         {
-            store.AddFile(@"C:\Docs\a.md");
-            store.AddFile(@"C:\Docs\b.md");
-            store.AddFile(@"\\srv\share\c.md");
-            store.SetPinned(RecentKind.File, @"C:\Docs\a.md", true);
-            store.AddFolder(@"C:\Docs");
-            store.AddFolder(@"\\srv\share");
+            store.AddFile(Here(@"C:\Docs\a.md"));
+            store.AddFile(Here(@"C:\Docs\b.md"));
+            store.AddFile(Here(@"\\srv\share\c.md"));
+            store.SetPinned(RecentKind.File, Here(@"C:\Docs\a.md"), true);
+            store.AddFolder(Here(@"C:\Docs"));
+            store.AddFolder(Here(@"\\srv\share"));
             Assert.True(store.Flush());
             files = store.Files;
             folders = store.Folders;
@@ -433,12 +438,12 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         RecentStore store = Create(dir);
-        store.AddFile(@"C:\Docs\a.md");
+        store.AddFile(Here(@"C:\Docs\a.md"));
         store.Dispose();
 
         using RecentStore reloaded = Create(dir);
-        Assert.Equal([@"C:\Docs\a.md"], Paths(reloaded.Files));
-        Assert.Throws<ObjectDisposedException>(() => store.AddFile(@"C:\Docs\b.md"));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(reloaded.Files));
+        Assert.Throws<ObjectDisposedException>(() => store.AddFile(Here(@"C:\Docs\b.md")));
     }
 
     [Fact]
@@ -446,13 +451,13 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
-        store.AddFile(@"C:\Docs\a.md");
+        store.AddFile(Here(@"C:\Docs\a.md"));
 
         Assert.True(await store.FlushAsync());
 
         JsonObject root = JsonNode.Parse(File.ReadAllText(dir.RecentFile))!.AsObject();
         Assert.Equal(1, (int)root["schemaVersion"]!);
-        Assert.Equal(@"C:\Docs\a.md", (string)root["files"]![0]!["path"]!);
+        Assert.Equal(Here(@"C:\Docs\a.md"), (string)root["files"]![0]!["path"]!);
         Assert.False((bool)root["files"]![0]!["pinned"]!);
         Assert.Empty(root["folders"]!.AsArray());
         Assert.Equal(store.FilePath, dir.RecentFile);
@@ -463,19 +468,19 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir);
-        store.AddFile(@"C:\Docs\a.md");
+        store.AddFile(Here(@"C:\Docs\a.md"));
         Assert.True(store.Flush());
 
         // A reader with the sharing mode other tools use (or Folio itself) must not break the replace.
         using (var reader = new FileStream(dir.RecentFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
-            store.AddFile(@"C:\Docs\b.md");
+            store.AddFile(Here(@"C:\Docs\b.md"));
             Assert.True(store.Flush());
         }
 
         for (int i = 0; i < 5; i++)
         {
-            store.AddFile($@"C:\Docs\n{i}.md");
+            store.AddFile(Here($@"C:\Docs\n{i}.md"));
             Assert.True(store.Flush());
         }
 
@@ -492,16 +497,16 @@ public sealed class RecentStoreTests
         Directory.CreateDirectory(Path.GetDirectoryName(dir.StateDirectory)!);
         File.WriteAllText(dir.StateDirectory, "blocker");
 
-        store.AddFile(@"C:\Docs\a.md");
+        store.AddFile(Here(@"C:\Docs\a.md"));
         Assert.False(store.Flush());
         Assert.Equal(RecentDiagnosticCode.WriteFailed, Assert.Single(store.Diagnostics).Code);
-        Assert.Equal([@"C:\Docs\a.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(store.Files));
 
         File.Delete(dir.StateDirectory);
         Assert.True(store.Flush());
         Assert.Empty(store.Diagnostics);
         using RecentStore reloaded = Create(dir);
-        Assert.Equal([@"C:\Docs\a.md"], Paths(reloaded.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(reloaded.Files));
     }
 
     // ---- tolerant load ----
@@ -519,11 +524,11 @@ public sealed class RecentStoreTests
         Assert.True(store.Flush());
         Assert.Equal(garbage, File.ReadAllText(dir.RecentFile));
 
-        store.AddFile(@"C:\Docs\a.md");
+        store.AddFile(Here(@"C:\Docs\a.md"));
         Assert.True(store.Flush());
 
         using RecentStore reloaded = Create(dir);
-        Assert.Equal([@"C:\Docs\a.md"], Paths(reloaded.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(reloaded.Files));
         Assert.Empty(reloaded.Diagnostics);
         Assert.Equal(garbage, File.ReadAllText(dir.RecentFile + ".corrupt"));
         Assert.Equal(["recent.json", "recent.json.corrupt"], dir.StateDirectoryFiles());
@@ -548,7 +553,7 @@ public sealed class RecentStoreTests
     public void InvalidEntries_AreSkippedIndividually_AndDuplicatesCollapse()
     {
         using var dir = new TempRecentDir();
-        dir.WriteRecent("""
+        dir.WriteRecent(HereInJson("""
             {
               "schemaVersion": 1,
               "files": [
@@ -561,10 +566,10 @@ public sealed class RecentStoreTests
               ],
               "folders": "oops"
             }
-            """);
+            """));
         using RecentStore store = Create(dir);
 
-        Assert.Equal([@"C:\Docs\a.md", @"C:\Docs\c.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md"), Here(@"C:\Docs\c.md")], Paths(store.Files));
         Assert.True(store.Files[0].Pinned);
         Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), store.Files[0].LastOpenedUtc);
         Assert.False(store.Files[1].Pinned);
@@ -581,22 +586,22 @@ public sealed class RecentStoreTests
         {
             for (int i = 0; i < 6; i++)
             {
-                big.AddFile($@"C:\Docs\f{i}.md");
+                big.AddFile(Here($@"C:\Docs\f{i}.md"));
             }
         }
 
         using RecentStore small = Create(dir, maxFiles: 3);
-        Assert.Equal([@"C:\Docs\f5.md", @"C:\Docs\f4.md", @"C:\Docs\f3.md"], Paths(small.Files));
+        Assert.Equal([Here(@"C:\Docs\f5.md"), Here(@"C:\Docs\f4.md"), Here(@"C:\Docs\f3.md")], Paths(small.Files));
     }
 
     [Fact]
     public void NewerSchema_IsReadBestEffort_WithDiagnostic()
     {
         using var dir = new TempRecentDir();
-        dir.WriteRecent("""{ "schemaVersion": 9, "files": [ { "path": "C:\\Docs\\a.md" } ], "folders": [] }""");
+        dir.WriteRecent(HereInJson("""{ "schemaVersion": 9, "files": [ { "path": "C:\\Docs\\a.md" } ], "folders": [] }"""));
         using RecentStore store = Create(dir);
 
-        Assert.Equal([@"C:\Docs\a.md"], Paths(store.Files));
+        Assert.Equal([Here(@"C:\Docs\a.md")], Paths(store.Files));
         Assert.Equal(RecentDiagnosticCode.NewerSchema, Assert.Single(store.Diagnostics).Code);
     }
 
@@ -604,7 +609,7 @@ public sealed class RecentStoreTests
     public void UnreadableFile_IsReportedAndNotTreatedAsCorrupt()
     {
         using var dir = new TempRecentDir();
-        dir.WriteRecent("""{ "files": [ { "path": "C:\\Docs\\a.md" } ] }""");
+        dir.WriteRecent(HereInJson("""{ "files": [ { "path": "C:\\Docs\\a.md" } ] }"""));
         using var exclusive = new FileStream(dir.RecentFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using RecentStore store = Create(dir);
 
@@ -622,11 +627,11 @@ public sealed class RecentStoreTests
         var events = new List<(bool Files, bool Folders)>();
         store.Changed += (_, e) => events.Add((e.FilesChanged, e.FoldersChanged));
 
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFolder(@"C:\Docs");
-        store.SetPinned(RecentKind.File, @"C:\Docs\a.md", true);
-        store.SetPinned(RecentKind.File, @"C:\Docs\a.md", true); // no change
-        store.Remove(RecentKind.File, @"C:\Nope.md"); // no change
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFolder(Here(@"C:\Docs"));
+        store.SetPinned(RecentKind.File, Here(@"C:\Docs\a.md"), true);
+        store.SetPinned(RecentKind.File, Here(@"C:\Docs\a.md"), true); // no change
+        store.Remove(RecentKind.File, Here(@"C:\Nope.md")); // no change
         Assert.Equal(1, store.Clear(RecentKind.Folder));
         Assert.Equal(0, store.Clear(RecentKind.Folder)); // already empty: no change
         await store.PruneAsync(TestContext.Current.CancellationToken);
@@ -641,8 +646,8 @@ public sealed class RecentStoreTests
     {
         using var dir = new TempRecentDir();
         using RecentStore store = Create(dir, check: (p, _, _) => Task.FromResult(!p.EndsWith("gone", StringComparison.Ordinal)));
-        store.AddFile(@"C:\Docs\a.md");
-        store.AddFolder(@"C:\Docs\gone");
+        store.AddFile(Here(@"C:\Docs\a.md"));
+        store.AddFolder(Here(@"C:\Docs\gone"));
         RecentChangedEventArgs? args = null;
         store.Changed += (_, e) => args = e;
 
@@ -664,7 +669,7 @@ public sealed class RecentStoreTests
         {
             for (int i = 0; i < 50; i++)
             {
-                store.AddFile($@"C:\Docs\t{t}-{i % 15}.md");
+                store.AddFile(Here($@"C:\Docs\t{t}-{i % 15}.md"));
                 _ = store.Files;
             }
         }, TestContext.Current.CancellationToken))];
@@ -685,13 +690,13 @@ public sealed class RecentStoreTests
         using RecentStore first = Create(dir);
         using RecentStore second = Create(dir);
 
-        first.AddFile(@"C:\Docs\first.md");
+        first.AddFile(Here(@"C:\Docs\first.md"));
         Assert.True(first.Flush());
-        second.AddFile(@"C:\Docs\second.md");
+        second.AddFile(Here(@"C:\Docs\second.md"));
         Assert.True(second.Flush());
 
         using RecentStore reloaded = Create(dir);
-        Assert.Equal([@"C:\Docs\second.md"], Paths(reloaded.Files));
+        Assert.Equal([Here(@"C:\Docs\second.md")], Paths(reloaded.Files));
         Assert.Empty(reloaded.Diagnostics);
         Assert.Equal(["recent.json"], dir.StateDirectoryFiles());
     }

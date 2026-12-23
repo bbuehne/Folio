@@ -29,7 +29,7 @@ public sealed class PipeIntegrityLabelTests
         "client check applies only when elevated. Runs on the elevated CI runner (folio-sp0, ADR 0041).";
 
     private const string NeedsBelowHigh =
-        "Needs a test process below High integrity (a non-elevated run) to show that creating a High label fails closed.";
+        "Needs a Windows test process below High integrity (a non-elevated run) to show that creating a High label fails closed.";
 
     private static readonly SecurityIdentifier Everyone = new(WellKnownSidType.WorldSid, null);
 
@@ -37,7 +37,7 @@ public sealed class PipeIntegrityLabelTests
     public static bool Elevated => Environment.IsPrivilegedProcess;
 
     /// <summary>xUnit SkipWhen condition.</summary>
-    public static bool AtHighOrAbove => CurrentUserPipe.CurrentIntegrityLevel() >= CurrentUserPipe.IntegrityLevels.High;
+    public static bool AtHighOrAbove => !OperatingSystem.IsWindows() || CurrentUserPipe.CurrentIntegrityLevel() >= CurrentUserPipe.IntegrityLevels.High;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -64,12 +64,16 @@ public sealed class PipeIntegrityLabelTests
     [InlineData("S:(ML;;NR;;;HI)", 0x3000, 0x2)]
     public void Parser_reads_level_and_policy(string sddl, int level, int policy)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.Equal(new CurrentUserPipe.MandatoryLabel(level, policy), Parse(sddl));
     }
 
     [Fact]
     public void Parser_reads_the_label_of_the_descriptor_Folio_creates()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string sddl = CurrentUserPipe.LabelledSddl(User, CurrentUserPipe.IntegrityLevels.High);
 
         Assert.Equal(new CurrentUserPipe.MandatoryLabel(0x3000, 0x1), CurrentUserPipe.ParseMandatoryLabel(Descriptor(sddl)));
@@ -83,24 +87,32 @@ public sealed class PipeIntegrityLabelTests
     [Fact]
     public void Parser_returns_null_without_a_SACL()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.Null(Parse($"O:{User.Value}D:P(A;;FA;;;{User.Value})"));
     }
 
     [Fact]
     public void Parser_ignores_an_inherit_only_label_like_the_kernel()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.Null(Parse("S:(ML;OIIO;NW;;;HI)"));
     }
 
     [Fact]
     public void Parser_uses_the_first_label_entry()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.Equal(new CurrentUserPipe.MandatoryLabel(0x2000, 0x1), Parse("S:(ML;;NW;;;ME)(ML;;NW;;;HI)"));
     }
 
     [Fact]
     public void Parser_refuses_a_malformed_descriptor_with_the_defined_error()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.Throws<PipeIntegrityException>(() => CurrentUserPipe.ParseMandatoryLabel([1, 2, 3]));
     }
 
@@ -155,6 +167,8 @@ public sealed class PipeIntegrityLabelTests
     [InlineData(0x2000)]
     public async Task Real_reader_reads_the_label_a_pipe_was_created_with(int level)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         await using NamedPipeServerStream server = CurrentUserPipe.CreateLabelledServer(name, firstInstance: true, 1, level);
         await using NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
@@ -167,6 +181,8 @@ public sealed class PipeIntegrityLabelTests
     [Fact]
     public async Task Elevated_rule_refuses_a_real_Medium_labelled_pipe_with_the_defined_error()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         // What a non-elevated squatter can produce at best. The rule is applied as an elevated client would apply it;
         // the reader is the real one.
         string name = NewIdentity().PipeName;
@@ -199,6 +215,8 @@ public sealed class PipeIntegrityLabelTests
     [Fact(SkipWhen = nameof(Elevated), Skip = "In an elevated run the server labels its pipe High; see Elevated_server_pipe_carries_a_High_no_write_up_label.")]
     public async Task Non_elevated_server_pipe_has_no_label_and_passes_VerifyServer_as_before()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         await using NamedPipeServerStream server = CurrentUserPipe.CreateServer(name, firstInstance: true);
         await using NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
@@ -211,6 +229,8 @@ public sealed class PipeIntegrityLabelTests
     [Fact(SkipWhen = nameof(AtHighOrAbove), Skip = NeedsBelowHigh)]
     public void Creating_a_High_label_below_High_fails_closed_with_the_defined_error()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
 
         Assert.Throws<PipeIntegrityException>(
@@ -302,6 +322,8 @@ public sealed class PipeIntegrityLabelTests
     [Fact]
     public void Parser_refuses_a_label_entry_that_names_a_non_integrity_SID()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         // SDDL will not build such an entry, so the SYSTEM_MANDATORY_LABEL_ACE (type 0x11: mask, then SID) is assembled
         // by hand. The same construction with the High integrity SID parses, so only the SID makes the difference.
         Assert.Equal(

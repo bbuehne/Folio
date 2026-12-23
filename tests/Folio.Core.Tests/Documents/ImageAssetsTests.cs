@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Folio.Core.Documents;
 using Xunit;
 
@@ -104,24 +103,16 @@ public sealed class ImageAssetsTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_when_assets_is_a_junction_to_another_folder()
+    public void Refuses_when_assets_is_a_link_to_another_folder()
     {
         string elsewhere = Path.Combine(_dir.Path, "elsewhere");
         Directory.CreateDirectory(elsewhere);
         string assets = Path.Combine(_dir.Path, "assets");
-        // mklink /J needs no elevation, unlike symbolic links.
-        using Process process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{assets}\" \"{elsewhere}\"")
-        {
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        })!;
-        process.WaitForExit();
-        Assert.True(Directory.Exists(assets), "the test could not create a junction");
+        FolderLink.Create(assets, elsewhere);
 
         Assert.Throws<IOException>(() => ImageAssets.SaveNew(Doc(), Png, ".png", Now));
         Assert.Empty(Directory.GetFileSystemEntries(elsewhere));
-        Directory.Delete(assets); // removes the junction only
+        Directory.Delete(assets); // removes the link only
     }
 
     [Fact]

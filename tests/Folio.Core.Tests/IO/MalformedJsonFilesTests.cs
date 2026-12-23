@@ -11,6 +11,7 @@ using Folio.Core.TabColors;
 using Folio.Core.Tests.Documents;
 using Folio.Core.Tests.Settings;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.IO;
 
@@ -105,7 +106,7 @@ public sealed class MalformedJsonFilesTests
         Assert.Empty(store.Files);
         Assert.Equal(RecentDiagnosticCode.CorruptFile, Assert.Single(store.Diagnostics).Code);
 
-        store.AddFile(@"C:\Docs\new.md");
+        store.AddFile(Here(@"C:\Docs\new.md"));
         Assert.True(store.Flush());
         Assert.Equal(content, File.ReadAllText(paths.RecentFile + ".corrupt"));
     }
@@ -121,7 +122,7 @@ public sealed class MalformedJsonFilesTests
         Assert.Empty(store.Rules);
         Assert.Equal(TabColorDiagnosticCode.CorruptFile, Assert.Single(store.Diagnostics).Code);
 
-        store.SetRule(@"C:\repo", TabColor.Blue);
+        store.SetRule(Here(@"C:\repo"), TabColor.Blue);
         Assert.True(store.Flush());
         Assert.Equal(content, File.ReadAllText(paths.TabColorsFile + ".corrupt"));
     }

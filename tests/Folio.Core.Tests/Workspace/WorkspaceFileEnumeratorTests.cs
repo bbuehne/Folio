@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Folio.Core.Tests.Documents;
 using Folio.Core.Workspace;
 using Xunit;
@@ -190,17 +189,7 @@ public sealed class WorkspaceFileEnumeratorTests
         using var temp = new TempDirectory();
         Write(temp.Path, "real/a.md");
         string link = Path.Combine(temp.Path, "loop");
-        using (Process mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{temp.Path}\"")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        })!)
-        {
-            mklink.WaitForExit();
-            Assert.Equal(0, mklink.ExitCode);
-        }
+        FolderLink.Create(link, temp.Path);
 
         var stats = new WorkspaceEnumerationStats();
         try
@@ -210,7 +199,7 @@ public sealed class WorkspaceFileEnumeratorTests
         }
         finally
         {
-            Directory.Delete(link); // removes the junction only
+            Directory.Delete(link); // removes the link only
         }
     }
 }

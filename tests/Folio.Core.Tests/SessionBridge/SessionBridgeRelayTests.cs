@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using static Folio.Core.Tests.Ipc.IpcTestSupport;
 using Codes = Folio.Core.SessionBridge.SessionBridgeProtocol.ErrorCodes;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.SessionBridge;
 
@@ -17,7 +18,7 @@ namespace Folio.Core.Tests.SessionBridge;
 /// </summary>
 public sealed class SessionBridgeRelayTests
 {
-    private const string HelloLine = """{"type":"hello","session":"s-1","name":"Work","cwd":"C:\\src","client":"test/1"}""";
+    private static readonly string HelloLine = HereInJson("""{"type":"hello","session":"s-1","name":"Work","cwd":"C:\\src","client":"test/1"}""");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -45,7 +46,7 @@ public sealed class SessionBridgeRelayTests
         Assert.Equal((Codes.HelloFirst, "q1"), Error(await bridge.ReadAsync()));
         Assert.Equal(Codes.Malformed, Error(await bridge.ReadAsync()).Code);
         Assert.Equal(new SessionWelcome(1), await bridge.ReadAsync());
-        Assert.Equal(new SessionHello("s-1", "Work", @"C:\src", "test/1"), Assert.Single(bridge.Connector.Hellos));
+        Assert.Equal(new SessionHello("s-1", "Work", Here(@"C:\src"), "test/1"), Assert.Single(bridge.Connector.Hellos));
     }
 
     [Fact]
@@ -248,12 +249,12 @@ public sealed class SessionBridgeRelayTests
         await using var bridge = new Harness();
         bridge.Connection.Welcome = new SessionWelcome(3);
 
-        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal));
-        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":3,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal));
+        await bridge.WriteAsync(HereInJson(HelloLine.Replace("}", ",\"protocol\":2,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal)));
+        await bridge.WriteAsync(HereInJson(HelloLine.Replace("}", ",\"protocol\":3,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal)));
 
         Assert.Equal(Codes.Invalid, Error(await bridge.ReadAsync()).Code);
         Assert.Equal(new SessionWelcome(3), await bridge.ReadAsync());
-        Assert.Equal(new SessionHello("s-1", "Work", @"C:\src", "test/1", 3, @"C:\src"), Assert.Single(bridge.Connector.Hellos));
+        Assert.Equal(new SessionHello("s-1", "Work", Here(@"C:\src"), "test/1", 3, Here(@"C:\src")), Assert.Single(bridge.Connector.Hellos));
     }
 
     [Fact]

@@ -16,6 +16,8 @@ public sealed class InstallLayoutTests
     [Fact]
     public void An_exe_in_current_next_to_Update_exe_is_installed()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         string root = Path.Combine(Local, "FolioApp");
         string? detected = InstallLayout.Detect(Path.Combine(root, "current", "Folio.exe"), p => p == Path.Combine(root, "Update.exe"));
         Assert.Equal(root, detected);
@@ -77,12 +79,14 @@ public sealed class InstallLayoutTests
     [InlineData(@"C:\a", @"C:\a\FolioApp", false)]
     public void Containment_is_by_path_segment_and_case_insensitive(string path, string root, bool expected)
     {
-        Assert.Equal(expected, InstallLayout.IsSameOrInside(path, root));
+        Assert.Equal(expected, InstallLayout.IsSameOrInside(TestPath.Here(path), TestPath.Here(root)));
     }
 
     [Fact]
     public void The_exe_and_the_command_folder_live_in_current_so_their_paths_survive_updates()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Installed copies, PATH and the shell integration are Windows features.");
+
         string root = @"C:\Users\A B\AppData\Local\FolioApp";
         Assert.Equal(root + @"\current\Folio.exe", InstallLayout.CurrentExePath(root));
         Assert.Equal(root + @"\current\bin", InstallLayout.CommandFolderPath(root));

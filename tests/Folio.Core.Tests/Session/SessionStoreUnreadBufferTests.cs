@@ -83,7 +83,7 @@ public sealed class SessionStoreUnreadBufferTests
         byte[] bytes = await File.ReadAllBytesAsync(buffer, Ct);
         using SessionStore next = dir.CreateStore();
         SessionRestoreResult result;
-        await using (new FileStream(buffer, FileMode.Open, FileAccess.Read, FileShare.Delete)) // may be renamed, not read
+        await using (HeldFile.AgainstReading(buffer)) // may be renamed, not read
         {
             result = await next.RestoreAsync(Ct);
         }
@@ -101,7 +101,8 @@ public sealed class SessionStoreUnreadBufferTests
         using var dir = new TempSessionDir();
         (_, string buffer) = await WriteSessionAsync(dir);
         byte[] bytes = await File.ReadAllBytesAsync(buffer, Ct);
-        await using (new FileStream(buffer, FileMode.Open, FileAccess.Read, FileShare.None))
+        Directory.CreateDirectory(dir.Paths.UnreadableBuffersDirectory); // it lies in the folder that is closed elsewhere than on Windows
+        await using (HeldFile.Completely(buffer))
         {
             using SessionStore next = dir.CreateStore();
             var lost = Assert.IsType<TabRestoreOutcome.BufferUnavailable>(SingleTab(await next.RestoreAsync(Ct)).Outcome);
@@ -167,7 +168,7 @@ public sealed class SessionStoreUnreadBufferTests
         (TextDocument edited, string buffer) = await WriteSessionAsync(dir);
         using (SessionStore first = dir.CreateStore())
         {
-            await using (new FileStream(buffer, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            await using (HeldFile.AgainstReading(buffer))
             {
                 Assert.IsType<TabRestoreOutcome.BufferUnavailable>(SingleTab(await first.RestoreAsync(Ct)).Outcome);
             }

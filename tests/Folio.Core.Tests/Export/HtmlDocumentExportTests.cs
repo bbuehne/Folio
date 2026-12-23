@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
@@ -266,16 +265,7 @@ public sealed class HtmlDocumentExportTests : IDisposable
         Directory.CreateDirectory(elsewhere);
         File.WriteAllBytes(Path.Combine(elsewhere, "p.png"), OutsidePng);
         string link = Path.Combine(_folder, "link-out");
-        using (Process process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{elsewhere}\"")
-        { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!)
-        {
-            await process.WaitForExitAsync(Ct);
-        }
-
-        if (!File.Exists(Path.Combine(link, "p.png")))
-        {
-            Assert.Skip("mklink /J is not available here");
-        }
+        FolderLink.Create(link, elsewhere);
 
         HtmlDocumentExportResult result = await ExportAsync("<img src=\"link-out/p.png\">");
 

@@ -46,3 +46,20 @@ the owner); `minuit-dln`, ops only.
 - Minuit's API shapes beyond the endpoint names; whether its SSE stream is suitable for a connector to hold open.
 - How the shared identity behaves for nested repositories, worktrees (Folio's agents use `.claude/worktrees/...`), and drive-letter vs UNC
   paths.
+
+## 5. Update 2026-12-23: both orchestrators' joint recommendation
+
+Not decided by the owner and not built. Since section 1 was written, Minuit released 0.1.0 and follows ADR 0847.
+
+1. **First: issue ids in documents.** Folio marks ids such as `folio-d64.6` in the rendered view (the editor later), shows title and state on
+   hover, and opens the issue in Minuit on click. **Then: a one-line project status** with a link. No relay of docket items.
+2. The connector lives in Minuit's repository and Minuit runs it. It is off by default on both sides, uses a stdio relay from Folio, never starts
+   Folio, and reconnects quietly.
+3. Per project root it names literal id prefixes (no regular expressions), then answers batched lookups. Folio sends the root and the ids, never
+   the document's path or text. Answers are plain untrusted text: title, state from a fixed set, label, link, "as of" time.
+4. Folio marks only ids that a lookup confirmed, after the document has rendered. Marks are never in the file, a copy, a print or an export. Without
+   an answer the document stays plain. Minuit counted 326 different ids in `docs/PROGRESS.md`, so a lookup needs a cap of about 500, or parts.
+5. In Folio this needs its own ADR and a new capability, and comes after review comments (folio-d64.6). It does not wait for the macOS port.
+6. A `folio:` link stays out. If wanted, compare it with asking through the connector, behind a security ADR.
+
+**For the owner to decide:** whether and when to build it, the privacy text, and whether Minuit should be able to open files in Folio.

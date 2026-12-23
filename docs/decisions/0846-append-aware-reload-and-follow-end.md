@@ -42,7 +42,8 @@ reloads above 1 000 000 characters were already sent without change marks (`MaxH
    life. Not saved with the session (revisit if the owner wants it remembered like the watch mode, q50). The host sends
    `followEnd: true` with reload `doc.applyEdits` and with `doc.open`; the page scrolls to the new end only when the last line was in
    view before the edit, so a reader who scrolled up keeps their place and following resumes once they are back at the end. A
-   `doc.open` with Follow end and no restored view state opens at the end. Raw editor only (logs have no rendered view).
+   `doc.open` with Follow end and no restored view state opens at the end. Raw editor only (logs have no rendered view;
+   since [ADR 0874](0874-live-log-view.md) they have one, which follows by the same rule, and `.jsonl` and `.ndjson` count as logs).
    Turning the toggle on does not scroll at once; the next write does, if the end is in view.
 4. **Change marks.** Appends keep the existing rule: the appended lines are marked (with the default `untilNextWrite`, the
    newest append replaces the previous marks), and above 1 000 000 characters no marks, as for every reload. Not skipped for

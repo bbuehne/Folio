@@ -281,6 +281,8 @@ test.describe('Vega and Vega-Lite charts', () => {
     await charts(page).locator('> svg').evaluateAll((els) => {
       for (const el of els) el.setAttribute('data-test-marker', '1');
     });
+    // Edge's own scroll anchoring would hide a page that does not keep the place itself; other web views have none.
+    await page.addStyleTag({ content: '#folio-preview, #folio-preview * { overflow-anchor: none !important; }' });
     const place = page.locator('#folio-preview p', { hasText: 'Paragraph 30' });
     await place.evaluate((el) => {
       el.scrollIntoView({ block: 'start' });

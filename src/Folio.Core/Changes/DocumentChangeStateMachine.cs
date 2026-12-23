@@ -35,6 +35,8 @@ namespace Folio.Core.Changes;
 /// <item><see cref="WatchMode.Static"/>: file events are ignored (the host disposes the watch, so none should arrive); a notice
 /// that was open when the tab became Static stays until the user answers it, and a deletion grace period already running
 /// still ends in its notice.</item>
+/// <item>A tab on hold (ADR 0872) runs in <see cref="WatchMode.Monitored"/>: the machine has no rule of its own for it, so a hold cannot
+/// weaken one. <see cref="ChangesSeen"/> is what the hold's bar counts.</item>
 /// </list>
 /// <para>Not thread-safe: the host calls it from one thread (the UI thread in Folio).</para>
 /// </remarks>
@@ -58,6 +60,7 @@ public sealed class DocumentChangeStateMachine
     private DateTimeOffset? _graceDueAt;
     private string? _renamedTo;
     private int _retries;
+    private int _seenByInFlight; // the part of ChangesSeen the running reload brings into the buffer
 
     /// <summary>Creates the machine for one document.</summary>
     /// <param name="path">The watched path (for messages and diagnostics).</param>
@@ -127,6 +130,13 @@ public sealed class DocumentChangeStateMachine
     /// <summary>The hash of the newest content the machine has seen (or was created with): re-watch the file with it.</summary>
     public string? LastSeenSha256 { get; private set; }
 
+    /// <summary>
+    /// How many times the file was seen with other content than the time before, since the buffer last matched it or the user
+    /// answered a notice about it; 0 when nothing newer is known. A lower bound of the writes: the monitor joins writes that follow
+    /// each other quickly, so say "at least" when showing it (ADR 0872).
+    /// </summary>
+    public int ChangesSeen { get; private set; }
+
     /// <summary>How many reloads the machine has asked for (diagnostics and tests).</summary>
     public int ReloadsRequested { get; private set; }
 
@@ -180,6 +190,11 @@ public sealed class DocumentChangeStateMachine
                 _graceDueAt = null;
                 _renamedTo = null;
                 _detached = false;
+                if (!string.Equals(LastSeenSha256, content.Disk.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    ChangesSeen++; // the same content again (a file that came back unchanged) is no news
+                }
+
                 LastSeenSha256 = content.Disk.Sha256;
                 if (Notice?.Kind == ExternalChangeKind.Deleted)
                 {
@@ -262,6 +277,8 @@ public sealed class DocumentChangeStateMachine
         _diverged = false;
         _detached = false;
         _retries = 0;
+        ChangesSeen = 0;
+        _seenByInFlight = 0;
         _inFlightSuperseded = _inFlight is not null; // a reload still running carries content older than this sync
         SetNotice(null, effects);
         return effects;
@@ -298,6 +315,7 @@ public sealed class DocumentChangeStateMachine
         {
             case ReloadOutcome.Applied:
                 _retries = 0;
+                ChangesSeen = Math.Max(0, ChangesSeen - _seenByInFlight); // what arrived while it ran is still waiting
                 _diverged = false;
                 _detached = false;
                 if (Notice?.Kind != ExternalChangeKind.Deleted)
@@ -402,6 +420,7 @@ public sealed class DocumentChangeStateMachine
         if (Notice is { } notice && notice.Allows(ExternalChangeActions.KeepMine))
         {
             _diverged = true;
+            ChangesSeen = 0;
             _pending = null;
             _reloadDueAt = null;
             SetNotice(null, effects);
@@ -417,6 +436,7 @@ public sealed class DocumentChangeStateMachine
         if (Notice is { } notice && notice.Allows(ExternalChangeActions.KeepOpenAsUnsaved))
         {
             _detached = true;
+            ChangesSeen = 0;
             SetNotice(null, effects);
         }
 
@@ -434,6 +454,7 @@ public sealed class DocumentChangeStateMachine
                 _diverged = true;
             }
 
+            ChangesSeen = 0;
             SetNotice(null, effects);
         }
 
@@ -504,6 +525,7 @@ public sealed class DocumentChangeStateMachine
             _diverged = false;
             _detached = false;
             _retries = 0;
+            ChangesSeen = 0;
             SetNotice(null, effects);
             effects.Add(new DiskAdopted(content));
             return;
@@ -563,6 +585,7 @@ public sealed class DocumentChangeStateMachine
     {
         _inFlight = content;
         _inFlightExplicit = explicitReload;
+        _seenByInFlight = ChangesSeen;
         _lastReloadAt = now;
         ReloadsRequested++;
         effects.Add(new ReloadRequested(content, explicitReload));

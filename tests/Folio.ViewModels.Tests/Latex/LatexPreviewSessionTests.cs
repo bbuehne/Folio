@@ -591,6 +591,111 @@ public sealed class LatexPreviewSessionTests : IDisposable
         Assert.Equal(new PdfPosition(4, 0.5, 0), session.PdfState.Restore);
     }
 
+    /// <summary>A tab that shows revision 1 and is on hold (ADR 0872).</summary>
+    private async Task<(LatexPreviewSession Session, FakeBuild Build)> OnHoldAsync()
+    {
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        FakeBuild build = _builds.Opened[0];
+        build.Complete(Success([1]));
+        await WaitForPdfAsync(1);
+        session.Tab.SetHold(true);
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
+        return (session, build);
+    }
+
+    private static readonly LatexCompileProgress Running = new(LatexCompilePhase.Compiling, "Compiling");
+
+    [Fact]
+    public async Task On_hold_a_compile_for_an_outside_change_leaves_the_pdf_and_resume_shows_the_newest()
+    {
+        (LatexPreviewSession session, FakeBuild build) = await OnHoldAsync();
+        Assert.NotNull(session.GetCompiledPdf().Pdf);
+        for (byte i = 2; i <= 4; i++)
+        {
+            build.RaiseProgress(Running);
+            Assert.False(session.IsBuilding);
+            build.Complete(Success([i]));
+        }
+
+        Assert.Equal(1, session.PdfState.Revision);
+        Assert.Equal([1], session.GetPdfBytes(1));
+        Assert.Equal("On hold: the files changed since this PDF was compiled.", session.StatusText);
+        Assert.Equal("LaTeX: on hold", session.Tab.LatexStatusDisplay);
+        Assert.Null(session.GetCompiledPdf().Pdf); // export and print never take an older PDF for the current one
+        Assert.Contains("on hold", session.GetCompiledPdf().Unavailable, StringComparison.Ordinal);
+
+        session.Tab.SetHold(false);
+        await WaitForPdfAsync(2);
+        Assert.Equal([4], session.GetPdfBytes(2));
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
+        Assert.NotNull(session.GetCompiledPdf().Pdf);
+    }
+
+    [Fact]
+    public async Task On_hold_a_failed_outside_compile_is_told_only_after_resume()
+    {
+        (LatexPreviewSession session, FakeBuild build) = await OnHoldAsync();
+        build.Complete(Result(LatexCompileStatus.Failed, null, "The compile failed.", Error(MainPath, 3, "Undefined control sequence")));
+        Assert.Equal(0, session.ErrorCount);
+        Assert.False(session.IsStale);
+        session.Tab.SetHold(false);
+        Assert.Equal(1, session.ErrorCount);
+        Assert.Equal(LatexViewStatus.Failed, session.Status);
+        Assert.True(session.IsStale);
+    }
+
+    [Fact]
+    public async Task Ending_the_hold_while_a_compile_runs_waits_for_that_one()
+    {
+        (LatexPreviewSession session, FakeBuild build) = await OnHoldAsync();
+        build.Complete(Success([2]));
+        build.RaiseProgress(Running);
+        session.Tab.SetHold(false);
+        Assert.Equal(LatexViewStatus.Waiting, session.Status);
+        Assert.Equal(1, session.PdfState.Revision);
+        build.Complete(Success([3]));
+        await WaitForPdfAsync(2);
+        Assert.Equal([3], session.GetPdfBytes(2));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task On_hold_the_users_own_save_or_build_shows_its_pdf(bool save)
+    {
+        (LatexPreviewSession session, FakeBuild build) = await OnHoldAsync();
+        if (save)
+        {
+            session.Tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "% mine\n")]);
+            Assert.True(await session.Tab.SaveAsync(TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            session.BuildCommand.Execute(null);
+        }
+
+        build.RaiseProgress(Running);
+        Assert.True(session.IsBuilding);
+        build.Complete(Success([2]));
+        await WaitForPdfAsync(2);
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
+        Assert.True(session.Tab.IsOnHold);
+
+        build.Complete(Success([3])); // the next one is an outside change again
+        Assert.Equal(2, session.PdfState.Revision);
+        Assert.Equal("On hold: the files changed since this PDF was compiled.", session.StatusText);
+    }
+
+    [Fact]
+    public async Task On_hold_the_first_pdf_is_still_shown()
+    {
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        session.Tab.SetHold(true);
+        _builds.Opened[0].Complete(Success([1]));
+        await WaitForPdfAsync(1);
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
+    }
+
     [Fact]
     public async Task A_position_from_an_older_revision_is_ignored()
     {

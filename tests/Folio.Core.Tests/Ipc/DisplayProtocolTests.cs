@@ -77,7 +77,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
         DisplayTab untitled = FakeDisplay.Tab with
         {
             Path = null, Title = "Untitled-1", WindowNumber = 2, IsActive = false, ViewMode = DisplayViewMode.Raw,
-            AvailableViewModes = [DisplayViewMode.Raw], Format = "text", HasUnsavedChanges = true,
+            AvailableViewModes = [DisplayViewMode.Raw], Format = "text", HasUnsavedChanges = true, UpdatesOnHold = true,
         };
         _display.Tabs = [FakeDisplay.Tab, untitled];
 

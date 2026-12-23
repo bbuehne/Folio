@@ -93,6 +93,7 @@ public sealed class FolioMcpToolsTests
         Assert.Equal(Notes, json.GetProperty("tab").GetProperty("path").GetString());
         Assert.Equal("rendered", json.GetProperty("tab").GetProperty("view").GetString());
         Assert.False(json.GetProperty("tab").GetProperty("unsaved_changes").GetBoolean());
+        Assert.False(json.GetProperty("tab").GetProperty("updates_on_hold").GetBoolean());
         Assert.False(json.GetProperty("already_open").GetBoolean());
         Assert.Equal("complete", json.GetProperty("render").GetString());
     }

@@ -483,7 +483,7 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
     private void UpdateOpenState(ActivityRowViewModel row)
     {
         DocumentTabViewModel? tab = _host.FindOpenTab(row.FullPath);
-        row.SetOpenState(tab is not null, tab?.History is not null, tab?.WatchMode);
+        row.SetOpenState(tab is not null, tab?.History is not null, tab?.WatchMode, tab?.IsOnHold ?? false);
     }
 
     private bool Matches(ActivityRowViewModel row) =>

@@ -182,7 +182,7 @@ public sealed class ProblemsPanelTests(WpfUiThread ui) : IDisposable
         Assert.Contains("Window.IsProblemsPanelOpen", (string)item.Attribute("IsChecked")!, StringComparison.Ordinal);
 
         XElement panel = main.Descendants().Single(e => e.Name.LocalName == "ProblemsPanel");
-        Assert.Equal("4", (string)panel.Attribute("Grid.Column")!);
+        Assert.Equal("5", (string)panel.Attribute("Grid.Column")!); // one further since the Comments panel (ADR 0869)
         Assert.Contains("Window.Problems", (string)panel.Attribute("DataContext")!, StringComparison.Ordinal);
         Assert.Contains("IsProblemsPanelOpen", (string)panel.Attribute("Visibility")!, StringComparison.Ordinal);
         // In the element tree after the Activity panel and before the Inbox, so Tab and F6 reach it in drawn order.

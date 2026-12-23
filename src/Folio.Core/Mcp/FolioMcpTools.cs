@@ -154,8 +154,8 @@ public sealed partial class FolioMcpTools
         Define(
             "list_tabs",
             "List open tabs",
-            "Lists the tabs open in Folio, window by window: path, title, view mode, format, whether it is the selected tab and " +
-            "whether it has unsaved changes. Does not start Folio; when it is not running the list is empty.",
+            "Lists the tabs open in Folio, window by window: path, title, view mode, format, whether it is the selected tab, " +
+            "whether it has unsaved changes and whether the user put updates on hold (the tab may then show an older version than the file). Does not start Folio; when it is not running the list is empty.",
             """
             {
               "type": "object",
@@ -533,6 +533,7 @@ public sealed partial class FolioMcpTools
         w.WriteString("format", tab.Format);
         w.WriteBoolean("unsaved_changes", tab.HasUnsavedChanges);
         w.WriteBoolean("read_only", tab.IsReadOnly);
+        w.WriteBoolean("updates_on_hold", tab.UpdatesOnHold);
         w.WriteEndObject();
     }
 

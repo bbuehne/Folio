@@ -146,9 +146,10 @@ internal sealed class DisplayHost : IDisplayHandler
                 MainWindow view = shell.Windows.FindView(window) ?? throw new DisplayException("The window has no view.");
                 RenderWaitOutcome wait = await WaitRenderedAsync(view, window, tab, timeout, cancellationToken).ConfigureAwait(true);
                 RenderReport report = await tab.RenderReportAsync(cancellationToken).ConfigureAwait(true);
-                if (wait == RenderWaitOutcome.NotWaited && window.ActiveTab != tab && report.Note is null)
+                if (wait == RenderWaitOutcome.NotWaited && window.ActiveTab != tab && (report.Note is null || tab.ExternalChange.HasNewerVersionOnDisk))
                 {
-                    report = report with { Note = "The tab is not the selected tab of its window, so its preview may be out of date. Use open to select it first." };
+                    const string NotSelected = "The tab is not the selected tab of its window, so its preview may be out of date. Use open to select it first.";
+                    report = report with { Note = report.Note is null ? NotSelected : report.Note + " " + NotSelected };
                 }
 
                 return new DisplayRenderReport(Describe(shell.App, window, tab), wait, report);
@@ -466,7 +467,8 @@ internal sealed class DisplayHost : IDisplayHandler
             _ => "text",
         },
         tab.IsDirty,
-        tab.IsReadOnly);
+        tab.IsReadOnly,
+        tab.IsOnHold);
 
     private static DisplayViewMode ToDisplay(ViewMode mode) => mode switch
     {

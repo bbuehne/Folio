@@ -52,7 +52,7 @@ public sealed partial class MenuStructureTests
         ]),
         ("Menu_Changes", "_Changes",
         [
-            ">Menu_Changes_WatchMode", "|",
+            ">Menu_Changes_WatchMode", "view.holdUpdates", "|",
             "view.followChanges", "view.followEnd", "|",
             "view.nextChange", "view.previousChange", "view.clearChangeMarks", "view.showWhatChanged",
         ]),

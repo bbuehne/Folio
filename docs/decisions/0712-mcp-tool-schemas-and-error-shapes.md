@@ -27,7 +27,8 @@ A comment is `{id, status, resolved_by?, text, time, quote, quote_shortened?, st
 uncertain?, replies[{by, name?, text, time}], older_replies_omitted?}`: `status` is `open` or `resolved`, `state` is `found`, `changed` or `lost`
 (absent with `no_places`), `by` and `resolved_by` are `person` or `agent`. These two tools do not need a running Folio.
 
-`tab` is `{path, title, window_id, window, selected, view, views[], format, unsaved_changes, read_only}`. `render` is
+`tab` is `{path, title, window_id, window, selected, view, views[], format, unsaved_changes, read_only,
+updates_on_hold}` (`updates_on_hold` since ADR 0872). `render` is
 `complete`, `timeout` or `not_waited`.
 
 - **Strict arguments.** Unknown properties, wrong JSON types (a line given as `"3"` or `1.5`), out-of-range numbers and

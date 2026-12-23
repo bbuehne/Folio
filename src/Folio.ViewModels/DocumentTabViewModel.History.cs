@@ -134,6 +134,18 @@ public sealed partial class DocumentTabViewModel
             return "Local history is not available for this tab.";
         }
 
+        if (IsOnHold && ExternalChange.HasNewerVersionOnDisk)
+        {
+            // The last outside write is not in the text yet (ADR 0872): compare with what is on disk, as the bar's button does.
+            if (ExternalChange.ShowChangesCommand.CanExecute(null))
+            {
+                await ExternalChange.ShowChangesCommand.ExecuteAsync(null).ConfigureAwait(true);
+                return string.Empty;
+            }
+
+            return ExternalChange.Message ?? string.Empty;
+        }
+
         OutsideWrite write = await OutsideWrite.FindAsync(capture, path).ConfigureAwait(true);
         if (!isWanted())
         {

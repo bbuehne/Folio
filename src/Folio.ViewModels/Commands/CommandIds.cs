@@ -138,6 +138,9 @@ public static class CommandIds
     /// <summary>Set the active tab's watch mode to Static: the file is not watched (ADR 0838).</summary>
     public const string ViewWatchStatic = "view.watchStatic";
 
+    /// <summary>Turn Hold updates on or off for the active tab: keep the shown text while the file changes (ADR 0872).</summary>
+    public const string ViewHoldUpdates = "view.holdUpdates";
+
     /// <summary>Turn Follow end on or off for the active tab: keep the end of a growing file in view (ADR 0846).</summary>
     public const string ViewFollowEnd = "view.followEnd";
 

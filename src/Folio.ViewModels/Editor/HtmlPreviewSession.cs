@@ -453,7 +453,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
                 }
 
                 break;
-            case nameof(DocumentTabViewModel.WatchMode):
+            case nameof(DocumentTabViewModel.EffectiveWatchMode):
                 OnWatchModeChanged();
                 break;
             case nameof(DocumentTabViewModel.EffectiveZoom):

@@ -215,6 +215,7 @@ public sealed class DisplayEndpoint
         Format = tab.Format,
         HasUnsavedChanges = tab.HasUnsavedChanges,
         IsReadOnly = tab.IsReadOnly,
+        UpdatesOnHold = tab.UpdatesOnHold,
     };
 
     /// <exception cref="IpcProtocolException">A view mode is not a known wire name.</exception>
@@ -228,7 +229,8 @@ public sealed class DisplayEndpoint
         [.. tab.AvailableViewModes.Select(ParseMode)],
         tab.Format,
         tab.HasUnsavedChanges,
-        tab.IsReadOnly);
+        tab.IsReadOnly,
+        tab.UpdatesOnHold);
 
     internal static RenderReportBodyPayload ToWire(RenderReport report) => new()
     {

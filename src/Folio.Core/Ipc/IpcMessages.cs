@@ -216,6 +216,9 @@ internal sealed class DisplayTabPayload
     public required bool HasUnsavedChanges { get; init; }
 
     public required bool IsReadOnly { get; init; }
+
+    /// <summary>Added by ADR 0872; not required, so a peer without it still works (then false).</summary>
+    public bool UpdatesOnHold { get; init; }
 }
 
 internal sealed class DisplayOpenedPayload

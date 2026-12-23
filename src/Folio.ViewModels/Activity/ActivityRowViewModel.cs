@@ -42,6 +42,7 @@ public sealed class ActivityRowViewModel : ObservableObject
     private bool _isOpenInTab;
     private bool _canShowChanges;
     private WatchMode? _tabWatchMode;
+    private bool _tabOnHold; // ADR 0872
     private string _timeText = string.Empty;
 
     internal ActivityRowViewModel(ActivityFeedViewModel feed, string fullPath, string relativePath)
@@ -115,7 +116,7 @@ public sealed class ActivityRowViewModel : ObservableObject
     public WatchMode? TabWatchMode => _tabWatchMode;
 
     /// <summary>"Tab: Live" for a file open in a tab, empty otherwise (the row's subtle mode line; the accessible name already carries the full words).</summary>
-    public string WatchModeText => _tabWatchMode is { } mode ? $"Tab: {DocumentTabViewModel.LabelFor(mode)}" : string.Empty;
+    public string WatchModeText => _tabWatchMode is { } mode ? $"Tab: {DocumentTabViewModel.LabelFor(mode)}{(_tabOnHold ? ", on hold" : string.Empty)}" : string.Empty;
 
     /// <summary>"Go to tab" for an open file, "Open" otherwise: the panel's label for <see cref="OpenCommand"/>.</summary>
     public string OpenText => _isOpenInTab ? "Go to tab" : "Open";
@@ -148,7 +149,7 @@ public sealed class ActivityRowViewModel : ObservableObject
         TimeText,
         SizeText,
         _isOpenInTab ? "open in a tab" : string.Empty,
-        _tabWatchMode is { } mode ? DocumentTabViewModel.DescribeWatchMode(mode) : string.Empty,
+        _tabWatchMode is { } mode ? DocumentTabViewModel.DescribeWatchMode(mode, _tabOnHold) : string.Empty,
     }.Where(s => s.Length > 0));
 
     /// <summary>Open the file in a tab, or go to its tab.</summary>
@@ -200,11 +201,11 @@ public sealed class ActivityRowViewModel : ObservableObject
         OnPropertyChanged(nameof(AccessibleName));
     }
 
-    internal void SetOpenState(bool isOpenInTab, bool canShowChanges, WatchMode? tabWatchMode = null)
+    internal void SetOpenState(bool isOpenInTab, bool canShowChanges, WatchMode? tabWatchMode = null, bool tabOnHold = false)
     {
         canShowChanges &= _kind != ActivityKind.Deleted;
         tabWatchMode = isOpenInTab ? tabWatchMode : null;
-        if (_isOpenInTab == isOpenInTab && _canShowChanges == canShowChanges && _tabWatchMode == tabWatchMode)
+        if (_isOpenInTab == isOpenInTab && _canShowChanges == canShowChanges && _tabWatchMode == tabWatchMode && _tabOnHold == tabOnHold)
         {
             return;
         }
@@ -212,6 +213,7 @@ public sealed class ActivityRowViewModel : ObservableObject
         _isOpenInTab = isOpenInTab;
         _canShowChanges = canShowChanges;
         _tabWatchMode = tabWatchMode;
+        _tabOnHold = tabOnHold;
         OnPropertyChanged(nameof(TabWatchMode));
         OnPropertyChanged(nameof(WatchModeText));
         OnPropertyChanged(nameof(IsOpenInTab));

@@ -119,6 +119,35 @@ public sealed class ExternalChangeBannerTests
     }
 
     [Fact]
+    public void On_hold_the_bar_is_shown_from_the_start_with_Resume_first_and_Resume_loads_and_hides_it()
+    {
+        Sta.Run(() =>
+        {
+            using var scene = new BannerScene("one\n");
+            scene.Build(dirty: false);
+            scene.Tab.SetHold(true);
+            ExternalChangeBanner banner = scene.ShowBanner("Light");
+
+            Assert.Equal(Visibility.Visible, banner.Visibility);
+            Assert.Equal(["Resume updates"], scene.VisibleButtonNames(banner));
+            Assert.Equal("Updates are on hold. No newer version of \"notes.md\" is waiting.", scene.TextOf(banner, "ExternalChangeMessage"));
+
+            scene.ExternalWrite("one\ntwo\n", FileChangeKind.Changed);
+            scene.WaitFor(() => scene.Tab.ExternalChange.HasNotice);
+            scene.Layout();
+            Assert.Equal(["Resume updates", "Reload", "Show changes", "Keep mine"], scene.VisibleButtonNames(banner));
+            Assert.Equal("Updates are on hold. \"notes.md\" changed on disk at least once.", scene.TextOf(banner, "ExternalChangeMessage"));
+            Assert.Equal("one\n", scene.Tab.Document.Text);
+
+            scene.Invoke(banner, "ExternalChange_Resume");
+            scene.WaitFor(() => scene.Tab.Document.Text == "one\ntwo\n");
+            scene.Layout();
+            Assert.False(scene.Tab.IsOnHold);
+            Assert.Equal(Visibility.Collapsed, banner.Visibility);
+        });
+    }
+
+    [Fact]
     public void An_unreadable_notice_offers_only_dismiss_and_dismiss_hides_the_bar()
     {
         Sta.Run(() =>

@@ -9,7 +9,7 @@
              AutomationProperties.HelpText="{Binding Detail}"
              AutomationProperties.LiveSetting="Polite">
     <!-- A non-modal info bar above the editor (SPEC 5.4, ADR 0360). DataContext: the tab's ExternalChangeViewModel.
-         The control's own Visibility follows HasNotice (set in code, the root cannot see its own resources). It never
+         The control's own Visibility follows ShowsBar: a notice, or updates on hold (ADR 0872; set in code, the root cannot see its own resources). It never
          takes focus when it appears. The kind is told apart by icon, wording and colour (never colour alone); every
          colour is a Fluent theme brush, so light, dark and high contrast follow the app theme. -->
     <UserControl.Resources>
@@ -24,6 +24,9 @@
             <Setter Property="Text" Value="&#xE946;" />
             <Setter Property="Foreground" Value="{DynamicResource SystemFillColorAttentionBrush}" />
             <Style.Triggers>
+                <DataTrigger Binding="{Binding IsOnHold}" Value="True">
+                    <Setter Property="Text" Value="&#xE769;" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="Diverged">
                     <Setter Property="Text" Value="&#xE7BA;" />
                     <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
@@ -44,6 +47,10 @@
             <Setter Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorAttentionBrush}" />
             <Style.Triggers>
+                <!-- On hold the bar is below the page, so its line is on top. -->
+                <DataTrigger Binding="{Binding IsOnHold}" Value="True">
+                    <Setter Property="BorderThickness" Value="0,1,0,0" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="Diverged">
                     <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
@@ -75,6 +82,12 @@
                            AutomationProperties.AutomationId="ExternalChangeDetail"
                            Visibility="{Binding Detail, Converter={StaticResource VisibleWhen}}" />
                 <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding ResumeCommand}"
+                            Content="Res_ume updates"
+                            AutomationProperties.AutomationId="ExternalChange_Resume"
+                            AutomationProperties.Name="Resume updates"
+                            ToolTip="Show the newest version and follow the file again. Unsaved changes are kept."
+                            Visibility="{Binding IsOnHold, Converter={StaticResource VisibleWhen}}" />
                     <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding ReloadCommand}"
                             Content="_Reload"
                             AutomationProperties.AutomationId="ExternalChange_Reload"

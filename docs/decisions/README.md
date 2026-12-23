@@ -338,6 +338,7 @@ Status meanings:
 | [0867](0867-folio-link-relays-the-docket-queue.md) | The folio-link mod relays the CC-Docket queue to the Inbox | Accepted (revisit) | 2026-12-22 |
 | [0868](0868-revert-single-changes-from-history.md) | One change can be put back from an older version, at any time | Accepted (revisit) | 2026-12-22 |
 | [0869](0869-review-comments-an-agent-can-read.md) | Review comments on a passage, which an agent can read and answer | Accepted (revisit) | 2026-12-23 |
+| [0872](0872-hold-updates-while-reading.md) | A tab can hold updates while you read | Accepted (revisit) | 2026-12-23 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

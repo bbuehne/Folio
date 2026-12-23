@@ -162,6 +162,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private int _pageCount;
     private bool _saveBuildPending;
     private bool _newerCompile;     // a compile started after the newest result: that result is not current any more
+    private bool _userBuild;        // the user asked for the compile under way (saved, Build, Reload): shown on hold too
+    private bool _heldCompile;      // on hold: a compile for a change by another program runs, or its result waits (ADR 0872)
+    private LatexCompileResult? _heldResult; // on hold: the newest result that is not shown yet
     private double _zoom;
     private bool _dark;
     private string _emptyNote = NoteFor(default); // NoPdfNote for the web thread (written on the UI thread)
@@ -449,6 +452,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                     : "The compile failed, so there is no PDF. The problems are listed below the PDF view.");
         }
 
+        if (_heldCompile)
+        {
+            return LatexCompiledPdf.None("Updates are on hold and the files changed since this PDF was compiled. Choose Resume updates, or Build, and try again.");
+        }
+
         if (_saveBuildPending)
         {
             return LatexCompiledPdf.None("The document was saved and is about to compile. Try again when the compile has finished.");
@@ -665,7 +673,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     /// <summary>True when <paramref name="path"/> may differ from what the PDF was made from: unsaved edits, a change on disk, a failed newer compile.</summary>
     private bool OutOfDate(string path)
     {
-        if (IsStale || _saveBuildPending || Status is LatexViewStatus.Compiling or LatexViewStatus.Waiting)
+        if (IsStale || _saveBuildPending || _heldCompile || Status is LatexViewStatus.Compiling or LatexViewStatus.Waiting)
         {
             return true;
         }
@@ -743,6 +751,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         _newerCompile = true;
+        _userBuild = true;
+        _heldCompile = false;
+        _heldResult = null;
         _build.RequestBuild(LatexBuildTrigger.Manual);
         SetStatus(LatexViewStatus.Waiting, "Compiling…");
     }
@@ -920,6 +931,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     {
         _saveBuildPending = false;
         _newerCompile = false;
+        _userBuild = false;
+        _heldCompile = false;
+        _heldResult = null;
         _savedWhileOpening = false;
         _buildOpening++;
         _buildPath = null;
@@ -942,6 +956,13 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         _newerCompile = true;
+        if (HoldsResults)
+        {
+            _heldCompile = true;
+            ShowHoldStatus();
+            return;
+        }
+
         PackagesDownloaded = progress.FilesDownloaded;
         string text = progress.Phase switch
         {
@@ -960,9 +981,64 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         {
             _saveBuildPending &= result.SourcesChanged; // then the saved text may not be in it; another compile follows
             _newerCompile = false;
+            if (HoldsResults)
+            {
+                _heldCompile = true;
+                _heldResult = result;
+                ShowHoldStatus();
+                return;
+            }
+
+            _userBuild &= result.SourcesChanged; // likewise: the compile that follows still belongs to what the user asked for
             Apply(result);
         }
     });
+
+    /// <summary>
+    /// True while the tab is on hold (ADR 0872) and shows a PDF: a compile the user did not ask for must not change it. The first
+    /// PDF of a tab is always shown, since there is nothing to keep still yet.
+    /// </summary>
+    private bool HoldsResults => _tab.IsOnHold && HasPdf && !_userBuild;
+
+    private void ShowHoldStatus() => SetStatus(
+        Status == LatexViewStatus.Failed ? LatexViewStatus.Failed : LatexViewStatus.Succeeded,
+        "On hold: the files changed since this PDF was compiled.");
+
+    private void OnHoldChanged()
+    {
+        if (_disposed || _build is null)
+        {
+            return;
+        }
+
+        if (HoldsResults)
+        {
+            if (IsBuilding)
+            {
+                _heldCompile = true; // the compile under way is for a change that came before the hold; its PDF would still move the page
+                ShowHoldStatus();
+            }
+
+            return;
+        }
+
+        if (_tab.IsOnHold || !_heldCompile)
+        {
+            return;
+        }
+
+        LatexCompileResult? held = _heldResult;
+        _heldCompile = false;
+        _heldResult = null;
+        if (_newerCompile || held is null)
+        {
+            SetStatus(LatexViewStatus.Waiting, "Compiling…"); // the compile under way brings the newest version
+        }
+        else
+        {
+            Apply(held);
+        }
+    }
 
     /// <summary>Shows a finished compile: its diagnostics, its status, and for a success its PDF (read first, off the UI thread).</summary>
     private void Apply(LatexCompileResult result)
@@ -1055,6 +1131,10 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             // Shown, but not as current: export and print wait for the compile that follows (folio-5xd.1).
             SetStatus(LatexViewStatus.Compiling, "The files changed. Compiling again…");
         }
+        else if (_heldCompile)
+        {
+            ShowHoldStatus(); // this PDF was being read when the next compile was held back
+        }
         else if (!_newerCompile) // else the status is already that of the compile now running
         {
             string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
@@ -1098,6 +1178,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         LatexViewStatus.DownloadingEngine => "LaTeX: downloading Tectonic…",
         LatexViewStatus.EngineFailed => "LaTeX: Tectonic download failed",
         LatexViewStatus.Waiting or LatexViewStatus.Compiling => "LaTeX: compiling…",
+        LatexViewStatus.Succeeded when _heldCompile => "LaTeX: on hold",
         LatexViewStatus.Succeeded => WarningCount > 0 ? $"LaTeX: compiled, {Count(WarningCount, "warning")}" : "LaTeX: compiled",
         LatexViewStatus.Failed => ErrorCount > 0 ? $"LaTeX: {Count(ErrorCount, "error")}" : "LaTeX: compile failed",
         _ => string.Empty,
@@ -1141,6 +1222,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                 }
 
                 break;
+            case nameof(DocumentTabViewModel.IsOnHold):
+                OnHoldChanged();
+                break;
             case nameof(DocumentTabViewModel.EffectiveZoom):
                 Volatile.Write(ref _zoom, _tab.EffectiveZoom);
                 ZoomChanged?.Invoke(this, _tab.EffectiveZoom);
@@ -1162,6 +1246,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                 {
                     // Until that compile reports, the PDF in memory may not match the saved file: export and print wait (ADR 0830).
                     _saveBuildPending = true;
+                    _userBuild = true;
+                    _heldCompile = false;
+                    _heldResult = null;
                     build.RequestBuild(LatexBuildTrigger.Saved);
                 }
                 else if (_buildPath is not null)
@@ -1170,6 +1257,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                     _savedWhileOpening = true;
                 }
 
+                break;
+            case Folio.ViewModels.DocumentChangeCause.ExternalReload when _tab.IsOnHold:
+                Build(); // Reload in the bar: the user wants the newest version, so its PDF too (ADR 0872)
                 break;
             case Folio.ViewModels.DocumentChangeCause.SavedAs:
                 Evaluate("saved as");

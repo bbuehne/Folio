@@ -66,6 +66,30 @@ public sealed class CommentsFollowTests : IDisposable
         await Until(() => tab.Comments.Open.Count == 1, "the comment");
     }
 
+    [Fact]
+    public async Task On_a_tab_that_holds_updates_the_places_stay_with_the_shown_text()
+    {
+        const string text = "The first line opens the document.\nThe second line is the one to comment on.\nThe third line closes the document.\n";
+        string path = _t.Temp.Write("a.md", text);
+        using var monitor = new FileChangeMonitor();
+        _t.App.AttachChangeMonitor(monitor);
+        _t.App.AttachComments(new CommentStore(_t.Temp.File("comments")));
+        CommentAnchor anchor = CommentAnchors.Create(text, new CommentRange(2, 1, 2, 42))!;
+        await _t.App.Comments!.Store.AddAsync(path, anchor, "hello", [], TestToken.Ct);
+        DocumentTabViewModel tab = (await _t.App.NewWindow().OpenDocumentAsync(path, TestToken.Ct)).Tab!;
+        await tab.Comments.WhenIdleAsync();
+        Assert.Equal("Line 2", Assert.Single(tab.Comments.Open).StateText);
+
+        tab.SetHold(true);
+        await File.WriteAllTextAsync(path, "A new line.\n" + text, TestToken.Ct);
+        await Until(() => tab.ExternalChange.HasNotice, "the waiting change");
+        await tab.Comments.WhenIdleAsync();
+        Assert.Equal("Line 2", Assert.Single(tab.Comments.Open).StateText);
+
+        tab.SetHold(false);
+        await Until(() => tab.Comments.Open.Single().StateText == "Line 3", "the place in the newest version");
+    }
+
     private static async Task Until(Func<bool> condition, string what)
     {
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);

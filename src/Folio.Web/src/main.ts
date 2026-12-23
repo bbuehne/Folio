@@ -29,6 +29,7 @@ import { HistoryView } from './history/versionView';
 import { RenderedVersion } from './history/renderedVersion';
 import { WhatChanged } from './editor/whatChanged';
 import { initMonaco } from './editor/monacoSetup';
+import { takenByEditor } from './editor/takenByEditor';
 import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
@@ -571,7 +572,7 @@ window.addEventListener(
   { capture: true },
 );
 const clearMarksOnEscape = (e: KeyboardEvent): void => {
-  if (e.defaultPrevented || e.isComposing || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (takenByEditor(e) || e.isComposing || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   if (session.clearChangeMarks()) {
     e.preventDefault();
     e.stopPropagation();

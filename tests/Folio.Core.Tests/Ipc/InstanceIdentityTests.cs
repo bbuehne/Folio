@@ -8,7 +8,7 @@ public sealed class InstanceIdentityTests
 {
     private const string Sid = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 
-    private static AppPaths Default() => AppPaths.Resolve(null, _ => null, folder => folder switch
+    private static AppPaths Default() => AppPaths.Resolve(mac: false, null, _ => null, folder => folder switch
     {
         Environment.SpecialFolder.ApplicationData => @"C:\Users\u\AppData\Roaming",
         Environment.SpecialFolder.LocalApplicationData => @"C:\Users\u\AppData\Local",

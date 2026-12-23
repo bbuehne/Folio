@@ -28,6 +28,7 @@ import { BridgeRequestError } from '../bridge/client';
 import { hunkAtLine, hunkLine, stepHunk, type LineChange } from '../editor/diffHunks';
 import { keepLeftSideWrap } from '../editor/diffWrap';
 import type { Monaco } from '../editor/monacoSetup';
+import { takenByEditor } from '../editor/takenByEditor';
 import { exceedsUtf8Bytes } from '../render/preview';
 import type { ViewLayout } from '../views/viewLayout';
 import type { RenderedVersionPort } from './renderedVersion';
@@ -556,8 +557,8 @@ export class HistoryView {
   };
 
   readonly #onKeyDown = (e: KeyboardEvent): void => {
-    // Monaco handles its own Escape first (the find widget) and marks it handled.
-    if (e.defaultPrevented || e.isComposing) return;
+    // Monaco handles its own Escape first (the find widget).
+    if (takenByEditor(e) || e.isComposing) return;
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();

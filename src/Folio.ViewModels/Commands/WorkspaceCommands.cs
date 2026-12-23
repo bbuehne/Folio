@@ -265,6 +265,17 @@ internal static class WorkspaceCommands
         RegisterWatchMode(registry, CommandIds.ViewWatchMonitored, "Watch for Changes: Monitored", Core.Changes.WatchMode.Monitored, Active);
         RegisterWatchMode(registry, CommandIds.ViewWatchStatic, "Watch for Changes: Static", Core.Changes.WatchMode.Static, Active);
 
+        // Hold updates (folio-d64.4, ADR 0872): a per-tab toggle on top of Live. Enabled in Live tabs only: Monitored and Static tabs
+        // never move by themselves. No gesture, like the watch modes: it is not repeated often enough for one of the few free chords.
+        registry.Register(new FolioCommand(CommandIds.ViewHoldUpdates, "Hold Updates", View, null,
+            (_, _) =>
+            {
+                DocumentTabViewModel tab = Active()!;
+                tab.SetHold(!tab.IsOnHold);
+                return Task.CompletedTask;
+            },
+            () => Active() is { CanHoldUpdates: true }));
+
         // Follow end (folio-a0n.3, ADR 0846): a per-tab toggle, on by default for .log files. No gesture, like the watch modes.
         registry.Register(new FolioCommand(CommandIds.ViewFollowEnd, "Follow End", View, null,
             (_, _) =>

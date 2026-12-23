@@ -1010,7 +1010,8 @@ public sealed class WindowViewModel : ObservableObject
             or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.AvailableViewModes)
             or nameof(DocumentTabViewModel.CanSave) or nameof(DocumentTabViewModel.CanSaveAs)
             or nameof(DocumentTabViewModel.CanRevert) or nameof(DocumentTabViewModel.CanChangeLineEndings)
-            or nameof(DocumentTabViewModel.CanChangeEncoding) or nameof(DocumentTabViewModel.CanReopenWithEncoding))
+            or nameof(DocumentTabViewModel.CanChangeEncoding) or nameof(DocumentTabViewModel.CanReopenWithEncoding)
+            or nameof(DocumentTabViewModel.WatchMode)) // Hold updates is for Live tabs only (ADR 0872)
         {
             RaiseStateChanged();
         }

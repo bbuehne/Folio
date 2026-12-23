@@ -26,10 +26,10 @@ public sealed record FollowSwitchedEventArgs(DocumentTabViewModel Tab, string Pa
 {
     /// <summary>
     /// True when the page should go to the first change mark of the outside write (ADR 0834) once it shows the document: the tab was
-    /// already open and is <see cref="WatchMode.Live"/>, so the write was applied to it as a reload with marks. A Monitored tab was
+    /// already open and is <see cref="WatchMode.Live"/>, so the write was applied to it as a reload with marks. A Monitored tab, or one on hold (ADR 0872), was
     /// not reloaded (its notice is there, ADR 0838), so it has no new marks to go to.
     /// </summary>
-    public bool GoToFirstChangeMark => !OpenedNewTab && Tab.WatchMode == WatchMode.Live;
+    public bool GoToFirstChangeMark => !OpenedNewTab && Tab.EffectiveWatchMode == WatchMode.Live;
 }
 
 /// <summary>
@@ -48,6 +48,8 @@ public sealed record FollowSwitchedEventArgs(DocumentTabViewModel Tab, string Pa
 /// </list>
 /// <para>Watch modes (ADR 0838): a file whose tab is <see cref="WatchMode.Static"/> is never switched to (the user asked not to follow
 /// it); a <see cref="WatchMode.Monitored"/> tab may be selected but follow never reloads it (its notice is there).</para>
+/// <para>While the window's shown tab is on hold (ADR 0872) the user is reading it: nothing is switched to, and a write that came
+/// meanwhile is dropped, so ending the hold shows that tab's own newest text and not another file.</para>
 /// <para>Files open in another window are not switched to (that window's selection is the user's there). A file that is not open is
 /// opened only when Folio knows its format (<see cref="FormatInfo.IsKnownExtension"/>), so an agent's build output or images never
 /// open tabs. UI thread only; the timer's callback is posted through <see cref="IUiDispatcher"/>.</para>
@@ -196,6 +198,14 @@ public sealed class FollowModeViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (_host.ActiveTab is { IsOnHold: true })
+        {
+            _pending = null;
+            DisarmTimer();
+            OnPropertyChanged(nameof(HasPendingSwitch));
+            return;
+        }
+
         DateTimeOffset now = _time.GetUtcNow();
         DateTimeOffset allowed = AllowedAt();
         if (now < allowed)
@@ -252,6 +262,11 @@ public sealed class FollowModeViewModel : ObservableObject, IDisposable
             if (generation != _generation || !_isOn || _disposed)
             {
                 return; // turned off (or the folder closed) while it opened: the tab stays, nothing is switched to
+            }
+
+            if (_host.ActiveTab is { IsOnHold: true })
+            {
+                return; // put on hold while it opened: the tab stays in the background
             }
 
             if (_time.GetUtcNow() < AllowedAt())

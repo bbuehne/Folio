@@ -178,6 +178,22 @@ public sealed class HtmlServedFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task On_hold_a_changed_data_file_waits_and_ending_the_hold_loads_it()
+    {
+        DocumentTabViewModel tab = await StartAsync();
+        Serve(Css);
+        _watcher.Raise(Css);
+        tab.SetHold(true); // also stops the reload that was about to happen (ADR 0872)
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, Session.State.Revision);
+        Assert.NotNull(Session.Notice);
+
+        tab.SetHold(false);
+        Assert.Equal(2, Session.State.Revision);
+        Assert.Null(Session.Notice);
+    }
+
+    [Fact]
     public async Task Static_with_a_reload_waiting_keeps_the_change_as_the_notice()
     {
         DocumentTabViewModel tab = await StartAsync();

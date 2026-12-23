@@ -358,6 +358,56 @@ public sealed class ActivityFeedWindowTests : IDisposable
     }
 
     [Fact]
+    public async Task While_the_shown_tab_is_on_hold_follow_switches_to_nothing_and_drops_the_write()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        window.ActiveTab = a;
+        a.SetHold(true);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        window.ActivityFeed.Follow.IsOn = true;
+
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        await AgentAsync(b.FilePath!);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Same(a, window.ActiveTab);
+        Assert.False(window.ActivityFeed.Follow.HasPendingSwitch);
+        ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows, r => r.Name == "b.md");
+        Assert.Equal("Tab: Live", row.WatchModeText);
+
+        a.SetHold(false);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Same(a, window.ActiveTab); // the write that came during the hold does not switch later
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Same(b, window.ActiveTab);
+
+        b.SetHold(true);
+        Assert.Equal("Tab: Live, on hold", row.WatchModeText);
+        Assert.Contains("on hold", row.AccessibleName, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Follow_may_select_a_background_tab_on_hold_but_does_not_look_for_marks_in_it()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        b.SetHold(true);
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        int marks = 0;
+        b.EditorActionRequested += (_, _) => marks++;
+        window.ActivityFeed.Follow.IsOn = true;
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Same(b, window.ActiveTab);
+        Assert.True(b.IsOnHold);
+        Assert.Equal(0, marks);
+    }
+
+    [Fact]
     public async Task The_pages_report_of_the_user_s_input_holds_follow_mode_like_scrolling_does()
     {
         WindowViewModel window = await OpenFolderAsync();

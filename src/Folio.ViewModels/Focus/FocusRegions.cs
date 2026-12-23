@@ -263,7 +263,7 @@ public static class FocusRegions
             FindInFiles = window.FindInFiles.IsOpen,
             FolderTree = window.ShowsWorkspaceTree,
             TabStrip = window.Tabs.Count > 0,
-            ChangeBanner = tab?.ExternalChange.HasNotice ?? false,
+            ChangeBanner = tab?.ExternalChange.ShowsBar ?? false,
             PageRegions = pageRegions,
             HtmlView = htmlView,
             History = tab?.IsHistoryPanelOpen ?? false,

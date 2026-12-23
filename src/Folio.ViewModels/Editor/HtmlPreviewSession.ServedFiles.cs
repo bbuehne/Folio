@@ -15,6 +15,7 @@ namespace Folio.ViewModels.Editor;
 /// <item><b>Monitored</b>: nothing reloads; the view's notice says which file changed, and Reload shows it. The document's own
 /// "Changed on disk" banner is not used: its Reload, Show changes and Keep mine are about the document's text, which did not change.</item>
 /// <item><b>Static</b>: nothing is watched.</item>
+/// <item>A Live tab on hold (ADR 0872) behaves as Monitored.</item>
 /// </list>
 /// Every new load forgets the set (it is collected again as the page asks for files) and clears a waiting change.
 /// </summary>
@@ -71,7 +72,7 @@ public sealed partial class HtmlPreviewSession
         {
             _servedWatch = new ServedFileWatch(watcher, OnServedFileChanged, _options.MaxServedFiles, _options.MaxServedFolders)
             {
-                Enabled = _tab.WatchMode != WatchMode.Static,
+                Enabled = _tab.EffectiveWatchMode != WatchMode.Static,
             };
         }
     }
@@ -87,7 +88,7 @@ public sealed partial class HtmlPreviewSession
         }
 
         string name = Path.GetFileName(path);
-        switch (_tab.WatchMode)
+        switch (_tab.EffectiveWatchMode)
         {
             case WatchMode.Live when !State.LiveReloadPaused:
                 _servedChangedName = name;
@@ -123,7 +124,7 @@ public sealed partial class HtmlPreviewSession
             return;
         }
 
-        if (_tab.WatchMode != WatchMode.Live || State.LiveReloadPaused)
+        if (_tab.EffectiveWatchMode != WatchMode.Live || State.LiveReloadPaused)
         {
             CancelServedReload(keepAsNotice: true); // paused above the preview limit since the change: the notice says it
             return;
@@ -163,7 +164,7 @@ public sealed partial class HtmlPreviewSession
             return;
         }
 
-        WatchMode mode = _tab.WatchMode;
+        WatchMode mode = _tab.EffectiveWatchMode;
         watch.Enabled = mode != WatchMode.Static;
         switch (mode)
         {

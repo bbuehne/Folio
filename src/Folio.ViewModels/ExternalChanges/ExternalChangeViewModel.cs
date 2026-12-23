@@ -28,6 +28,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private readonly RelayCommand _keepOpenAsUnsavedCommand;
     private readonly AsyncRelayCommand _closeCommand;
     private readonly RelayCommand _dismissCommand;
+    private readonly RelayCommand _resumeCommand;
     private ExternalChangeService? _service;
     private DocumentChangeStateMachine? _machine;
     private IDisposable? _watch;
@@ -50,17 +51,30 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         _keepMineCommand = new RelayCommand(KeepMine, () => Allows(ExternalChangeActions.KeepMine));
         _keepOpenAsUnsavedCommand = new RelayCommand(KeepOpenAsUnsaved, () => Allows(ExternalChangeActions.KeepOpenAsUnsaved));
         _closeCommand = new AsyncRelayCommand(CloseAsync, () => Allows(ExternalChangeActions.Close));
+        _resumeCommand = new RelayCommand(() => tab.SetHold(false));
         _dismissCommand = new RelayCommand(Dismiss, () => Allows(ExternalChangeActions.Dismiss));
     }
 
     /// <summary>Raised after <see cref="Notice"/> changed (also announced through <see cref="INotifyPropertyChanged"/>).</summary>
     public event EventHandler? NoticeChanged;
 
+    /// <summary>
+    /// Raised when the bar should be read out: a new notice, or the start of a hold. While on hold only a notice of another kind than
+    /// the one shown is news, so a file that is written again and again is announced once (ADR 0872).
+    /// </summary>
+    public event EventHandler? AnnouncementDue;
+
     /// <summary>The notice to show, or null. A new instance replaces the previous one.</summary>
     public ExternalChangeNotice? Notice => _notice;
 
     /// <summary>True when a notice is waiting.</summary>
     public bool HasNotice => _notice is not null;
+
+    /// <summary>The tab is on hold (<see cref="DocumentTabViewModel.IsOnHold"/>, ADR 0872).</summary>
+    public bool IsOnHold => _tab.IsOnHold;
+
+    /// <summary>The bar is shown: a notice is waiting, or the tab is on hold (then from the start, so no bar appears while reading).</summary>
+    public bool ShowsBar => _notice is not null || _tab.IsOnHold;
 
     /// <summary>
     /// The marker for a background tab (SPEC 5.4 "background tabs get a marker"): a notice is waiting. The banner shows the
@@ -77,8 +91,8 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// <summary>The notice's kind, or null.</summary>
     public ExternalChangeKind? Kind => _notice?.Kind;
 
-    /// <summary>The banner's sentence for the notice, or null.</summary>
-    public string? Message => _notice is null ? null : MessageFor(_notice);
+    /// <summary>The banner's sentence for the notice or the hold, or null.</summary>
+    public string? Message => _notice is not null ? MessageFor(_notice) : _tab.IsOnHold ? HoldMessage : null;
 
     /// <summary>The banner's second sentence (what differs, why it cannot be read), or null.</summary>
     public string? Detail => _notice?.Kind == ExternalChangeKind.Deleted ? null : _notice?.Detail;
@@ -145,22 +159,30 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// <summary>Closes the tab of a deleted file (asks first when it has unsaved edits).</summary>
     public IAsyncRelayCommand CloseCommand => _closeCommand;
 
+    /// <summary>"Resume updates": ends the hold (ADR 0872); without unsaved edits the newest version is loaded.</summary>
+    public IRelayCommand ResumeCommand => _resumeCommand;
+
     /// <summary>Hides an "unreadable" notice.</summary>
     public IRelayCommand DismissCommand => _dismissCommand;
 
     /// <summary>The state machine while the file is (or was) watched; tests read it.</summary>
     internal DocumentChangeStateMachine? Machine => _machine;
 
+    private string HoldMessage => "Updates are on hold. " + (
+        WatchProblem ?? (IsDiverged || (_machine?.IsDetached ?? false) || _tab.IsExternallyChanged
+            ? $"Your text differs from \"{_tab.Title}\" on disk."
+            : $"No newer version of \"{_tab.Title}\" is waiting."));
+
     private BufferState Buffer => new(_tab.Document, _tab.IsDirty);
 
     /// <summary>
     /// The document a change of the file may be an append to (ADR 0846), for decoding only the added bytes: the tab's text while it
-    /// is <see cref="WatchMode.Live"/>, unedited, not diverged or detached, editable and read from a file. Null otherwise, and the
+    /// is <see cref="WatchMode.Live"/> (not on hold), unedited, not diverged or detached, editable and read from a file. Null otherwise, and the
     /// whole file is decoded as before. Read on the UI thread; the snapshot itself is immutable.
     /// </summary>
     internal TextDocument? AppendBase =>
         _machine is { IsDiverged: false, IsDetached: false }
-        && _tab.WatchMode == WatchMode.Live
+        && _tab.EffectiveWatchMode == WatchMode.Live // on hold many writes start with the same shown text without containing each other: history must keep each (ADR 0872)
         && !_tab.IsDirty
         && _tab.Document is { IsReadOnly: false, Disk: not null } document
             ? document
@@ -252,10 +274,10 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         if (_machine is { } machine)
         {
-            Execute(machine.SetWatchMode(_tab.WatchMode, Buffer));
+            Execute(machine.SetWatchMode(_tab.EffectiveWatchMode, Buffer));
         }
 
-        if (_tab.WatchMode == WatchMode.Static)
+        if (_tab.EffectiveWatchMode == WatchMode.Static)
         {
             SuspendWatch(service);
         }
@@ -274,12 +296,18 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private string MessageFor(ExternalChangeNotice notice)
     {
         string title = _tab.Title;
+        int seen = _machine?.ChangesSeen ?? 0;
+
+        // The monitor joins writes that follow each other quickly, so the number is a lower bound and says so (ADR 0872).
+        string hold = _tab.IsOnHold ? "Updates are on hold. " : string.Empty;
+        string times = !_tab.IsOnHold || seen == 0 ? string.Empty : seen == 1 ? " at least once" : $" at least {seen} times";
         return notice.Kind switch
         {
-            ExternalChangeKind.ChangedOnDisk => $"\"{title}\" changed on disk.",
-            ExternalChangeKind.Diverged => $"\"{title}\" changed on disk, and you have changes that are not saved.",
-            ExternalChangeKind.LineEndingsOnly => $"\"{title}\" changed on disk, but only its line endings or encoding differ, so the diff shows no differences.",
-            ExternalChangeKind.Deleted => notice.Detail ?? $"\"{title}\" was deleted.",
+            ExternalChangeKind.ChangedOnDisk => $"{hold}\"{title}\" changed on disk{times}.",
+            ExternalChangeKind.Diverged => $"{hold}\"{title}\" changed on disk{times}, and you have changes that are not saved.",
+            ExternalChangeKind.LineEndingsOnly => $"{hold}\"{title}\" changed on disk{times}, but only its line endings or encoding differ, so the diff shows no differences.",
+            ExternalChangeKind.Deleted => (notice.Detail ?? $"\"{title}\" was deleted.")
+                + (seen > 0 ? " The text here is older than the last version that was on disk; local history may have that version." : string.Empty),
             _ => $"\"{title}\" changed on disk but could not be loaded.",
         };
     }
@@ -297,15 +325,15 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             _machine = new DocumentChangeStateMachine(
                 path,
                 _tab.Document.Disk?.Sha256,
-                _tab.WatchMode,
+                _tab.EffectiveWatchMode,
                 diverged: _tab.IsExternallyChanged,
                 service.Time,
                 service.Options);
         }
-        else if (_machine.WatchMode != _tab.WatchMode)
+        else if (_machine.WatchMode != _tab.EffectiveWatchMode)
         {
             // The mode changed while the tab was not tracked (between windows).
-            Execute(_machine.SetWatchMode(_tab.WatchMode, Buffer));
+            Execute(_machine.SetWatchMode(_tab.EffectiveWatchMode, Buffer));
         }
 
         // Folio's own saves are announced in every mode, so the folder watch and a later re-watch never take them for outside writes.
@@ -380,6 +408,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private void OnWatchProblemChanged()
     {
         OnPropertyChanged(nameof(WatchProblem));
+        OnPropertyChanged(nameof(Message)); // the hold's bar says it
         _tab.OnWatchProblemChanged();
     }
 
@@ -460,15 +489,29 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DocumentTabViewModel.WatchMode))
+        if (e.PropertyName == nameof(DocumentTabViewModel.EffectiveWatchMode))
         {
             ApplyWatchMode();
+            return;
+        }
+
+        if (e.PropertyName == nameof(DocumentTabViewModel.IsOnHold))
+        {
+            OnPropertyChanged(nameof(IsOnHold));
+            OnPropertyChanged(nameof(ShowsBar));
+            OnPropertyChanged(nameof(Message));
+            if (_tab.IsOnHold)
+            {
+                AnnouncementDue?.Invoke(this, EventArgs.Empty);
+            }
+
             return;
         }
 
         if (e.PropertyName is nameof(DocumentTabViewModel.IsExternallyChanged) or nameof(DocumentTabViewModel.UndidOutsideChange))
         {
             OnPropertyChanged(nameof(ShowsDiffersFromDisk));
+            OnPropertyChanged(nameof(Message)); // the hold's bar says it too
         }
 
         if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged)
@@ -479,7 +522,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             machine.MarkDiverged(); // Set from outside (session restore): keep the save-asks rule in force.
             OnPropertyChanged(nameof(IsDiverged));
         }
-        else if (e.PropertyName == nameof(DocumentTabViewModel.Title) && _notice is not null)
+        else if (e.PropertyName == nameof(DocumentTabViewModel.Title) && ShowsBar)
         {
             OnPropertyChanged(nameof(Message));
         }
@@ -724,8 +767,10 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             return;
         }
 
+        bool news = notice is not null && !(_tab.IsOnHold && notice.Kind == _notice?.Kind);
         _notice = notice;
         OnPropertyChanged(nameof(Notice));
+        OnPropertyChanged(nameof(ShowsBar));
         OnPropertyChanged(nameof(HasNotice));
         OnPropertyChanged(nameof(IsMarked));
         OnPropertyChanged(nameof(HasNewerVersionOnDisk));
@@ -741,5 +786,9 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         _closeCommand.NotifyCanExecuteChanged();
         _dismissCommand.NotifyCanExecuteChanged();
         NoticeChanged?.Invoke(this, EventArgs.Empty);
+        if (news)
+        {
+            AnnouncementDue?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

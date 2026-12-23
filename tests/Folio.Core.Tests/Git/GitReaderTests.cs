@@ -98,7 +98,9 @@ public sealed class GitReaderTests : IDisposable
         _git.Init();
         _git.Write("a.md", "one\n");
         _git.Commit();
-        DateTime time = File.GetLastWriteTimeUtc(_git.P(".git/index"));
+
+        // Older than the index, or the refresh stores no size and the file is read for that reason.
+        DateTime time = File.GetLastWriteTimeUtc(_git.P(".git/index")).AddSeconds(-10);
         File.SetLastWriteTimeUtc(_git.P("a.md"), time);
         _git.Git("update-index", "-q", "--refresh");
         File.SetLastWriteTimeUtc(_git.P(".git/index"), time);

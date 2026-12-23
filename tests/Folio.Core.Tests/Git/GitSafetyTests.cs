@@ -150,6 +150,13 @@ public sealed class GitSafetyTests : IDisposable
     [InlineData("x", false)]
     public void Only_full_local_paths_are_followed(string path, bool local) => Assert.Equal(local, GitRepository.IsOnThisComputer(path));
 
+    [Fact]
+    public void A_drive_letter_that_stands_for_a_server_is_not_followed()
+    {
+        Assert.False(GitRepository.IsOnThisComputer(@"Z:\repo", path => path.StartsWith("Z:", StringComparison.Ordinal)));
+        Assert.True(GitRepository.IsOnThisComputer(@"C:\repo", path => path.StartsWith("Z:", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData("core.bare", "true")]
     [InlineData("core.worktree", "../elsewhere")]

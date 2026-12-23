@@ -71,7 +71,10 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
     /// True for a full path on a drive of this computer. A repository can name other folders (its data, shared objects, a file of
     /// patterns); one on a server would make Folio log on there only because a folder was opened, so those are never touched.
     /// </summary>
-    internal static bool IsOnThisComputer(string fullPath)
+    internal static bool IsOnThisComputer(string fullPath) => IsOnThisComputer(fullPath, PathPolicy.IsPollOnly);
+
+    /// <summary>The same with the check for a network drive given, for tests: a drive letter can stand for a server.</summary>
+    internal static bool IsOnThisComputer(string fullPath, Func<string, bool> isNetworkDrive)
     {
         if (!Path.IsPathFullyQualified(fullPath))
         {
@@ -83,7 +86,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
             return false; // \\server\share, \\?\..., \\.\...
         }
 
-        return !PathPolicy.IsPollOnly(fullPath);
+        return !isNetworkDrive(fullPath);
     }
 
     /// <summary>True for a symbolic link or junction (a cloud drive's folder is a reparse point too, and no link).</summary>

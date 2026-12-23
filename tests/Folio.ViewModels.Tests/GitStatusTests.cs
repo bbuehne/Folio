@@ -122,6 +122,22 @@ public sealed class GitStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_is_written_all_the_time_is_still_read()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _git.FileReads.Clear();
+        for (int i = 0; i < 50; i++)
+        {
+            Service.OnFileChange(tab.FilePath!); // sooner than requests are joined, so each could put the read off again
+            _time.Advance(TimeSpan.FromMilliseconds(100));
+            await _git.WhenNotReadingAsync(Ct);
+        }
+
+        Assert.InRange(_git.FileReads.Count, 3, 6);
+    }
+
+    [Fact]
     public async Task There_is_one_read_at_a_time_and_the_file_in_front_comes_first()
     {
         string folder = _t.Temp.File("ws");
@@ -215,17 +231,20 @@ public sealed class GitStatusTests : IDisposable
         DocumentTabViewModel tab = await OpenAsync("a.md");
         _time.Advance(TimeSpan.FromMinutes(1));
         _git.File = new GitFileStatus(GitFileState.Conflict);
+        var shown = new List<GitFileState?>();
         using (_git.Hold())
         {
             Service.OnFileChange(tab.FilePath!);
             _time.Advance(TimeSpan.FromSeconds(1));
             await _git.WhenReadingAsync(Ct);
             tab.FollowMove(_t.Temp.File("moved.md"));
+            tab.PropertyChanged += (_, _) => shown.Add(tab.GitStatus?.State);
             _git.File = new GitFileStatus(GitFileState.Untracked);
         }
 
         await SettleAsync();
         Assert.Equal(GitFileState.Untracked, tab.GitStatus!.State);
+        Assert.DoesNotContain(GitFileState.Conflict, shown);
         Assert.Equal(_t.Temp.File("moved.md"), _git.FileReads.Last());
     }
 

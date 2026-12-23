@@ -183,6 +183,8 @@ When there is nothing to show, the status bar says why, for example that no chan
 
 Sometimes the comparison is read-only and says so: when the tab cannot be edited, or when Folio is not certain how to read the earlier text (another or an unknown encoding). Text that you put back gets the line ending most lines of your document have; all other lines keep theirs.
 
+**See everything since the last Git commit:** choose **Changes > Show Changes Since Last Commit**. It compares the file in the last commit (left) with your text (right) in the same view, with the same buttons. When there is nothing to show, the status bar says why. If only line endings differ, it says so instead of marking every line.
+
 ![The diff view: the file on disk on the left, your text on the right](screenshots/guide/diff-view-light.png)
 
 ## Local history
@@ -315,6 +317,19 @@ The rendered view's find bar does not search diagrams, the bodies of closed sect
 
 ![The workspace tree](screenshots/guide/workspace-tree-light.png)
 
+**Git status.** When a file is in a Git repository on this computer, the status bar says how the file on disk stands: **Git: modified**, **staged**, **untracked**, **ignored**, **conflict** or **no changes**. Its tooltip says more. The tree shows the same with a mark after the name:
+
+| Mark | Meaning |
+|---|---|
+| M | Changed since the last commit, not staged |
+| S | Staged: in the next commit |
+| U | Untracked: Git does not know the file |
+| D | Deleted |
+| ! | Conflict |
+| • | A folder with changes in it |
+
+Folio only reads: it never writes to a repository, starts no program and downloads nothing, and Git need not be installed. Nothing is shown for a repository on a network drive, for one in a format Folio does not know, or for a file whose state only a filter program could tell. The tree has marks only when the folder you opened is in a repository. To turn it off, clear **Settings > Files > Git > Show Git status**; Show Changes Since Last Commit then does not read the repository either.
+
 **Quick Open** (Ctrl+P) finds a file in the workspace by typing part of its name.
 
 ![Quick Open](screenshots/guide/quick-open-light.png)
@@ -378,7 +393,7 @@ There are ten pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. Show Git status. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |

@@ -138,6 +138,55 @@ public sealed class AppPathsTests
     }
 
     [Fact]
+    public void MacLayout_UsesTheLibraryFolders_AndKeepsWhatCannotBeMadeAgainOutOfTheCache()
+    {
+        AppPaths paths = AppPaths.ForMacLibrary("/Users/u/Library");
+
+        Assert.False(paths.IsOverridden);
+        AssertPath("/Users/u/Library/Application Support/Folio/settings.json", paths.SettingsFile);
+        AssertPath("/Users/u/Library/Application Support/Folio/styles", paths.StylesDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/State/session.json", paths.SessionFile);
+        AssertPath("/Users/u/Library/Application Support/Folio/HotExit", paths.HotExitDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/History", paths.HistoryDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/KeptVersions", paths.KeptVersionsDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/Crash", paths.CrashDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/ReplaceInFiles", paths.ReplaceInFilesUndoDirectory);
+        AssertPath("/Users/u/Library/Application Support/Folio/LocalLow", paths.LowIntegrityRoot);
+        AssertPath("/Users/u/Library/Logs/Folio", paths.LogsDirectory);
+        AssertPath("/Users/u/Library/Caches/Folio/Tectonic", paths.TectonicDirectory);
+        AssertPath("/Users/u/Library/Caches/Folio/Help", paths.HelpDirectory);
+
+        static void AssertPath(string expected, string actual) => Assert.Equal(expected, actual.Replace('\\', '/'));
+    }
+
+    [Fact]
+    public void OnMacOS_OnlyTheCachesFolderIsAsked_AndTheRealOnesAreInTheUsersLibrary()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "The macOS folders.");
+
+        // In a Mac Catalyst app .NET answers ApplicationData and LocalApplicationData with the Documents folder.
+        AppPaths injected = AppPaths.Resolve(null, Env(null), folder =>
+            folder == Environment.SpecialFolder.InternetCache ? "/c/Library/Caches" : throw new InvalidOperationException("must not be asked"));
+        Assert.Equal("/c/Library/Application Support/Folio/settings.json", injected.SettingsFile);
+
+        AppPaths real = AppPaths.Resolve(null, _ => null, Environment.GetFolderPath); // FOLIO_DATA_DIR ignored; nothing is created
+        string library = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library");
+        Assert.Equal(Path.Combine(library, "Application Support", "Folio", "settings.json"), real.SettingsFile);
+        Assert.Equal(Path.Combine(library, "Caches", "Folio"), real.CacheDirectory);
+    }
+
+    [Fact]
+    public void Override_HasTheSameLayoutOnEveryPlatform()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "folio-apppaths-test");
+        AppPaths paths = AppPaths.Resolve(dir, Env(null), Folders);
+
+        Assert.Equal(Path.Combine(dir, "local", "Logs"), paths.LogsDirectory);
+        Assert.Equal(Path.Combine(dir, "local", "Cache", "Tectonic"), paths.TectonicDirectory);
+        Assert.Equal(Path.Combine(dir, "local", "Cache", "ReplaceInFiles"), paths.ReplaceInFilesUndoDirectory);
+    }
+
+    [Fact]
     public void KnownFolder_ResolvesTheRealLocalLowFolder()
     {
         // Read-only: SHGetKnownFolderPath(FOLDERID_LocalAppDataLow); nothing is created.

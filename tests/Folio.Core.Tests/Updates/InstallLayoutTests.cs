@@ -11,7 +11,7 @@ public sealed class InstallLayoutTests
     private const string Roaming = @"C:\Users\someone\AppData\Roaming";
 
     private static AppPaths RealProfile() =>
-        AppPaths.Resolve(null, _ => null, f => f == Environment.SpecialFolder.LocalApplicationData ? Local : Roaming);
+        AppPaths.Resolve(mac: false, null, _ => null, f => f == Environment.SpecialFolder.LocalApplicationData ? Local : Roaming);
 
     [Fact]
     public void An_exe_in_current_next_to_Update_exe_is_installed()

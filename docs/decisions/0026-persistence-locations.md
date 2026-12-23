@@ -30,6 +30,19 @@ uninstall (ADR 0010).
 - Hot-exit writes: temp file, flush, rename; debounced about 1 s after the last
   edit and on shutdown.
 
+**macOS (amendment 2026-12-23, folio-kgc.10).** The table above is Windows. On macOS:
+
+| Data | Location |
+|---|---|
+| Settings, custom CSS, session, hot exit, history, crash reports | `~/Library/Application Support/Folio/`, with the same names below it (nothing roams on macOS, so there is one root) |
+| Logs | `~/Library/Logs/Folio/` |
+| Caches, Tectonic | `~/Library/Caches/Folio/` |
+| Originals for Undo Replace in Files | `~/Library/Application Support/Folio/ReplaceInFiles/`: macOS may empty the cache folder, and these cannot be made again |
+
+`AppPaths` derives all of them from the caches folder. In a Mac Catalyst app (ADR 0850) .NET 10 answers `ApplicationData` and
+`LocalApplicationData` with the user's `Documents` folder (read in its source, `Environment.iOS.cs`; not run in a Catalyst app).
+An override has the same layout as on Windows. iOS is not decided here: it still gets .NET's answers.
+
 ## Consequences
 
 - Machine-specific paths and large buffers do not roam.

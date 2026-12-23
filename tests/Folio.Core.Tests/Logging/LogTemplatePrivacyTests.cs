@@ -170,7 +170,8 @@ public sealed class LogTemplatePrivacyTests
         Assert.Equal("address:none", LogPrivacy.SiteOf((string?)null));
 
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        Assert.Equal(@"%LOCALAPPDATA%\Folio\Logs", LogPrivacy.OwnPath(Path.Combine(local, "Folio", "Logs")));
+        string own = OperatingSystem.IsMacOS() ? "~/Library/Application Support/Folio/Logs" : @"%LOCALAPPDATA%\Folio\Logs";
+        Assert.Equal(own, LogPrivacy.OwnPath(Path.Combine(local, "Folio", "Logs")));
         Assert.StartsWith("path:", LogPrivacy.OwnPath(Path.Combine(local, "Other", "x")), StringComparison.Ordinal);
         Assert.Equal("file not found", LogPrivacy.ReasonOf("https://example.com/a?b=1: file not found"));
         Assert.Equal("no reason given", LogPrivacy.ReasonOf("something"));

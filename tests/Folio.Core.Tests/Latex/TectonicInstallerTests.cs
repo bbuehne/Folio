@@ -1,5 +1,7 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Folio.Core.Latex;
 using Folio.Core.Tests.Documents;
@@ -230,7 +232,7 @@ public class TectonicInstallerTests
     [Fact]
     public void Pinned_release_is_the_reviewed_msvc_asset()
     {
-        TectonicRelease pinned = TectonicRelease.Pinned;
+        TectonicRelease pinned = TectonicRelease.PinnedFor(mac: false, Architecture.X64);
 
         Assert.Equal("0.17.0", pinned.Version);
         Assert.Equal("https", pinned.DownloadUri.Scheme);
@@ -238,6 +240,71 @@ public class TectonicInstallerTests
         Assert.EndsWith("tectonic-0.17.0-x86_64-pc-windows-msvc.zip", pinned.DownloadUri.AbsolutePath);
         Assert.Equal(21_060_223, pinned.Size);
         Assert.Matches("^[0-9a-f]{64}$", pinned.Sha256);
+    }
+
+    [Theory]
+    [InlineData(Architecture.Arm64, "tectonic-0.17.0-aarch64-apple-darwin.tar.gz", 21_704_674)]
+    [InlineData(Architecture.X64, "tectonic-0.17.0-x86_64-apple-darwin.tar.gz", 21_790_177)]
+    public void Pinned_release_for_macOS_is_the_reviewed_asset_of_its_processor(Architecture architecture, string asset, long size)
+    {
+        TectonicRelease pinned = TectonicRelease.PinnedFor(mac: true, architecture);
+
+        Assert.Equal(TectonicRelease.PinnedFor(mac: false, architecture).Version, pinned.Version);
+        Assert.Equal("https", pinned.DownloadUri.Scheme);
+        Assert.Equal("github.com", pinned.DownloadUri.Host);
+        Assert.EndsWith("/" + asset, pinned.DownloadUri.AbsolutePath);
+        Assert.Equal(size, pinned.Size);
+        Assert.Matches("^[0-9a-f]{64}$", pinned.Sha256);
+        Assert.Equal("tectonic", pinned.ExecutableName);
+    }
+
+    [Fact]
+    public async Task A_tar_gz_installs_only_the_executable_and_makes_it_runnable()
+    {
+        using var temp = new TempDirectory();
+        (byte[] archive, TectonicRelease release) = MakeTarGz(("LICENSE", "text"), ("sub/tectonic", "not this one"), ("tectonic", "fake tectonic"));
+        var installer = new TectonicInstaller(new TectonicLayout(temp.Path), new HttpClient(new FakeHandler(_ => Ok(archive))), release);
+
+        string exe = await installer.EnsureInstalledAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("fake tectonic", File.ReadAllText(exe));
+        Assert.Equal([".folio-verified", "tectonic"], Directory.GetFileSystemEntries(Path.GetDirectoryName(exe)!).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { release.Version, "install.lock" }, Directory.GetFileSystemEntries(Path.Combine(temp.Path, "bin")).Select(Path.GetFileName).Order());
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(exe));
+        }
+    }
+
+    [Fact]
+    public async Task A_tar_gz_without_the_executable_installs_nothing()
+    {
+        using var temp = new TempDirectory();
+        (byte[] archive, TectonicRelease release) = MakeTarGz(("LICENSE", "text"));
+        var installer = new TectonicInstaller(new TectonicLayout(temp.Path), new HttpClient(new FakeHandler(_ => Ok(archive))), release);
+
+        var ex = await Assert.ThrowsAsync<TectonicInstallException>(() => installer.EnsureInstalledAsync(null, TestContext.Current.CancellationToken));
+
+        Assert.Contains("does not contain tectonic", ex.Message);
+        AssertNothingInstalled(temp.Path, release, installer);
+    }
+
+    private static (byte[] Archive, TectonicRelease Release) MakeTarGz(params (string Name, string Content)[] files)
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionLevel.Fastest, leaveOpen: true))
+        using (var tar = new TarWriter(gzip))
+        {
+            foreach ((string name, string content) in files)
+            {
+                // The mode is left at the format's default (not executable): the installer must not depend on it.
+                tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(content)) });
+            }
+        }
+
+        byte[] bytes = buffer.ToArray();
+        var uri = new Uri("https://github.com/tectonic-typesetting/tectonic/releases/download/test/tectonic-test.tar.gz");
+        return (bytes, new TectonicRelease("9.9.9-test", uri, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)), "tectonic"));
     }
 
     private static void AssertNothingInstalled(string root, TectonicRelease release, TectonicInstaller installer)

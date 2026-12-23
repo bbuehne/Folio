@@ -47,6 +47,19 @@ message, never a hang. Facts checked 2026-12-09 (GitHub API and Tectonic source)
 - Upgrading Tectonic = changing the pinned version, URL, size and hash in one
   commit, with the LaTeX fixture tests rerun.
 
+**macOS (amendment 2026-12-23, folio-kgc.6).** The same release and the same checks, with the asset of the computer's processor:
+
+- `tectonic-0.17.0-aarch64-apple-darwin.tar.gz`, 21,704,674 bytes,
+  `sha256:a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667`
+- `tectonic-0.17.0-x86_64-apple-darwin.tar.gz`, 21,790,177 bytes,
+  `sha256:7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80`
+
+Size and digest match the GitHub API and a download. Both link only libraries of the system (`otool -L`); the minimum is macOS 11
+(Apple silicon) and 10.12 (Intel). The installer takes only the file `tectonic` out of the archive and makes it runnable for the
+user. The real-compile tests pass on Apple silicon. **Not checked:** an Intel Mac, and a sandboxed or notarized app. The
+Apple silicon build has only an ad-hoc signature and the Intel build none; macOS marks files a sandboxed app writes as
+quarantined, which may stop them from running. That belongs in the shell work.
+
 ## Consequences
 
 - Users who never open `.tex` files never download anything; the installer and

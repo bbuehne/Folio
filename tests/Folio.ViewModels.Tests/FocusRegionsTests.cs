@@ -64,6 +64,29 @@ public sealed class FocusRegionsTests
         Assert.Equal([FocusRegion.TabStrip, FocusRegion.Editor, FocusRegion.Outline, FocusRegion.Preview], FocusRegions.Visible(layout));
     }
 
+    [Fact]
+    public async Task A_diff_or_a_version_in_an_html_tab_makes_the_editor_page_the_region_instead_of_the_html_view()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        await window.OpenDocumentAsync(t.Temp.Write("a.html", "<p>a</p>\n"), Ct);
+        DocumentTabViewModel tab = window.ActiveTab!;
+        tab.ViewMode = ViewMode.Rendered;
+        FocusRegion[] Regions() => [.. FocusRegions.Visible(FocusRegions.LayoutOf(window, pageLive: true, page: null))];
+        FocusRegion[] rendered = Regions();
+        Assert.Contains(FocusRegion.Preview, rendered);
+        Assert.DoesNotContain(FocusRegion.Editor, rendered);
+
+        foreach (DiffKind kind in new[] { DiffKind.Disk, DiffKind.History })
+        {
+            tab.NoteDiffView(kind, 1);
+            Assert.Contains(FocusRegion.Editor, Regions());
+            Assert.DoesNotContain(FocusRegion.Preview, Regions());
+            tab.NoteDiffView(null, null);
+            Assert.Equal(rendered, Regions());
+        }
+    }
+
     // ---- next and previous ----
 
     [Fact]

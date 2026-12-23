@@ -72,11 +72,12 @@ public sealed class LinkResolverTests
     [InlineData("a*.md")]
     [InlineData("a%3F.md")]
     [InlineData("sub/")]
+    [InlineData("sub\\")]
+    [InlineData("sub\\..")]
     [InlineData("..")]
     [InlineData("?query")]
     public void Unsafe_or_unusable_local_links_are_refused(string href)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows() || !href.StartsWith("%5C", StringComparison.Ordinal), "A backslash separates folders only on Windows.");
         Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve(href, Doc).Kind);
     }
 
@@ -84,6 +85,8 @@ public sealed class LinkResolverTests
     [InlineData("other.md", @"C:\notes\project\other.md", null)]
     [InlineData("./docs/guide.md#install", @"C:\notes\project\docs\guide.md", "install")]
     [InlineData("docs\\guide.md", @"C:\notes\project\docs\guide.md", null)]
+    [InlineData("docs%5Cguide.md#a", @"C:\notes\project\docs\guide.md", "a")]
+    [InlineData("..\\shared/sub\\intro.md", @"C:\notes\shared\sub\intro.md", null)]
     [InlineData("my%20notes.md?x=1#a%20b", @"C:\notes\project\my notes.md", "a b")]
     [InlineData("other.md#caf%C3%A9-au-lait", @"C:\notes\project\other.md", "café-au-lait")] // folio-dz3: the fragment reaches the host decoded
     [InlineData("other.md#", @"C:\notes\project\other.md", null)]
@@ -93,7 +96,6 @@ public sealed class LinkResolverTests
     [InlineData("a%zz.md", @"C:\notes\project\a%zz.md", null)] // an invalid escape stays literal, as in the browser
     public void Relative_links_resolve_against_the_document_folder(string href, string path, string? fragment)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows() || !href.Contains('\\', StringComparison.Ordinal), "A backslash separates folders only on Windows.");
         LinkTarget target = LinkResolver.Resolve(href, Doc);
         Assert.Equal(LinkTargetKind.LocalFile, target.Kind);
         Assert.Equal(Here(path), target.Path);

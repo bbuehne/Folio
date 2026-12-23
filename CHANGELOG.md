@@ -16,6 +16,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Changes > Show Changes Since Last Commit** compares your text with the file in the last commit, in the view of Show What Changed, so you can put single changes back. (folio-d64.7, ADR 0873)
 - **Logs open as rows you can filter, and follow the end as they grow.** `.log`, `.jsonl` and `.ndjson` files show one row for each line, with its level. Filter by text, by level, and in JSON lines by a field and its value; the bar says how many lines are shown, and new lines keep coming in. Scroll up and the view stays where you are. A JSON line opens to its full content, with numbers exactly as they are in the file. Raw shows the text as before, and Settings > Files > Open files in applies to logs too. (folio-d64.8, ADR 0874)
 - **Agents can show you a log through `folio mcp`.** Folio refused `.log` files before. (folio-d64.8, ADR 0874)
+- **Jupyter notebooks open as cells.** An `.ipynb` file shows its text with formulas and diagrams, its code in colour, and its outputs: text, errors, tables, pictures and formulas. Folio runs nothing in a notebook; where an output is a script or a widget, the page says that it was left out. When an agent writes the notebook, only the changed cells are drawn again and your place stays. Raw shows the JSON. Follow Changes opens notebooks too. (folio-d64.9, ADR 0875)
+- **Images open in Folio.** `.png`, `.jpg`, `.jpeg`, `.gif` and `.webp` files show with their size in pixels, Fit and Actual size, zoom, and squares behind transparent parts. A file that is written again is shown at once; while it is half written, the last whole picture stays. Folio never changes an image. Pictures above 100 million pixels or 64 MB are not loaded, and the page says so. (folio-d64.9, ADR 0875)
+- **SVG files show their drawing beside the source.** Edit the text and the drawing follows. Scripts in an SVG never run, and nothing it links to is loaded. (folio-d64.9, ADR 0875)
+- **More code files open in colour**, among them Go, Rust, Java, C and C++. (folio-d64.9, ADR 0875)
+- **Agents can show you notebooks and images through `folio mcp`.** (folio-d64.9, ADR 0875)
 
 ### Fixed
 - **Folio offers to load remote content when only a chart needs it.** The bar with "Load for this document" appeared only when a remote picture was left out. (folio-s58, ADR 0234)

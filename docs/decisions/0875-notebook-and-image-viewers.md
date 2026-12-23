@@ -46,30 +46,38 @@ files is untrusted, and both are often seen while they are being written.
     only view. The document model stays: `DocumentCodec.Decode` answers these extensions with an **empty, read-only `TextDocument`** whose
     new `ReadOnlyReason.NotText` says why and whose `Image` holds format, size in pixels and whether the file is complete. The bytes are
     never decoded as text. This is the smallest safe change because the existing rules for a read-only document then hold: `Encode` throws,
-    so no path can write the file, and Save, Save As, autosave, encoding, line endings, Replace, Revert and hot exit are off already.
-    Commands that only read text (Find, Compare, Copy, the change marks, Git changes, comments) are switched off for `IsText == false`.
-    Local history does not record images.
+    so no path can write the file, and Save, Save As, autosave, encoding, line endings, Replace and hot exit are off already. Revert stays:
+    it reads the file again. Commands that only read text (Find, Compare, Copy, the change marks, Git changes, comments) are switched off for
+    `IsText == false`. Local history does not record images. The **extension** decides that a file is a picture, never a guess from its bytes;
+    the bytes then say which format it is. Save As of a text document to one of these extensions is refused, because the file would open as a
+    broken picture from then on.
 12. **Change detection stays the one of ADR 0343.** For two `NotText` documents `DiskComparison` compares the hash. So Live reloads, Monitored
-    and Hold Updates tell and wait, and Static does nothing, as for text.
+    and Hold Updates tell and wait, and Static does nothing, as for text. The notices about a picture offer no Compare, and for a deleted one only
+    Close: Folio has no copy it could save.
 13. **The host reads the header, the page shows the picture.** Core reads the size in pixels from the file's first bytes, without decoding.
-    The host sends `image.show` (address, sizes, a note); the page loads the picture from the document-folder origin that Markdown images
-    use (ADR 0233), which serves images only.
+    The host sends `image.show` (address, sizes, or the reason why there is no address); the page loads the picture from the document-folder origin that Markdown images
+    use (ADR 0233), which serves images only. The address ends in the file's hash, so a rewritten file is loaded again and an unchanged one is not. The page
+    accepts only addresses in the open document's own folder.
 14. **Bounds.** Above **100 million pixels** or 64 MB the picture is not loaded and the page says so, with both numbers. 100 million pixels are
     about 400 MB decoded; a decompression bomb needs only a few kilobytes on disk. A file whose size cannot be read is not loaded either.
+    The page checks the size again after the browser read the header and before it decodes, because the file may have been written since.
 15. **Half-written.** A file whose end is missing keeps the last good picture, with a note. The new picture replaces the old one only after it
     was decoded.
-16. **The view:** pixels, file size, Fit and Actual size, zoom, a checkerboard behind transparent parts.
+16. **The view:** pixels, file size, Fit and Actual size, zoom, mid-grey squares behind transparent parts, the same in every theme. Fit only makes
+    a picture smaller. The zoom is the tab's own (ADR 0734), counted from the zoom Ctrl+0 returns to, so a zoom set in Settings does not change
+    what "100%" means here.
 17. **SVG stays text** (`FormatKind.Svg`, XML colouring, all views, editable). The rendered view is the image view with the text of the editor as a
-    `data:` address in `<img>`: no script runs and nothing is loaded, also no linked pictures or fonts. Text that is not well-formed keeps
+    `data:` address in `<img>`: no script runs and nothing is loaded, also no linked pictures or fonts. A `blob:` address would work too, but the
+    browser can open one as a page of Folio's own origin. Text that is not well-formed keeps
     the last good picture.
-18. **Follow Changes never opens images**: a plot written by a script would take the tab away from what is read.
+18. **Follow Changes never opens images**, SVG included: a plot written by a script would take the tab away from what is read.
 
 ### All
 
 19. **No Windows file associations.** ADR 0839 lists its extensions one by one, and names `.svg` as one not to register. No new setting and no
     dependency.
 20. **Code files need no viewer.** The editor already colours them. Extensions whose grammar Folio's Monaco package has (Go, Rust, Java, C, C++ and
-    others) are added to the table in `FormatInfo`.
+    others) are added to the table in `FormatInfo`. Follow Changes therefore opens these too, as it did for the code files Folio already knew.
 
 ## Consequences
 
@@ -77,7 +85,9 @@ files is untrusted, and both are often seen while they are being written.
 - "Supported files only" in the folder tree shows all of them.
 - The notebook view is a second reader of `.ipynb` beside Jupyter's; colours and sizes differ from it.
 - An SVG that depends on linked files or web fonts looks different than in a browser.
-- An image in an untitled or restored tab whose file is gone cannot be shown, because Folio keeps no copy of it.
+- An image in a restored tab whose file is gone cannot be shown, because Folio keeps no copy of it.
+- The picture is loaded from the file, not from a copy in memory. When the page itself is loaded again (after a crash of the web view) while the tab
+  is on hold, it shows the file as it is then, not the version that was held.
 
 ## Platforms
 

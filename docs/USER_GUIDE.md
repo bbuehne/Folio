@@ -14,7 +14,7 @@ The menus are File, Edit, View, **Changes** (watching files that other programs 
 - In Windows: double-click a file if Folio is the default app (see below), or right-click it and choose Open with Folio.
 - From a terminal: `folio notes.md`, `folio --line 40 notes.md`. See the README for all options.
 - If Folio is already running, the file opens as a new tab in the most recent window. Opening a file that is already open selects its tab.
-- Folio opens text, Markdown, HTML, CSV, TSV, and code and data files. For a binary file it says so and offers to open it with the default app.
+- Folio opens text, Markdown, HTML, CSV, TSV, logs, notebooks, images, and code and data files. For any other binary file it says so and offers to open it with the default app.
 - Recent files are in the File menu and the Windows jump list.
 
 Each tab shows a dot when it has unsaved changes. Drag a tab out to make a new window, or drag it into another window. The commands Move Tab to New Window and Merge All Windows (Command Palette) do the same without the mouse. Closing a tab or window with unsaved changes asks whether to save. If the editor of a tab has stopped answering, Folio waits about a second and then asks whether to close anyway, because the last characters you typed may be missing.
@@ -32,7 +32,7 @@ While you work, Folio writes its copy of unsaved text about a second after you t
 Each tab has three views. Switch with the three icon buttons at the right end of the tab row (braces for Raw, an eye for Rendered, two panes for Split; hover one for its name and shortcut; the filled, underlined one is the view you are in), the View menu, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
 
 - **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
-- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; logs as rows you can filter; LaTeX as its compiled PDF (see LaTeX below).
+- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; logs as rows you can filter; Jupyter notebooks as cells; images as pictures; LaTeX as its compiled PDF (see LaTeX below).
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
 If a Markdown document takes far too long to show (half a minute for a small one, longer for a big one), Folio stops the preview and says so. Your text is not affected: switch to Raw to read and edit it. The preview tries again after the text changes. If that keeps failing, Folio waits longer between tries; switch to Raw and back to try at once.
@@ -45,7 +45,7 @@ A big table shows its first 2,000 rows and 1,000 columns, and fewer rows when it
 
 ![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
 
-Markdown, HTML, LaTeX, CSV, TSV and log files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
+Markdown, HTML, LaTeX, CSV, TSV, log, notebook and SVG files open in Rendered by default. Image files have no other view. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
 
 In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
 
@@ -162,6 +162,27 @@ Long lines are cut in the row; the triangle opens them. Colour codes for termina
 
 Local history keeps at most one version every 5 minutes of a file that only grows (every earlier version is part of the later one, so no text is lost); the newest version is kept before the file is rewritten, cut or replaced, and when you close the tab.
 
+### Reading a Jupyter notebook
+
+An `.ipynb` file opens as its cells: text with formulas and diagrams, code in colour with its number, and the outputs below it. The view is read-only; Raw (Ctrl+1) shows the JSON of the file and lets you edit it.
+
+- Folio runs nothing. Outputs that are scripts or widgets are left out, and the page says so where they were. Pictures from the internet follow the same rules as in Markdown.
+- A long output shows its first 200 lines. **Show more** shows up to 2,000 more; the rest is in Raw.
+- When a program writes the notebook, only the cells that changed are drawn again, and you keep your place. While the file is half written, the last good view stays, with a notice above it.
+- The outline, export, print and comments do not work from this view.
+
+### Looking at images
+
+`.png`, `.jpg`, `.jpeg`, `.gif` and `.webp` files open as a picture. The bar shows the size in pixels, the format and the file size.
+
+- **Fit** makes a large picture fit the pane; a small one stays at its own size. **Actual size** shows one pixel of the picture for each pixel of the page. Zoom with the buttons, Ctrl+Plus, Ctrl+Minus or Ctrl+mouse wheel; Ctrl+0 goes back. The arrow keys scroll.
+- Grey squares show where the picture is transparent.
+- When the file is written again, the new picture appears and your zoom and place stay. While the file is half written, the last whole picture stays, and a line says so.
+- Folio never changes an image file. Save, Find, encodings, comments, local history and comparing are for text and are not available.
+- Pictures above 100 million pixels or 64 MB are not shown, because they can use up the computer's memory. The page tells you the size.
+
+An `.svg` file is text: Raw shows the source, Rendered the drawing, Split both, and the drawing follows while you type. Scripts in it never run and nothing it links to is loaded, so a drawing that needs other files or web fonts looks different here than in a browser.
+
 ### Change marks
 
 After an automatic reload the places that changed stay marked, so you can see what an agent did even if you looked away. The mark is a light tint with a bar in the margin (an outline in Windows high contrast). A place where text was deleted shows a thin dashed line in the rendered view. It works in the raw and rendered views of Markdown and in CSV and TSV tables.
@@ -265,7 +286,7 @@ When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+
 
 - at most one switch every 2 seconds;
 - no switch for 3 seconds after you scroll, type or change tabs in that window (a switch that was held back happens afterwards, to the newest file written meanwhile);
-- a file open in another window is not switched to, and only files Folio knows how to open are opened (so build output and images do not open tabs).
+- a file open in another window is not switched to, and only files Folio knows how to open are opened (so build output does not open tabs). Logs, images and SVG drawings are not opened either; notebooks are.
 
 Turning Follow off stops it at once. When Follow switches, the panel says "Following: opened a.md" or "Following: switched to a.md", and a screen reader is told once, politely. Opening a file this way also starts its local history, so its next change can be compared.
 

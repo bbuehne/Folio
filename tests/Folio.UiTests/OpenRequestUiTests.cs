@@ -75,7 +75,7 @@ public class OpenRequestUiTests
         };
         info.Environment["FOLIO_NO_ACTIVATE"] = "1";
         info.Environment[TestMonitor.EnvironmentVariable] = FolioApp.TestMonitorValue;
-        foreach (string arg in workspace.Args("--ask-open"))
+        foreach (string arg in (string[])["--ask-open", "--data-dir", workspace.DataDir]) // the command comes first
         {
             info.ArgumentList.Add(arg);
         }

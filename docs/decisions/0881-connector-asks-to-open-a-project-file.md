@@ -95,7 +95,7 @@ A request that ends at step 4, 5 or 6 opens nothing and asks nothing. Folio's wi
 ### 5. How the file is shown
 
 - **An HTML document opens with its scripts off.** The person can turn them on in the document as usual. If it is already open, its state stays as it is.
-- A LaTeX document is not compiled because of the request.
+- A LaTeX document is not compiled because of the request: it opens as source, whatever the default view is.
 - Nothing is saved, changed or closed. The file is added to recent files like any other.
 
 ### 6. What the connector must do

@@ -228,6 +228,21 @@ public sealed class OpenRequestPromptTests : IDisposable
     }
 
     [Fact]
+    public async Task ALatexDocument_OpensAsSource_SoThatItIsNotCompiled()
+    {
+        Allow();
+        _settings.Store.Update(s => s with { View = s.View with { DefaultMode = DefaultViewMode.Split } });
+        _t.Temp.Write("asked.tex", "\\documentclass{article}\n");
+        string mine = _t.Temp.Write("mine.tex", "\\documentclass{article}\n");
+
+        await RunAsync("asked.tex", line: 1);
+        Assert.Equal(ViewMode.Raw, Window.ActiveTab!.ViewMode);
+
+        // The person's own opening follows the setting.
+        Assert.Equal(ViewMode.Split, (await Window.OpenDocumentAsync(mine, TestToken.Ct)).Tab!.ViewMode);
+    }
+
+    [Fact]
     public async Task WhileThePersonWorksInFolio_TheirTabStaysInFront()
     {
         Allow();

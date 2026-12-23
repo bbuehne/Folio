@@ -593,7 +593,7 @@ public sealed partial class WindowViewModel : ObservableObject
 
     /// <summary>
     /// Opens a file that a connector asked for (ADR 0881). Nothing is brought forward and no dialog appears; an HTML document that is not
-    /// open yet opens with its scripts off. A file already open anywhere keeps its state. <paramref name="select"/>: whether its tab is
+    /// open yet opens with its scripts off, and a LaTeX one as source, so that it is not compiled. A file already open anywhere keeps its state. <paramref name="select"/>: whether its tab is
     /// selected. <paramref name="line"/> is shown unless the tab has unsaved changes. Returns the tab, or null when the file does not open.
     /// </summary>
     internal async Task<DocumentTabViewModel?> OpenForConnectorAsync(string path, int? line, bool select)
@@ -607,7 +607,7 @@ public sealed partial class WindowViewModel : ObservableObject
         if (tab is null)
         {
             await _app.OpenOnceAsync(
-                fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward: false, quiet: true, CancellationToken.None, scriptsOff: true), bringForward: false)
+                fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward: false, quiet: true, CancellationToken.None, askedByConnector: true), bringForward: false)
                 .ConfigureAwait(true);
             tab = _app.FindOpenTab(fullPath);
         }
@@ -633,7 +633,7 @@ public sealed partial class WindowViewModel : ObservableObject
     }
 
     private async Task<OpenDocumentResult> LoadIntoNewTabAsync(
-        string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken, bool keepSelection = false, bool scriptsOff = false)
+        string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken, bool keepSelection = false, bool askedByConnector = false)
     {
         DocumentLoadResult load;
         try
@@ -688,8 +688,13 @@ public sealed partial class WindowViewModel : ObservableObject
         FolioSettings settings = _app.CurrentSettings;
         ViewMode viewMode = OpenViewMode.ForOpenedFile(
             FormatInfo.Of(load.Document!, fullPath), settings.View.DefaultMode, load.Document!.Text, settings.LargeFile.PreviewThresholdBytes);
+        if (askedByConnector && FormatInfo.Of(load.Document!, fullPath).Kind == FormatKind.LaTeX)
+        {
+            viewMode = ViewMode.Raw; // showing the PDF would compile the file, which only the person starts (ADR 0881)
+        }
+
         var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs, viewMode: viewMode);
-        if (scriptsOff && tab.Format.Kind == FormatKind.Html)
+        if (askedByConnector && tab.Format.Kind == FormatKind.Html)
         {
             tab.HtmlScriptsOverride = false; // before the tab is in a window, so its view never loads with scripts
         }

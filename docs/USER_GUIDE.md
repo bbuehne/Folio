@@ -507,7 +507,7 @@ The first time a program asks, a bar under the menu shows the name the program g
 
 The two opening buttons work a moment after the bar appears, so that a click meant for something else does not answer it. Folio does not come to the front; its taskbar button may flash. If you are working in Folio, the new tab opens behind the one you are in, and a line under the menu names it.
 
-Only files of a project on this computer open this way: the folder must hold a `.git` or `.beads` entry. Files that usually hold secrets, such as `.env`, do not open. If a request is for something else, Folio says so in the bar. The program is never told what you chose or whether a file exists. An HTML document opened this way starts with its scripts off.
+Only files of a project on this computer open this way: the folder must hold a `.git` or `.beads` entry. Files that usually hold secrets, such as `.env`, do not open. If a request is for something else, Folio says so in the bar. The program is never told what you chose or whether a file exists. An HTML document opened this way starts with its scripts off, and a LaTeX document opens as source and is not compiled until you choose Split or Rendered.
 
 ## File Explorer preview pane
 

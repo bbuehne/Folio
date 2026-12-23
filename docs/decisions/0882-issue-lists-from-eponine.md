@@ -76,3 +76,14 @@ word itself, at most 30 characters. No link is taken from a list.
 ## References
 
 - <https://github.com/bbuehne/eponine> (README, issue lists), <https://learn.microsoft.com/dotnet/standard/security/how-to-use-data-protection>
+
+## Amendment 2026-12-23: the Keychain
+
+`KeychainSecretStore` keeps the secrets of a Mac or an iPhone as generic passwords of one service, readable only on this device and while it is
+unlocked. The shell names the service, one for each data folder, so a test run does not see the person's secrets.
+
+- A Mac Catalyst or iOS app uses its own part of the Keychain, which needs a signed app: not tried, there is no such app yet.
+- A plain macOS process uses the login keychain. macOS may ask the person before another program, or a build with another signature, reads
+  a secret, and `Read` waits for the answer. The shell should not call it on the UI thread.
+- The tests use a keychain file of their own and cover reading, replacing and deleting. They forbid macOS to ask
+  for a password on the screen, so a locked keychain fails the test. What a refused write does is not covered.

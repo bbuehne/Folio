@@ -10,6 +10,7 @@ internal static class GitHead
     private const int MaxLinks = 5;
     private const int MaxRefBytes = 32 * 1024;
     private const int MaxTableBytes = 64 * 1024 * 1024;
+    private const int MaxNameBytes = 4096;
 
     /// <summary>The commit, or null for a repository without one.</summary>
     /// <exception cref="GitFormatException">The branches are not readable.</exception>
@@ -51,7 +52,12 @@ internal static class GitHead
 
     private static string? ReadFiles(GitRepository repository, string folder, string name)
     {
-        string file = Path.Join(folder, name.Replace('/', Path.DirectorySeparatorChar));
+        string file = folder;
+        foreach (string part in name.Split('/'))
+        {
+            file = Path.Join(file, part);
+            GitRepository.RefuseLink(file);
+        }
 
         // Packing moves a branch from its own file into packed-refs: one missing in both may have moved in between.
         return ReadLoose(file) ?? (name == "HEAD" ? null : ReadPacked(repository, name) ?? ReadLoose(file));
@@ -64,12 +70,12 @@ internal static class GitHead
             return null; // "refs/heads/a" while the branch "a/b" exists
         }
 
-        return GitRepository.ReadText(file, MaxRefBytes);
+        return GitRepository.ReadOwnText(file, MaxRefBytes);
     }
 
     private static string? ReadPacked(GitRepository repository, string name)
     {
-        string? text = GitRepository.ReadText(Path.Join(repository.CommonDirectory, "packed-refs"), MaxTableBytes);
+        string? text = GitRepository.ReadOwnText(Path.Join(repository.CommonDirectory, "packed-refs"), MaxTableBytes);
         foreach (ReadOnlySpan<char> line in text.AsSpan().EnumerateLines())
         {
             if (line.Length > (repository.IdLength * 2) + 1 && line[repository.IdLength * 2] == ' ' && line[((repository.IdLength * 2) + 1)..].Equals(name, StringComparison.Ordinal))
@@ -85,9 +91,10 @@ internal static class GitHead
     private static string? ReadTables(GitRepository repository, string folder, string name)
     {
         string stack = Path.Join(folder, "reftable");
+        GitRepository.RefuseLink(stack);
         for (int attempt = 0; ; attempt++)
         {
-            string[] tables = (GitRepository.ReadText(Path.Join(stack, "tables.list"), MaxConfigListBytes) ?? string.Empty)
+            string[] tables = (GitRepository.ReadOwnText(Path.Join(stack, "tables.list"), MaxConfigListBytes) ?? string.Empty)
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             try
             {
@@ -98,6 +105,7 @@ internal static class GitHead
                         throw new GitFormatException("A table name is not a file name.");
                     }
 
+                    GitRepository.RefuseLink(Path.Join(stack, tables[i]));
                     byte[] table = SharedFile.ReadUpTo(Path.Join(stack, tables[i]), MaxTableBytes + 1L);
                     if (table.Length > MaxTableBytes)
                     {
@@ -122,7 +130,7 @@ internal static class GitHead
     private const int MaxConfigListBytes = 1024 * 1024;
 
     // True when the table has a record of the name; the value is null when it records that the branch was deleted.
-    private static bool FindInTable(byte[] table, byte[] name, out string? value)
+    internal static bool FindInTable(byte[] table, byte[] name, out string? value)
     {
         value = null;
         if (table.Length < 24 || !table.AsSpan(0, 4).SequenceEqual("REFT"u8) || table[4] is not (1 or 2))
@@ -158,7 +166,7 @@ internal static class GitHead
                 int prefix = Varint(table, ref position);
                 int suffixAndType = Varint(table, ref position);
                 int suffix = suffixAndType >> 3;
-                if (prefix > previous.Length || suffix > records - position)
+                if (prefix > previous.Length || suffix > records - position || prefix + suffix > MaxNameBytes) // each name repeats the start of the one before
                 {
                     throw new GitFormatException("A reftable record is damaged.");
                 }

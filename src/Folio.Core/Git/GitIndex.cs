@@ -107,6 +107,7 @@ internal sealed class GitIndex
                 return known;
             }
 
+            GitRepository.RefuseLink(path);
             using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
             written = File.GetLastWriteTimeUtc(handle);
             long length = RandomAccess.GetLength(handle);
@@ -226,6 +227,7 @@ internal sealed class GitIndex
     {
         var open = new Stack<(string Path, int Left)>();
         int position = 0;
+        long allPathChars = 0;
         while (position < content.Length)
         {
             int nameEnd = position + content[position..].IndexOf((byte)0);
@@ -245,6 +247,13 @@ internal sealed class GitIndex
             {
                 open.Push((parent.Path, parent.Left - 1));
                 path = parent.Path.Length == 0 ? name : parent.Path + "/" + name;
+            }
+
+            // Each folder repeats the path of the one it is in, so a small file can stand for very long paths.
+            allPathChars += path.Length;
+            if (path.Length > MaxPathBytes || allPathChars > MaxAllPathBytes)
+            {
+                throw new GitFormatException("The paths of the index are too long.");
             }
 
             if (entries >= 0)

@@ -75,7 +75,7 @@ internal sealed class GitObjects
         }
 
         _folders.Add(folder);
-        if (depth >= MaxSharedDepth || GitRepository.ReadText(Path.Join(folder, "info", "alternates"), 1024 * 1024) is not { } shared)
+        if (depth >= MaxSharedDepth || GitRepository.ReadOwnText(Path.Join(folder, "info", "alternates"), 1024 * 1024) is not { } shared)
         {
             return;
         }
@@ -95,9 +95,10 @@ internal sealed class GitObjects
         foreach (string folder in _folders)
         {
             var info = new DirectoryInfo(Path.Join(folder, "pack"));
+            GitRepository.RefuseLink(info.FullName);
             if (info.Exists)
             {
-                packs.AddRange(info.EnumerateFiles("pack-*.idx").Take(MaxPacks).OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName));
+                packs.AddRange(info.EnumerateFiles("pack-*.idx").Where(f => !GitRepository.IsLink(f)).Take(MaxPacks).OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName));
             }
         }
 
@@ -117,6 +118,7 @@ internal sealed class GitObjects
             string hex = id.ToHex(_idLength);
             foreach (string folder in _folders)
             {
+                GitRepository.RefuseLink(Path.Join(folder, hex[..2]));
                 if (ReadLoose(Path.Join(folder, hex[..2], hex[2..]), maxBytes) is { } loose)
                 {
                     return loose;
@@ -157,6 +159,7 @@ internal sealed class GitObjects
     private static GitObject? ReadLoose(string file, int maxBytes)
     {
         SafeFileHandle handle;
+        GitRepository.RefuseLink(file);
         try
         {
             handle = File.OpenHandle(file, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
@@ -296,6 +299,7 @@ internal sealed class GitObjects
 
     private GitObject ReadPacked(string pack, string index, long offset, int maxBytes, int depth, CancellationToken cancellationToken)
     {
+        GitRepository.RefuseLink(pack);
         using SafeFileHandle handle = File.OpenHandle(pack, FileMode.Open, FileAccess.Read, SharedFile.Sharing, FileOptions.RandomAccess);
         var deltas = new Stack<byte[]>();
         long held = 0;
@@ -327,11 +331,12 @@ internal sealed class GitObjects
                 throw new GitFormatException("A pack entry is of an unknown kind.");
             }
 
-            held += size;
-            if (held > maxBytes)
+            if (size > maxBytes - held)
             {
                 return new GitObject(GitObjectType.Blob, null, IsTooLarge: true);
             }
+
+            held += size;
 
             if (++depth > MaxDeltaDepth)
             {

@@ -28,7 +28,7 @@ last commit. Folio opens folders from anywhere, so looking at one must never run
   attributes all name a program, checks that git itself runs it, and that Folio does not.
 - **Nothing is written and no lock taken.** Files are opened for one read, shared for writing and deleting, and closed. `.git` is byte-identical afterwards.
 - **Nothing is fetched, and no other computer is asked.** A `.git` file, a common folder, shared objects and the user's ignore file are followed only
-  to a full path on a local drive. An object that a partial clone lacks is reported as not on this computer.
+  to a full path on a local drive, and a link inside a Git folder is refused. An object that a partial clone lacks is reported as not on this computer.
 - **Git's ownership check** (`safe.directory`) protects against running what another user's repository names. Folio runs nothing, so it has nothing to
   protect here and does not repeat the check.
 - **Every size is limited** (index 128 MB and 500,000 entries, a scan 200,000 files and 10 seconds, content compared 64 MB per file and 256 MB per

@@ -92,7 +92,27 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
     /// <summary>True for a symbolic link or junction (a cloud drive's folder is a reparse point too, and no link).</summary>
     internal static bool IsLink(FileSystemInfo info) => (info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget is not null;
 
-    /// <summary>A small text file of the repository, or null when it does not exist.</summary>
+    /// <summary>
+    /// Refuses a link inside a Git folder. Git writes none there, and one could lead to a server, so it is refused before anything opens it.
+    /// </summary>
+    /// <exception cref="GitFormatException">The file or folder is a link.</exception>
+    internal static void RefuseLink(string path)
+    {
+        if (IsLink(new FileInfo(path)))
+        {
+            throw new GitFormatException("A file of the Git folder is a link.");
+        }
+    }
+
+    /// <summary><see cref="ReadText"/> for a file inside a Git folder, which may not be a link.</summary>
+    /// <exception cref="GitFormatException">It is a link, or larger than <paramref name="maxBytes"/>.</exception>
+    internal static string? ReadOwnText(string path, int maxBytes)
+    {
+        RefuseLink(path);
+        return ReadText(path, maxBytes);
+    }
+
+    /// <summary>A small text file, or null when it does not exist.</summary>
     /// <exception cref="GitFormatException">It is larger than <paramref name="maxBytes"/>.</exception>
     internal static string? ReadText(string path, int maxBytes)
     {
@@ -154,7 +174,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
         }
 
         string common = gitDirectory;
-        if (ReadText(Path.Join(gitDirectory, "commondir"), MaxMetadataBytes) is { } commonText)
+        if (ReadOwnText(Path.Join(gitDirectory, "commondir"), MaxMetadataBytes) is { } commonText)
         {
             if (Resolve(gitDirectory, commonText.Trim()) is not { } resolved)
             {
@@ -202,7 +222,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
 
     private static GitRepository? Open(string workTree, string gitDirectory, string common)
     {
-        GitConfigFile config = GitConfigFile.Parse(ReadText(Path.Join(common, "config"), MaxConfigBytes) ?? string.Empty);
+        GitConfigFile config = GitConfigFile.Parse(ReadOwnText(Path.Join(common, "config"), MaxConfigBytes) ?? string.Empty);
         if (config["core.repositoryformatversion"] is { } version && version is not ("0" or "1"))
         {
             return null;
@@ -217,7 +237,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
         {
             // Only the main working tree has these two; a linked worktree of a bare repository is a normal one.
             GitConfigFile own = config.IsTrue("extensions.worktreeConfig")
-                ? GitConfigFile.Parse(ReadText(Path.Join(gitDirectory, "config.worktree"), MaxConfigBytes) ?? string.Empty)
+                ? GitConfigFile.Parse(ReadOwnText(Path.Join(gitDirectory, "config.worktree"), MaxConfigBytes) ?? string.Empty)
                 : config;
             if ((own["core.bare"] is null ? config : own).IsTrue("core.bare"))
             {

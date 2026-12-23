@@ -5,7 +5,7 @@ namespace Folio.Core.Secrets;
 
 /// <summary>
 /// Secrets in the Keychain of macOS and iOS (ADR 0882), as generic passwords of one service: a data folder of its own gets a service of
-/// its own, so a test run never sees the person's. They stay on this device and are not in the copies other devices get.
+/// its own, so a test run never sees the person's. They are not synchronized to other devices.
 /// </summary>
 /// <remarks>
 /// In a Mac Catalyst or iOS app the system uses the app's own part of the Keychain. In a plain macOS process it uses the login keychain, where
@@ -129,6 +129,7 @@ public sealed partial class KeychainSecretStore : ISecretStore
         using var item = new Query();
         AddNames(item, name);
         item.Add("kSecValueData", data);
+        // Without effect in the login keychain of a plain macOS process, which is readable while it is unlocked.
         item.Add("kSecAttrAccessible", Constant.Security("kSecAttrAccessibleWhenUnlockedThisDeviceOnly"));
         if (_keychain != 0)
         {

@@ -240,7 +240,8 @@ internal sealed class TempDir : IDisposable
 
     public string Path { get; }
 
-    public string File(string name) => System.IO.Path.Combine(Path, name);
+    /// <summary>A path in the folder; <c>\</c> in <paramref name="name"/> separates folders on every platform.</summary>
+    public string File(string name) => System.IO.Path.Combine(Path, name.Replace('\\', System.IO.Path.DirectorySeparatorChar));
 
     public string Write(string name, byte[] bytes)
     {

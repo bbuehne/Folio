@@ -82,7 +82,7 @@ public static class ImageAssets
                 try
                 {
                     // Never replaces: a name taken in the meantime (by another paste or another program) moves us on.
-                    File.Move(temp, target, overwrite: false);
+                    ExclusiveMove.MoveFile(temp, target);
                     return new SavedAsset(target, $"{FolderName}/{name}");
                 }
                 catch (IOException) when (File.Exists(target) || Directory.Exists(target))

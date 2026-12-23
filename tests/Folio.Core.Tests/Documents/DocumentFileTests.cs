@@ -262,13 +262,12 @@ public sealed class DocumentFileTests
     [Fact]
     public async Task Save_HardLinkedFile_WritesInPlace_AllNamesSeeNewContent()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses mklink /H.");
+        Assert.SkipUnless(HardLinks.AreSupported, HardLinks.SkipReason);
         using var temp = new TempDirectory();
         string path = temp.File("a.md");
         string link = temp.File("link.md");
         await File.WriteAllTextAsync(path, "a\n", Ct);
-        RunCmd($"mklink /H \"{link}\" \"{path}\"");
-        Assert.True(File.Exists(link), "mklink /H did not create the hard link.");
+        HardLinks.Create(link, path);
         TextDocument doc = await LoadAsync(path);
 
         SaveResult saved = await DocumentFile.SaveAsync(AppendLine(doc, "b"), Ct);

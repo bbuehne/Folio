@@ -28,8 +28,8 @@ public sealed class SingleInstanceTests
         Assert.False(primary.PreviousPrimaryCrashed);
         Assert.False(secondary.IsPrimary);
         Assert.NotNull(secondary.Client);
-        Assert.Equal(ExitCodes.Success, await secondary.ForwardAsync(Launch(paths: @"C:\work\x.md"), Ct));
-        Assert.Equal(@"C:\work\x.md", (await shell.NextRequestAsync()).Targets[0].Path);
+        Assert.Equal(ExitCodes.Success, await secondary.ForwardAsync(Launch(paths: Native(@"C:\work\x.md")), Ct));
+        Assert.Equal(Native(@"C:\work\x.md"), (await shell.NextRequestAsync()).Targets[0].Path);
         await Assert.ThrowsAsync<InvalidOperationException>(() => primary.ForwardAsync(Launch(), Ct));
     }
 
@@ -108,11 +108,13 @@ public sealed class SingleInstanceTests
         using var acquired = new ManualResetEventSlim(false);
         var holder = new Thread(() =>
         {
-            using var mutex = new Mutex(false, identity.MutexName, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = true });
-            mutex.WaitOne();
-            acquired.Set();
+            using PrimaryMutex? mutex = PrimaryMutex.TryAcquire(identity.MutexName);
+            if (mutex is not null)
+            {
+                acquired.Set();
+            }
+
             release.Wait();
-            mutex.ReleaseMutex();
         });
         holder.Start();
         try

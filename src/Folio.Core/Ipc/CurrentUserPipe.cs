@@ -23,10 +23,11 @@ namespace Folio.Core.Ipc;
 /// elevation (folio-6rf); otherwise <see cref="UnauthorizedAccessException"/>. The server in turn identifies each client
 /// (<see cref="IsClientSameUserAndElevation"/>). Both sides check elevation because the user-SID entry alone does not
 /// separate elevation levels.</para>
+/// <para>macOS: <c>CurrentUserPipe.Mac.cs</c>.</para>
 /// </summary>
 internal static partial class CurrentUserPipe
 {
-    private const string NotWindows = "Folio's instance pipes are defined for Windows only.";
+    private const string NotWindows = "Folio's instance pipes are defined for Windows and macOS only.";
 
     /// <summary>Creates a server instance of <paramref name="pipeName"/> (asynchronous, byte mode, in/out) that only
     /// the current user can open. <paramref name="firstInstance"/> adds <see cref="PipeOptions.FirstPipeInstance"/>.</summary>
@@ -36,6 +37,11 @@ internal static partial class CurrentUserPipe
     /// <exception cref="PipeIntegrityException">Elevated, but the process cannot create a High-labelled object.</exception>
     public static NamedPipeServerStream CreateServer(string pipeName, bool firstInstance, int maxNumberOfServerInstances = NamedPipeServerStream.MaxAllowedServerInstances)
     {
+        if (IsMac)
+        {
+            return CreateMacServer(pipeName, firstInstance, maxNumberOfServerInstances);
+        }
+
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(NotWindows);
@@ -81,6 +87,11 @@ internal static partial class CurrentUserPipe
     public static bool IsClientSameUserAndElevation(NamedPipeServerStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
+        if (IsMac)
+        {
+            return IsPeerThisUser(pipe);
+        }
+
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(NotWindows);
@@ -129,6 +140,9 @@ internal static partial class CurrentUserPipe
         VerifyServer(pipe);
     }
 
+    /// <summary>The pipe as a message to the user names it.</summary>
+    internal static string DisplayName(string pipeName) => Path.IsPathRooted(pipeName) ? pipeName : @"\\.\pipe\" + pipeName;
+
     /// <summary>Longest a single blocking connect attempt holds the calling thread.</summary>
     internal static readonly TimeSpan ConnectSlice = TimeSpan.FromMilliseconds(50);
 
@@ -157,7 +171,9 @@ internal static partial class CurrentUserPipe
             TimeSpan remaining = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(start);
 
             // Never 0: NamedPipeClientStream passes the value to WaitNamedPipe, where 0 means the server's default wait.
-            int slice = (int)Math.Clamp(remaining.TotalMilliseconds, 1, ConnectSlice.TotalMilliseconds);
+            // On macOS 0 is one attempt, which is all it takes: a socket answers at once. For any longer .NET would spin on the
+            // thread the whole time.
+            int slice = IsMac ? 0 : (int)Math.Clamp(remaining.TotalMilliseconds, 1, ConnectSlice.TotalMilliseconds);
             try
             {
                 // Off the caller's thread, as NamedPipeClientStream.ConnectAsync was, but only for one short slice.
@@ -167,6 +183,10 @@ internal static partial class CurrentUserPipe
             catch (TimeoutException) when (System.Diagnostics.Stopwatch.GetElapsedTime(start) < timeout)
             {
                 // No server instance free yet: give the thread back, then look again.
+            }
+            catch (System.Net.Sockets.SocketException ex) when (IsMac)
+            {
+                throw MacConnectFailure(ex);
             }
 
             await Task.Delay(ConnectPause, cancellationToken).ConfigureAwait(false);
@@ -186,6 +206,12 @@ internal static partial class CurrentUserPipe
     public static void VerifyServer(PipeStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
+        if (IsMac)
+        {
+            VerifyMacServer(pipe);
+            return;
+        }
+
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(NotWindows);

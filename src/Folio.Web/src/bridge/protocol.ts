@@ -713,6 +713,66 @@ export interface EditorActionPayload {
 }
 
 /**
+ * Why `comments.passage` names no passage (ADR 0869). `noSelection`: nothing is selected in the rendered view; `emptyLine`: the
+ * caret is on a line with no text; `noSource`: the selected text has no place in the document's source; `notSupported`: the
+ * view has no passages (the CSV table, a notice instead of a rendering); `diffOpen` / `versionOpen`: a diff or an older version
+ * covers the document; `pending`: the rendered view does not show the newest text yet, ask again.
+ * @fallback "notSupported"
+ */
+export type CommentPassageNone = 'noSelection' | 'emptyLine' | 'noSource' | 'notSupported' | 'diffOpen' | 'versionOpen' | 'pending';
+
+/** `comments.passage` (H->W request, M9, ADR 0869): the passage a new comment would be about. */
+export interface CommentsPassagePayload {
+  docId: string;
+}
+
+/** `comments.passage` result: exactly one of `range` and `none` is present. */
+export interface CommentsPassageResult {
+  /** The page version the range refers to (as in `doc.changed`). */
+  version: Int;
+  /** The view the person used last: the editor (exact selection, or the caret's line) or the rendered view (whole source lines). */
+  view: EditPane;
+  range?: TextRange;
+  none?: CommentPassageNone;
+}
+
+/**
+ * How a comment's passage was found: `found` as it was, `changed` where its old surroundings stand (the range may be empty:
+ * the passage was deleted).
+ * @fallback "changed"
+ */
+export type CommentMarkKind = 'found' | 'changed';
+
+/** One mark of `comments.marks`. */
+export interface CommentMark {
+  /** The comment's id; the page only gives it back in `comments.activated`. */
+  id: string;
+  range: TextRange;
+  kind: CommentMarkKind;
+  /** The place is a guess (several equal passages, or little of the surroundings left). */
+  uncertain: boolean;
+}
+
+/**
+ * `comments.marks` (H->W event, M9, ADR 0869): the comment marks of the document. Replaces the set before; an empty list clears.
+ * A list for another version than the page's is ignored (the host sends a new one after every change), and at most 200 marks
+ * are taken. Until the next list the marks move with the text.
+ */
+export interface CommentsMarksPayload {
+  docId: string;
+  /** The page version the ranges refer to. */
+  version: Int;
+  marks: CommentMark[];
+}
+
+/** `comments.activated` (W->H event, M9, ADR 0869): the person clicked a comment mark, or pressed Enter on it. */
+export interface CommentsActivatedPayload {
+  docId: string;
+  /** The comments of the mark, in document order; never empty. */
+  ids: string[];
+}
+
+/**
  * `changeMarks.count` (W->H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none).
  * Sent when the count changes, so the status bar can show it while marks are shown.
  */
@@ -1296,6 +1356,26 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M9';
     payload: HistoryClosePayload;
+  };
+  'comments.passage': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    timeoutMs: 10000;
+    payload: CommentsPassagePayload;
+    result: CommentsPassageResult;
+  };
+  'comments.marks': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: CommentsMarksPayload;
+  };
+  'comments.activated': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: CommentsActivatedPayload;
   };
   'changeMarks.count': {
     kind: 'event';

@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "w-121",
+  "kind": "response",
+  "type": "comments.passage",
+  "correlationId": "h-120",
+  "payload": {
+    "version": 7,
+    "view": "preview",
+    "none": "noSelection"
+  }
+}

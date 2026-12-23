@@ -4,7 +4,7 @@
  * session behind this seam is what lets the version, EOL and echo rules be unit tested.
  */
 import type { MonacoContentChange } from '../bridge/monaco';
-import type { EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { CommentMark, EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { LineRange } from './changedRegions';
 
 /** What the raw view draws for the change marks. */
@@ -31,6 +31,8 @@ export interface TextModelPort {
   getLineCount(): number;
   /** 1 + the UTF-16 length of the line's content (Monaco's `getLineMaxColumn`). */
   getLineMaxColumn(line: number): number;
+  /** The line's text without its break. */
+  getLineContent(line: number): string;
   /** The text with the model's single EOL (Monaco `getValue()`). */
   getText(): string;
   /** The text with every line break as LF (Monaco `getValue(EndOfLinePreference.LF)`). */
@@ -114,6 +116,15 @@ export interface EditorPort {
   setChangeMarks(marks: ChangeMarksDrawing): void;
   /** Puts the caret at the start of `line` and scrolls only when the line is outside the view (F8, ADR 0834). */
   revealChangeMark(line: number): void;
+  /**
+   * Draws the comment marks of the raw view (ADR 0869): a mark in the glyph margin and a tint of the passage. Replaces the set
+   * before; the marks move with the text. `setModel` removes them.
+   */
+  setCommentMarks(marks: readonly CommentMark[]): void;
+  /** Where the passages of the last `setCommentMarks` are now, in the same order. */
+  commentRanges(): TextRange[];
+  /** The person clicked a mark in the margin; the ids are those of the comments whose passage starts on that line. */
+  onDidClickCommentMark(listener: (ids: string[]) => void): Disposable;
   /** Resolves once the current model's first lines are laid out and painted. */
   whenRendered(): Promise<void>;
   /** Cursor, selection or scroll changes (feeds the throttled `view.state`). */

@@ -1406,6 +1406,135 @@
       ],
       "description": "`editor.action` (H->W event, M2, ADR 0243): the host asks the page to run a named editor action."
     },
+    "CommentPassageNone": {
+      "type": "string",
+      "enum": [
+        "noSelection",
+        "emptyLine",
+        "noSource",
+        "notSupported",
+        "diffOpen",
+        "versionOpen",
+        "pending"
+      ],
+      "description": "Why `comments.passage` names no passage (ADR 0869). `noSelection`: nothing is selected in the rendered view; `emptyLine`: the caret is on a line with no text; `noSource`: the selected text has no place in the document's source; `notSupported`: the view has no passages (the CSV table, a notice instead of a rendering); `diffOpen` / `versionOpen`: a diff or an older version covers the document; `pending`: the rendered view does not show the newest text yet, ask again.",
+      "fallback": "notSupported"
+    },
+    "CommentsPassagePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`comments.passage` (H->W request, M9, ADR 0869): the passage a new comment would be about."
+    },
+    "CommentsPassageResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The page version the range refers to (as in `doc.changed`)."
+        },
+        "view": {
+          "$ref": "#/definitions/EditPane",
+          "description": "The view the person used last: the editor (exact selection, or the caret's line) or the rendered view (whole source lines)."
+        },
+        "range": {
+          "$ref": "#/definitions/TextRange"
+        },
+        "none": {
+          "$ref": "#/definitions/CommentPassageNone"
+        }
+      },
+      "required": [
+        "version",
+        "view"
+      ],
+      "description": "`comments.passage` result: exactly one of `range` and `none` is present."
+    },
+    "CommentMarkKind": {
+      "type": "string",
+      "enum": [
+        "found",
+        "changed"
+      ],
+      "description": "How a comment's passage was found: `found` as it was, `changed` where its old surroundings stand (the range may be empty: the passage was deleted).",
+      "fallback": "changed"
+    },
+    "CommentMark": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The comment's id; the page only gives it back in `comments.activated`."
+        },
+        "range": {
+          "$ref": "#/definitions/TextRange"
+        },
+        "kind": {
+          "$ref": "#/definitions/CommentMarkKind"
+        },
+        "uncertain": {
+          "type": "boolean",
+          "description": "The place is a guess (several equal passages, or little of the surroundings left)."
+        }
+      },
+      "required": [
+        "id",
+        "range",
+        "kind",
+        "uncertain"
+      ],
+      "description": "One mark of `comments.marks`."
+    },
+    "CommentsMarksPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The page version the ranges refer to."
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CommentMark"
+          }
+        }
+      },
+      "required": [
+        "docId",
+        "version",
+        "marks"
+      ],
+      "description": "`comments.marks` (H->W event, M9, ADR 0869): the comment marks of the document. Replaces the set before; an empty list clears. A list for another version than the page's is ignored (the host sends a new one after every change), and at most 200 marks are taken. Until the next list the marks move with the text."
+    },
+    "CommentsActivatedPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The comments of the mark, in document order; never empty."
+        }
+      },
+      "required": [
+        "docId",
+        "ids"
+      ],
+      "description": "`comments.activated` (W->H event, M9, ADR 0869): the person clicked a comment mark, or pressed Enter on it."
+    },
     "ChangeMarksCountPayload": {
       "type": "object",
       "properties": {
@@ -3072,6 +3201,93 @@
             "payload"
           ]
         },
+        "comments.passage": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/CommentsPassagePayload"
+            },
+            "result": {
+              "$ref": "#/definitions/CommentsPassageResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "comments.marks": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/CommentsMarksPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "comments.activated": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/CommentsActivatedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "changeMarks.count": {
           "type": "object",
           "properties": {
@@ -3372,6 +3588,9 @@
         "history.openDiff",
         "history.openVersion",
         "history.close",
+        "comments.passage",
+        "comments.marks",
+        "comments.activated",
         "changeMarks.count",
         "view.userActive",
         "history.state",

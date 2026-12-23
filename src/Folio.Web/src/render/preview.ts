@@ -29,11 +29,13 @@
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
-import type { ContentPolicy, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
+import type { CommentMark, CommentPassageNone, ContentPolicy, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
 import { intersectsLines } from '../editor/changedRegions';
 import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
+import { CommentLayer } from './commentLayer';
+import { type SourceLines, sourceLinesOf } from './previewPassage';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
 import { MissingBlockError, type MountedBlock, type PatchResult, type PatchSlicing, type PatchStats, type PatchTask, SLICE_BUDGET_MS, startPatch, yieldToHost } from './patch';
 import { whenImagesSettled } from './imageSettle';
@@ -90,6 +92,8 @@ function markLook(state: MarksState, fresh: boolean): string {
 }
 
 export interface PreviewOptions {
+  /** A comment mark was activated (ADR 0869): the ids of its comments. */
+  readonly activateComments?: (ids: string[]) => void;
   /** Speaks `text` politely (a live region): the separator F8 stopped at (ADR 0834). */
   readonly announce?: (text: string) => void;
   /** The preview pane (`#folio-preview`, the scroll container). */
@@ -313,6 +317,9 @@ export class LivePreview {
   #navCurrent: Element | undefined;
   /** Hidden text that marked elements point to with `aria-describedby`; created with the first mark. */
   #markDescription: HTMLElement | undefined;
+  /** The comment marks of the document's current text (ADR 0869) and the layer that draws them. */
+  #comments: readonly CommentMark[] = [];
+  readonly #commentLayer: CommentLayer;
   #saveScheduled = false;
   #last: PreviewRenderInfo | undefined;
   #disposed = false;
@@ -374,6 +381,11 @@ export class LivePreview {
     this.#content = doc.createElement('article');
     this.#content.className = 'folio-markdown';
     this.#root.append(this.#bar, this.#notice, this.#content);
+    this.#commentLayer = new CommentLayer({
+      root: this.#root,
+      content: this.#content,
+      activate: (ids) => options.activateComments?.(ids),
+    });
     if (this.#tableBackend !== undefined) {
       this.#table = new TableView(doc, {
         changed: () => {
@@ -434,6 +446,7 @@ export class LivePreview {
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => {
         this.#map = undefined;
+        this.#commentLayer.layout(); // the pane, the zoom, a picture or a diagram changed where the blocks are
       });
       observer.observe(this.#root);
       observer.observe(this.#content);
@@ -474,6 +487,9 @@ export class LivePreview {
       },
       marksChanged: (doc, state) => {
         this.setMarks(doc, state);
+      },
+      commentMarksChanged: (doc, marks) => {
+        this.setCommentMarks(doc, marks);
       },
       closed: () => {
         this.closed();
@@ -528,6 +544,29 @@ export class LivePreview {
   }
 
   /**
+   * The comment marks of the document (ADR 0869), drawn beside the blocks that hold their passages. Like {@link setMarks} they
+   * wait for the render of the text they belong to; no marks remove them at once.
+   */
+  setCommentMarks(doc: PreviewDocument, marks: readonly CommentMark[]): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#comments = marks;
+    this.#syncComments();
+  }
+
+  /**
+   * The source lines of the blocks `range` touches (`comments.passage`), or why there are none. The lines are those of the
+   * document's current text: while the pane shows an older one the answer is `pending`.
+   */
+  passageLines(range: Range | undefined): SourceLines | { readonly none: CommentPassageNone } {
+    const doc = this.#doc;
+    if (doc === undefined || !this.#visible()) return { none: 'notSupported' };
+    if (this.#applying !== undefined || !this.#isCurrent()) return { none: 'pending' };
+    if (this.#kind !== 'markdown') return { none: 'notSupported' };
+    if (range === undefined || range.collapsed || !range.intersectsNode(this.#content)) return { none: 'noSelection' };
+    return sourceLinesOf(this.#content, range) ?? { none: range.toString().trim() === '' ? 'noSelection' : 'noSource' };
+  }
+
+  /**
    * F8 (`dir` 1) / Shift+F8 (-1) in the rendered view: goes to the next / previous mark in document order, wrapping, and
    * scrolls only as needed. A marked block takes the focus (so a screen reader reads it and its description); a separator is
    * announced. False when nothing is marked. `first` goes to the first mark of the document, whatever was visited before (follow
@@ -576,6 +615,8 @@ export class LivePreview {
   closed(): void {
     this.#marks = EMPTY_MARKS;
     this.#syncMarks();
+    this.#comments = [];
+    this.#syncComments();
     this.#doc = undefined;
     this.#cancelApplying();
     this.#abandonRender();
@@ -995,6 +1036,7 @@ export class LivePreview {
     if (reveal !== undefined) this.revealLine(reveal);
     this.#renderedVersion = request.version;
     this.#syncMarks();
+    this.#syncComments();
     const blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
     this.#finish(request, result.stats, response.blockErrors ?? 0, blocks);
   }
@@ -1289,6 +1331,16 @@ export class LivePreview {
     }
   }
 
+  /** Draws `#comments` when the DOM shows the text they belong to; an older render keeps the marks it has. */
+  #syncComments(): void {
+    const doc = this.#doc;
+    if (this.#comments.length === 0 || this.#kind === 'table') {
+      this.#commentLayer.clear();
+    } else if (doc !== undefined && this.#kind === 'markdown' && this.#renderedVersion === doc.version && this.#mountedDocId === doc.docId) {
+      this.#commentLayer.show(this.#comments);
+    }
+  }
+
   /** The hidden text "Changed outside Folio" the marked elements are described by. */
   #description(): HTMLElement {
     let el = this.#markDescription;
@@ -1338,6 +1390,7 @@ export class LivePreview {
     this.#renderedVersion = undefined;
     this.#settling = undefined;
     this.#asyncBlocks?.reset();
+    this.#commentLayer.clear();
     this.#content.replaceChildren();
     this.#content.hidden = false;
     this.#table?.clear();

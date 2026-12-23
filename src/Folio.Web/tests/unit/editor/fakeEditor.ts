@@ -7,7 +7,7 @@
  * - the alternative version id equals the version id after an edit and goes back on undo.
  */
 import type { MonacoContentChange } from '../../../src/bridge/monaco';
-import type { EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../../../src/bridge/protocol';
+import type { CommentMark, EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../../../src/bridge/protocol';
 import type { ChangeMarksDrawing, ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from '../../../src/editor/ports';
 
 interface UndoEntry {
@@ -63,6 +63,10 @@ export class FakeModel implements TextModelPort {
 
   getLineMaxColumn(line: number): number {
     return (this.#lines()[line - 1] ?? '').length + 1;
+  }
+
+  getLineContent(line: number): string {
+    return this.#lines()[line - 1] ?? '';
   }
 
   getText(): string {
@@ -275,6 +279,30 @@ export class FakeEditor implements EditorPort {
 
   revealChangeMark(line: number): void {
     this.markReveals.push(line);
+  }
+
+  /** Every `setCommentMarks` call, in order. */
+  commentsDrawn: (readonly CommentMark[])[] = [];
+  /** What `commentRanges` answers instead of the ranges last set (Monaco moves them with the text). */
+  movedComments: TextRange[] | undefined;
+  #commentClick: ((ids: string[]) => void) | undefined;
+
+  setCommentMarks(marks: readonly CommentMark[]): void {
+    this.commentsDrawn.push(marks);
+    this.movedComments = undefined;
+  }
+
+  commentRanges(): TextRange[] {
+    return this.movedComments ?? (this.commentsDrawn.at(-1) ?? []).map((m) => m.range);
+  }
+
+  onDidClickCommentMark(listener: (ids: string[]) => void): Disposable {
+    this.#commentClick = listener;
+    return { dispose: () => (this.#commentClick = undefined) };
+  }
+
+  clickCommentMark(...ids: string[]): void {
+    this.#commentClick?.(ids);
   }
 
   whenRendered(): Promise<void> {

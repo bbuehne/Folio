@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import type { DocOpenPayload, ThemeMode, ViewMode } from '../../src/bridge/protocol';
+import type { CommentMark, DocOpenPayload, ThemeMode, ViewMode } from '../../src/bridge/protocol';
 import { openEditorPage, openExplorerPreviewPage, waitRendered, type ServedResource } from './harness';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
@@ -68,6 +68,16 @@ async function openDocument(page: Page, content: string, languageId: string, dis
   await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
   await page.evaluate((m) => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: m }), mode);
   await waitRendered(page, 1);
+}
+
+/** Split view with comment marks (ADR 0869): two on a paragraph, one on a list item, one on a code block. */
+async function openWithComments(page: Page): Promise<void> {
+  await openDocument(page, '# Title\n\nFirst paragraph.\n\n- item\n\n```\ncode\n```\n', 'markdown', 'notes.md', 'split');
+  const mark = (id: string, line: number, over: Partial<CommentMark> = {}): CommentMark => ({ id, range: { startLine: line, startColumn: 1, endLine: line, endColumn: 4 }, kind: 'found', uncertain: false, ...over });
+  const marks = [mark('a', 3), mark('b', 3, { kind: 'changed' }), mark('c', 5, { uncertain: true }), mark('d', 8)];
+  await page.evaluate((m) => window.__folioHost.emit('comments.marks', { docId: 'd1', version: 1, marks: m }), marks);
+  await expect(page.locator('.folio-comment-mark')).toHaveCount(3);
+  await expect(page.locator('.monaco-editor .folio-comment-glyph').first()).toBeVisible();
 }
 
 interface Finding {
@@ -160,6 +170,16 @@ test.describe('accessibility audit (axe-core)', () => {
       expect(await audit(page)).toEqual([]);
     });
 
+    test(`review comments beside both views in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      await openWithComments(page);
+      expect(await audit(page)).toEqual([]);
+      await expect(page.getByRole('toolbar', { name: 'Comments' }).getByRole('button')).toHaveCount(3);
+      await expect(page.getByRole('button', { name: '2 comments, 1 on changed text: First paragraph.', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Comment, place not certain: item', exact: true })).toBeVisible();
+    });
+
     test(`diff view and the What changed bar in ${theme}`, async ({ page }) => {
       await openEditorPage(page);
       await setTheme(page, theme);
@@ -230,6 +250,15 @@ test.describe('accessibility audit (axe-core)', () => {
     // #ffff00 link on the forced #ffffff canvas) while getComputedStyle, which is what is painted, gives the system
     // LinkText colour. The palette is Windows', so only "nothing opted out of it" is Folio's to check.
     expect(await audit(page, ['color-contrast'])).toEqual([]);
+    expect(await forcedColourContrasts(page)).toEqual([]);
+  });
+
+  test('review comments under forced colours (emulated)', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openEditorPage(page);
+    await setTheme(page, 'highContrast');
+    await openWithComments(page);
+    expect(await audit(page, ['color-contrast'])).toEqual([]); // see the test above
     expect(await forcedColourContrasts(page)).toEqual([]);
   });
 

@@ -26,6 +26,9 @@ import { fromMonacoChanges } from '../bridge/monaco';
 import type {
   ChangeOrigin,
   ChangeMarksCountPayload,
+  CommentMark,
+  CommentsActivatedPayload,
+  CommentsMarksPayload,
   ViewUserActivePayload,
   CommandInvokePayload,
   DocApplyEditsPayload,
@@ -60,6 +63,7 @@ import type {
 import { lfSha256 } from '../bridge/text';
 import { changedLineRanges, type LineRange, mapLineThroughEdits } from './changedRegions';
 import { ChangeMarkTracker, DEFAULT_CHANGE_MARKS_MODE, type MarksState, stepRun } from './changeMarks';
+import { acceptMarks, inDocumentOrder, type Passage, passageOfLines, passageOfSelection } from './commentMarks';
 import type { RenderState } from '../renderState';
 import { sameEditState } from './editCommands';
 import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
@@ -85,6 +89,8 @@ export interface SessionEvents {
   'view.revealPreview': ViewRevealPreviewPayload;
   /** How many places the change marks cover (folio-d64.2.1, ADR 0834). */
   'changeMarks.count': ChangeMarksCountPayload;
+  /** A comment mark was clicked, or Enter was pressed on it (ADR 0869). */
+  'comments.activated': CommentsActivatedPayload;
   /** The user works in the page (wheel, keys, pointer): follow mode's hold (ADR 0835). */
   'view.userActive': ViewUserActivePayload;
 }
@@ -161,6 +167,8 @@ export interface DocumentObserver {
    * cleared. Follows `changed`; the line numbers are those of the text as it is now.
    */
   marksChanged?(doc: ObservedDocument, state: MarksState): void;
+  /** The comment marks changed or moved with an edit (ADR 0869). Follows `changed`; the ranges are those in the text as it is now. */
+  commentMarksChanged?(doc: ObservedDocument, marks: readonly CommentMark[]): void;
   /** The document was closed (replaced by another `doc.open` or the session disposed). */
   closed(): void;
 }
@@ -224,6 +232,9 @@ export class EditorSession {
   readonly #viewSubscription: Disposable;
   /** The change marks of the open document (ADR 0834). */
   readonly #marks: ChangeMarkTracker;
+  /** The comment marks of the open document, where they are now, in document order as the host sent them (ADR 0869). */
+  #comments: readonly CommentMark[] = [];
+  readonly #commentClicks: Disposable;
   /** The count last sent in `changeMarks.count`. */
   #sentMarkCount = 0;
   readonly #editState: () => EditorEditState | undefined;
@@ -252,6 +263,9 @@ export class EditorSession {
     });
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
+    });
+    this.#commentClicks = editor.onDidClickCommentMark((ids) => {
+      this.activateComments(ids);
     });
     this.#applyView();
     editor.setTheme(this.#theme);
@@ -558,6 +572,7 @@ export class EditorSession {
   dispose(): void {
     this.#close();
     this.#viewSubscription.dispose();
+    this.#commentClicks.dispose();
     if (this.#viewStateTimer !== undefined) clearTimeout(this.#viewStateTimer);
   }
 
@@ -578,6 +593,7 @@ export class EditorSession {
     this.#notify(() => {
       this.#marks.reset(); // while the document is still current: the count event names it
     });
+    this.#comments = []; // the model that goes takes the drawn marks with it, `closed` those of the preview
     this.#doc = undefined;
     this.#lastSaved = undefined;
     this.#sentEditState = undefined;
@@ -629,6 +645,7 @@ export class EditorSession {
       origin,
     });
     this.#notify(() => this.#observer?.changed(observed(doc)));
+    this.#moveComments(doc);
     this.noteEditState(); // Undo and Redo follow the model's stacks
     if (origin !== 'host') {
       // The user's own edit: the raw marks go, the rendered view keeps the marks of blocks it did not touch (ADR 0834).
@@ -649,6 +666,55 @@ export class EditorSession {
       this.#sentMarkCount = count;
       this.#emit('changeMarks.count', { docId: doc.docId, count });
     }
+  }
+
+  // ---- Review comments (ADR 0869) --------------------------------------------------------------
+
+  /**
+   * `comments.marks`: replaces the comment marks. A set for another document or another version of the text is ignored: its places
+   * would be wrong, and the host sends a new one after every change; until then the marks shown move with the text. An empty set
+   * has no places, so it always clears.
+   */
+  setCommentMarks(payload: CommentsMarksPayload): void {
+    const doc = this.#doc;
+    if (doc?.docId !== payload.docId) return;
+    if (payload.marks.length > 0 && payload.version !== doc.version) return;
+    this.#comments = acceptMarks(doc.model, payload.marks);
+    this.#editor.setCommentMarks(this.#comments);
+    this.#notify(() => this.#observer?.commentMarksChanged?.(observed(doc), this.#comments));
+  }
+
+  /** The comment marks where they are now. */
+  get commentMarks(): readonly CommentMark[] {
+    return this.#comments;
+  }
+
+  /** An edit moved the marks: the editor's decorations know where to; the preview gets the new places. */
+  #moveComments(doc: OpenDocument): void {
+    if (this.#comments.length === 0) return;
+    const ranges = this.#editor.commentRanges();
+    this.#comments = this.#comments.map((mark, i) => ({ ...mark, range: ranges[i] ?? mark.range }));
+    this.#notify(() => this.#observer?.commentMarksChanged?.(observed(doc), this.#comments));
+  }
+
+  /** A mark was activated in one of the views: tells the host which comments, in document order. */
+  activateComments(ids: readonly string[]): void {
+    const doc = this.#doc;
+    if (doc === undefined) return;
+    const wanted = new Set(ids);
+    const known = inDocumentOrder(this.#comments.filter((m) => wanted.has(m.id))).map((m) => m.id);
+    if (known.length > 0) this.#emit('comments.activated', { docId: doc.docId, ids: known });
+  }
+
+  /** The passage a new comment in the editor would be about (`comments.passage`). Throws `not_found` for another document. */
+  selectedPassage(docId: string): { version: number; passage: Passage } {
+    const doc = this.#require(docId);
+    return { version: doc.version, passage: passageOfSelection(doc.model, this.#editor.getViewSnapshot().selections[0]) };
+  }
+
+  /** The passage of whole lines, for a selection in the rendered view. Throws `not_found` for another document. */
+  linePassage(docId: string, first: number, last: number): Passage {
+    return passageOfLines(this.#require(docId).model, first, last);
   }
 
   /** How many places the change marks cover (0 in `fade` mode and when there are none). */

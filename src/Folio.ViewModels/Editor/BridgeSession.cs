@@ -190,6 +190,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
         endpoint.OnEvent(BridgeMessages.HistoryState, p => Post(() => OnHistoryState(p)));
         endpoint.OnEvent(BridgeMessages.ChangeMarksCount, p => Post(() => OnChangeMarksCount(p)));
+        endpoint.OnEvent(BridgeMessages.CommentsActivated, p => Post(() => OnCommentsActivated(p)));
         endpoint.OnEvent(BridgeMessages.ViewUserActive, p => Post(() => OnViewUserActive(p)));
         endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
@@ -553,6 +554,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _sentLanguageId = _tab.Format.LanguageId;
         _documentOpen = false;
         _pageDocument = document;
+        _commentMarksSent = false; // the page drops the marks with the document it replaces (ADR 0869)
         _opensSinceHello++;
         SignalRender();
         return new DocOpenPayload

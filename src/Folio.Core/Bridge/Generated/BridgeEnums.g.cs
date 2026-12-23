@@ -1001,6 +1001,132 @@ public sealed class HistoryViewKindJsonConverter : JsonConverter<HistoryViewKind
 }
 
 /// <summary>
+/// Why <c>comments.passage</c> names no passage (ADR 0869). <c>noSelection</c>: nothing is selected in the rendered view; <c>emptyLine</c>: the caret is on a line with no text; <c>noSource</c>: the selected text has no place in the document's source; <c>notSupported</c>: the view has no passages (the CSV table, a notice instead of a rendering); <c>diffOpen</c> / <c>versionOpen</c>: a diff or an older version covers the document; <c>pending</c>: the rendered view does not show the newest text yet, ask again.
+/// </summary>
+[JsonConverter(typeof(CommentPassageNoneJsonConverter))]
+public enum CommentPassageNone
+{
+    /// <summary>Wire value <c>noSelection</c>.</summary>
+    NoSelection,
+    /// <summary>Wire value <c>emptyLine</c>.</summary>
+    EmptyLine,
+    /// <summary>Wire value <c>noSource</c>.</summary>
+    NoSource,
+    /// <summary>Wire value <c>notSupported</c>.</summary>
+    NotSupported,
+    /// <summary>Wire value <c>diffOpen</c>.</summary>
+    DiffOpen,
+    /// <summary>Wire value <c>versionOpen</c>.</summary>
+    VersionOpen,
+    /// <summary>Wire value <c>pending</c>.</summary>
+    Pending,
+}
+
+/// <summary>Wire names of <see cref="CommentPassageNone"/>.</summary>
+public static class CommentPassageNoneWire
+{
+    public static string ToWire(this CommentPassageNone value) => value switch
+    {
+        CommentPassageNone.NoSelection => "noSelection",
+        CommentPassageNone.EmptyLine => "emptyLine",
+        CommentPassageNone.NoSource => "noSource",
+        CommentPassageNone.NotSupported => "notSupported",
+        CommentPassageNone.DiffOpen => "diffOpen",
+        CommentPassageNone.VersionOpen => "versionOpen",
+        CommentPassageNone.Pending => "pending",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out CommentPassageNone value)
+    {
+        switch (wire)
+        {
+            case "noSelection": value = CommentPassageNone.NoSelection; return true;
+            case "emptyLine": value = CommentPassageNone.EmptyLine; return true;
+            case "noSource": value = CommentPassageNone.NoSource; return true;
+            case "notSupported": value = CommentPassageNone.NotSupported; return true;
+            case "diffOpen": value = CommentPassageNone.DiffOpen; return true;
+            case "versionOpen": value = CommentPassageNone.VersionOpen; return true;
+            case "pending": value = CommentPassageNone.Pending; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="CommentPassageNone"/> as its wire string. Unknown values read as <c>notSupported</c>.</summary>
+public sealed class CommentPassageNoneJsonConverter : JsonConverter<CommentPassageNone>
+{
+    public override CommentPassageNone Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("CommentPassageNone must be a JSON string.");
+        }
+
+        return CommentPassageNoneWire.TryParse(reader.GetString(), out CommentPassageNone value) ? value : CommentPassageNone.NotSupported;
+    }
+
+    public override void Write(Utf8JsonWriter writer, CommentPassageNone value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
+/// How a comment's passage was found: <c>found</c> as it was, <c>changed</c> where its old surroundings stand (the range may be empty: the passage was deleted).
+/// </summary>
+[JsonConverter(typeof(CommentMarkKindJsonConverter))]
+public enum CommentMarkKind
+{
+    /// <summary>Wire value <c>found</c>.</summary>
+    Found,
+    /// <summary>Wire value <c>changed</c>.</summary>
+    Changed,
+}
+
+/// <summary>Wire names of <see cref="CommentMarkKind"/>.</summary>
+public static class CommentMarkKindWire
+{
+    public static string ToWire(this CommentMarkKind value) => value switch
+    {
+        CommentMarkKind.Found => "found",
+        CommentMarkKind.Changed => "changed",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out CommentMarkKind value)
+    {
+        switch (wire)
+        {
+            case "found": value = CommentMarkKind.Found; return true;
+            case "changed": value = CommentMarkKind.Changed; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="CommentMarkKind"/> as its wire string. Unknown values read as <c>changed</c>.</summary>
+public sealed class CommentMarkKindJsonConverter : JsonConverter<CommentMarkKind>
+{
+    public override CommentMarkKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("CommentMarkKind must be a JSON string.");
+        }
+
+        return CommentMarkKindWire.TryParse(reader.GetString(), out CommentMarkKind value) ? value : CommentMarkKind.Changed;
+    }
+
+    public override void Write(Utf8JsonWriter writer, CommentMarkKind value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
 /// </summary>
 [JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]

@@ -28,6 +28,7 @@ export const SKIPPED_SELECTOR = [
   '.folio-csv-rownum',
   '.folio-remote-bar',
   '.folio-preview-notice',
+  '.folio-comment-marks',
   '.folio-find-dock',
 ].join(',');
 

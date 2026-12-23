@@ -119,6 +119,7 @@ describe('LivePreview with an image file', () => {
 
   it('keeps the last whole picture while the file is written, and says so', async () => {
     const s = setup();
+    answers.set(`${FOLDER}shot.png?v=half`, { width: 640, height: 480 }); // a browser draws the part of a file that is there
     await s.open();
     await s.show({});
     for (const half of [{ url: `${FOLDER}shot.png?v=half`, complete: false }, { url: `${FOLDER}shot.png?v=broken` }]) {

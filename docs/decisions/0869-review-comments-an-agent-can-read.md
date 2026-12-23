@@ -110,3 +110,40 @@ agent's name is cleaned as for screenshots (`ScreenshotConsent.CleanClientName`)
 no longer exists still lists its comments. One answer holds about 60,000 characters of comments, and of each comment the newest 20 replies at
 most; it says how much was left out. There is no paging: the way to the rest is one document at a time, or resolving what is done. Documents
 over 20 MB, not text, missing, locked, or not on a local drive are listed without places, with the reason.
+
+## Addendum (2026-12-23, folio-d64.6.2): the passage and the marks as built
+
+Status: **Accepted (revisit)**. Three messages, protocol version unchanged: `comments.passage`, `comments.marks`, `comments.activated`
+([ARCHITECTURE](../ARCHITECTURE.md) 6.6). On the host: `BridgeSession.GetCommentPassageAsync`, `SetCommentMarks`, `CommentsActivated`.
+
+**The passage.**
+
+- *Which view* is decided as for the Edit menu and Find: in Split mode the pane used last.
+- *Source view:* the exact selection, a line break at its end included. A mark for a range that ends at column 1 of a line counts as
+  ending on the line before, so a line that does not look selected gets no mark. With several cursors, the main one counts. Without a selection: the caret's line without its line break.
+- *Rendered view:* whole source lines, from the first to the last block or line the selection touches. Rendered text has no exact place in the
+  source, and a guess would put the comment on other words than the person chose.
+- *No passage* comes with a reason (nothing selected, empty line, no source, view without passages, diff open, older version open, isolated
+  view), and `CommentPassage.Message` says it in plain words.
+- The host returns the passage together with the text it is in, and asks again for up to 3 seconds while the person types or the page renders.
+
+**The marks.**
+
+- The host sends a whole set for one version of the text. The page moves the marks with typing and with outside changes until the next set. The
+  page ignores a set for another version; the host does not send one for a text that the tab no longer holds, and sends the last set again after
+  the page was loaded again if the text is the same. At most 200; a mark outside the text is left out.
+- *Look:* a speech bubble. Filled: the passage is found. With a wave: the text there has changed. With a question mark: the place is not
+  certain. So the shape tells them apart, not only the colour, and nothing resembles the bar of a change mark. In the source view the passage has
+  a light tint and an underline, dotted when found, otherwise dashed. In forced colours the bubbles and underlines use system colours.
+- *Source view:* the bubble is in Monaco's glyph margin, which is there only while the document has comments. So the text moves right by about
+  one character when the first comment appears, and back when the last one goes. A permanent margin would take that room from everyone.
+- *Rendered view:* one button beside the block, or the list item or table row, with a count when there are several. A comment over several blocks
+  has a dotted line down to its last block. The buttons are in a layer beside the document, not in it: export, print, copying, the outline, Find
+  and scroll sync do not see them.
+- *Keyboard:* the layer is one toolbar, "Comments", so it is one Tab stop; the arrow keys, Home and End move between marks, Enter or Space opens.
+  The bubble in the source view is for the mouse, as all of Monaco's margin; the way from the keyboard is the panel (folio-d64.6.3).
+
+**Revealing a comment** uses `view.reveal`, which fits the source view and Split. In Rendered mode the tab first changes to
+Split (`ShowEditorForReveal`), as for the Problems panel; going to a block without leaving the rendered view would need an addition.
+
+**Platforms:** web and `Folio.ViewModels` only; nothing here depends on Windows.

@@ -159,7 +159,8 @@ export interface EditorViewState {
   viewMode: ViewMode;
 }
 
-export type ThemeMode = 'light' | 'dark' | 'highContrast';
+/** `highContrast` is the dark contrast theme and `highContrastLight` the light one; the host picks by the brightness of Windows' window colour (ADR 0879). */
+export type ThemeMode = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 /** Theme the page must apply. */
 export interface ThemeInfo {

@@ -170,7 +170,7 @@ export function vegaAttributeValue(tag: string, name: string, value: string, isR
       return isRoot && value === 'true' ? value : null;
     case 'data-folio-vega-theme':
       // The page's own bookkeeping on a rendered chart (`vega.ts`): the theme it was drawn for.
-      return isRoot && (value === 'light' || value === 'dark' || value === 'highContrast') ? value : null;
+      return isRoot && (value === 'light' || value === 'dark' || value === 'highContrast' || value === 'highContrastLight') ? value : null;
     default:
       break;
   }

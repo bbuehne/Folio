@@ -40,6 +40,15 @@ html[data-folio-theme='highContrast'] .folio-context-menu {
   --folio-menu-focus: #ffff00;
 }
 
+html[data-folio-theme='highContrastLight'] .folio-context-menu {
+  --folio-menu-bg: #ffffff;
+  --folio-menu-fg: #000000;
+  --folio-menu-muted: #000000;
+  --folio-menu-border: #0f4a85;
+  --folio-menu-hover: #e6e6e6;
+  --folio-menu-focus: #0f4a85;
+}
+
 .folio-context-menu-item {
   display: flex;
   justify-content: space-between;

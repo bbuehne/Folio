@@ -281,10 +281,16 @@ internal sealed class EditorHostService : IAsyncDisposable
     /// <summary>The theme the page should show, from the shell's effective theme and Windows' settings.</summary>
     public static ThemeInfo CurrentTheme(ThemeVariant variant) => new()
     {
-        Mode = SystemParameters.HighContrast ? ThemeMode.HighContrast : variant == ThemeVariant.Dark ? ThemeMode.Dark : ThemeMode.Light,
+        Mode = ModeFor(variant, Services.WindowsContrast.IsOn, Services.WindowsContrast.HasLightBackground),
         Accent = AccentColor(),
         ReducedMotion = Services.ThemeService.ReduceMotion,
     };
+
+    /// <summary>A Windows contrast theme wins over Folio's own setting, light or dark as its window background is (ADR 0879).</summary>
+    internal static ThemeMode ModeFor(ThemeVariant variant, bool contrastOn, bool contrastIsLight) =>
+        contrastOn ? (contrastIsLight ? ThemeMode.HighContrastLight : ThemeMode.HighContrast)
+        : variant == ThemeVariant.Dark ? ThemeMode.Dark
+        : ThemeMode.Light;
 
     private static string AccentColor()
     {

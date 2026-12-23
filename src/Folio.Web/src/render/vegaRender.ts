@@ -29,7 +29,7 @@ export const MAX_SVG_CHARS = 8_000_000;
 export const MAX_CHART_DIMENSION = 10_000;
 
 export type ChartLanguage = 'vega' | 'vega-lite';
-export type ChartScheme = 'light' | 'dark' | 'highContrast';
+export type ChartScheme = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 /** The colours and font a chart takes from the preview theme (`--folio-md-*`, ADR 0270, 0274). */
 export interface ChartTheme {
@@ -76,8 +76,10 @@ const PALETTES: Record<ChartScheme, readonly string[]> = {
   light: ['#4c78a8', '#f58518', '#e45756', '#72b7b2', '#54a24b', '#eeca3b', '#b279a2', '#ff9da6', '#9d755d', '#bab0ac'],
   // The same hues, lightened to hold 4.5:1 against a dark page.
   dark: ['#6ea6d9', '#ffa24a', '#ff7b79', '#86d0ca', '#78cf6d', '#f4d85a', '#d09ac0', '#ffb1b9', '#c79a7e', '#cfc8c4'],
-  // Saturated, far apart: the Windows high contrast themes are black-on-white or white-on-black.
+  // Saturated, far apart, on black.
   highContrast: ['#00e5ff', '#ffff00', '#ff66ff', '#00ff00', '#ff9900', '#99ccff', '#ff6666', '#ffffff', '#cc99ff', '#66ffcc'],
+  // The same idea on white: dark, at least 7:1.
+  highContrastLight: ['#0f4a85', '#a1000f', '#0b5c0b', '#5c1fa3', '#7a3e00', '#005a63', '#8f0060', '#000000', '#4d4d00', '#3a3a9e'],
 };
 
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -93,6 +95,7 @@ const FALLBACK: Record<ChartScheme, ChartTheme> = {
   light: { scheme: 'light', fg: '#1f2328', muted: '#59636e', border: '#d1d9e0', font: 'sans-serif' },
   dark: { scheme: 'dark', fg: '#e6edf3', muted: '#9198a1', border: '#3d444d', font: 'sans-serif' },
   highContrast: { scheme: 'highContrast', fg: '#ffffff', muted: '#ffffff', border: '#ffffff', font: 'sans-serif' },
+  highContrastLight: { scheme: 'highContrastLight', fg: '#000000', muted: '#000000', border: '#000000', font: 'sans-serif' },
 };
 
 /** A theme with every value checked (a hostile page value never becomes part of a config as-is). */

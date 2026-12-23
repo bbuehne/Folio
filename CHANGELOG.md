@@ -23,9 +23,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Agents can show you notebooks and images through `folio mcp`.** (folio-d64.9, ADR 0875)
 - **You can move the divider in Split view of HTML and LaTeX files.** Drag it, or press Tab to reach it and use the arrow keys; Enter puts it back in the middle. The two sides always had half the width each. (folio-7kw.10, ADR 0877)
 - **Maps show the land.** A GeoJSON or TopoJSON map that is at least three degrees wide or high has coastlines under its shapes. The outline ships with Folio; nothing is loaded from the internet. (folio-fms, ADR 0878)
+- **Documents have a light high contrast theme.** With a light Windows contrast theme, documents show black on white; they were white on black in a light window. The Explorer preview does the same. (folio-1zp, ADR 0879)
 
 ### Fixed
 - **A map shape that crosses longitude 180 is drawn as one shape.** It was a strip across the whole map. Halves that a file has cut at that line stand together again, and a map of the whole world continues the shape at its other edge. (folio-56l, ADR 0876)
+- **Open documents follow a Windows contrast theme or accent colour at once.** They kept the old look until light or dark changed too. (folio-1zp, ADR 0879)
 - **Folio offers to load remote content when only a chart needs it.** The bar with "Load for this document" appeared only when a remote picture was left out. (folio-s58, ADR 0234)
 - **A chart that could not load its data is drawn once it may.** After Save As, or after you loaded remote content, a chart that showed an error stayed that way until you edited it or opened the document again. (folio-azv, ADR 0310)
 - **A long question in a language such as Chinese or Japanese no longer ends a session's connection to the Inbox.** Its text now reaches Folio as it is; a message that is still too long is refused on its own, and the session stays connected. (folio-0pk, ADR 0867)

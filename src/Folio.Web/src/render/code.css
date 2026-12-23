@@ -1,6 +1,6 @@
 /*
  * Highlighted code blocks in the preview (folio-7aq.10, ADR 0264, 0266). Token colours are custom
- * properties written by the worker (`--sl` light, `--sd` dark, `--sh` high contrast); the app theme
+ * properties written by the worker (`--sl` light, `--sd` dark, `--sh` dark high contrast; light high contrast is made from `--sl`); the app theme
  * (`html[data-folio-theme]`) picks one, so a theme change re-renders nothing. Block chrome uses the
  * preview's variables (preview.css).
  */
@@ -18,6 +18,11 @@ html[data-folio-theme='dark'] .folio-code span[style] {
 
 html[data-folio-theme='highContrast'] .folio-code span[style] {
   color: var(--sh);
+}
+
+html[data-folio-theme='highContrastLight'] .folio-code span[style] {
+  /* The light theme's colours, darkened until each reaches 7:1 on white: no fourth colour per token to carry. */
+  color: color-mix(in srgb, var(--sl) 70%, #000000);
 }
 
 .folio-code .fi { font-style: italic; }

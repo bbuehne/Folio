@@ -18,4 +18,9 @@ html[data-folio-theme='highContrast'] {
   background: #1e1e1e;
 }
 
+html[data-folio-theme='highContrastLight'] {
+  color-scheme: light;
+  background: #ffffff;
+}
+
 /* Ranges changed by the host (reload, revert): the highlight lives in changed.css (folio-e33.7). */

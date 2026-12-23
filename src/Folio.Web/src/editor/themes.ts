@@ -1,5 +1,5 @@
 /**
- * Folio's Monaco themes (ADR 0124): Monaco's built-in `vs`, `vs-dark` and `hc-black` with the
+ * Folio's Monaco themes (ADR 0124): Monaco's built-in `vs`, `vs-dark` and `hc-black` and `hc-light` with the
  * host's accent color on focus and cursor. `theme.changed` redefines them with the new accent.
  */
 import type { ThemeInfo, ThemeMode } from '../bridge/protocol';
@@ -11,6 +11,8 @@ export function themeNameOf(mode: ThemeMode): string {
       return 'folio-dark';
     case 'highContrast':
       return 'folio-hc';
+    case 'highContrastLight':
+      return 'folio-hc-light';
     default:
       return 'folio-light';
   }
@@ -31,4 +33,5 @@ export function applyFolioThemes(monaco: Monaco, theme: ThemeInfo): void {
   monaco.editor.defineTheme('folio-dark', { base: 'vs-dark', inherit: true, rules: [], colors: { ...accentColors } });
   // High contrast keeps Monaco's own colors: an accent could lower the contrast.
   monaco.editor.defineTheme('folio-hc', { base: 'hc-black', inherit: true, rules: [], colors: {} });
+  monaco.editor.defineTheme('folio-hc-light', { base: 'hc-light', inherit: true, rules: [], colors: {} });
 }

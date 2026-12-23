@@ -193,7 +193,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         });
         _latex = context.Latex;
         _zoom = tab.EffectiveZoom;
-        _dark = context.Theme.Mode != ThemeMode.Light;
+        _dark = IsDarkMode(context.Theme.Mode);
         DownloadCommand = new AsyncRelayCommand(DownloadAsync);
         NotNowCommand = new RelayCommand(NotNow);
         CancelDownloadCommand = new RelayCommand(() => _latex?.Engine.Cancel());
@@ -1275,9 +1275,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
     }
 
+    private static bool IsDarkMode(ThemeMode mode) => mode is ThemeMode.Dark or ThemeMode.HighContrast;
+
     private void OnThemeChanged(object? sender, EventArgs e)
     {
-        bool dark = _context.Theme.Mode != ThemeMode.Light;
+        bool dark = IsDarkMode(_context.Theme.Mode);
         Volatile.Write(ref _dark, dark);
         _dispatcher.Post(() =>
         {

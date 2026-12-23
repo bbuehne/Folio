@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-12",
+  "kind": "event",
+  "type": "theme.changed",
+  "payload": { "mode": "highContrastLight", "accent": "#0f4a85", "reducedMotion": true }
+}

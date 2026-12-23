@@ -140,6 +140,18 @@ test.describe('rendered themes', () => {
     expect(await css(page, `${md} blockquote`, 'color')).toBe('rgb(255, 255, 255)');
   });
 
+  test('light high contrast: white page, black text, dark blue links, black borders', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, SAMPLE);
+    await setTheme(page, 'highContrastLight');
+    expect(await css(page, pane, 'background-color')).toBe('rgb(255, 255, 255)');
+    expect(await css(page, pane, 'color-scheme')).toBe('light');
+    expect(await css(page, `${md} h1`, 'color')).toBe('rgb(0, 0, 0)');
+    expect(await css(page, `${md} a`, 'color')).toBe('rgb(15, 74, 133)');
+    expect(await css(page, `${md} td`, 'border-top-color')).toBe('rgb(0, 0, 0)');
+    expect(await css(page, `${md} blockquote`, 'color')).toBe('rgb(0, 0, 0)');
+  });
+
   test('forced colors (Windows contrast themes) keep the alert icon visible', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
     await openEditorPage(page);

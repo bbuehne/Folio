@@ -847,6 +847,9 @@ public sealed class LatexPreviewSessionTests : IDisposable
         _context!.UpdateTheme(new ThemeInfo { Mode = ThemeMode.Dark, Accent = "#0078d4", ReducedMotion = false });
         Assert.True(session.IsDark);
         Assert.Equal([true], themes);
+        _context.UpdateTheme(new ThemeInfo { Mode = ThemeMode.HighContrastLight, Accent = "#0078d4", ReducedMotion = false });
+        Assert.False(session.IsDark); // a light contrast theme has the viewer's light colours (ADR 0879)
+        Assert.Equal([true, false], themes);
 
         session.OnPageMessage(new PdfPagePointer(1, 2, 100.5, 200));
         Assert.Equal(new PdfPagePointer(1, 2, 100.5, 200), session.LastPointer);

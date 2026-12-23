@@ -4236,3 +4236,9 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `mapLand.node.test.ts` (places on land and at sea, across the antimeridian, no edge across the map, the frame, the size, none in a small view); `maps.spec.ts` checks the land in Edge. The six pictures with maps were taken again on purpose: they show the land now. Looked at in the light, dark and high contrast themes.
 - Found while testing: a step of exactly 360 degrees between two latitudes is a crossing, not a world-wide edge (Fiji in this very data). Fixed in `mapSeam.ts`.
 - README corrected: it still said 0.9.0, that LaTeX is not compiled, and that scripted pages print without what their scripts draw.
+
+### M9: light high contrast (folio-1zp, ADR 0879)
+
+- **Built:** a fourth page theme for light Windows contrast themes (editor, preview, code, diagrams, charts, maps, diff, history, find, outline, comments, Explorer preview, export). Open pages now hear of a contrast theme or accent colour that changes while light or dark stays.
+- **Tested:** stylesheet test for both contrast themes (same components, 7:1), axe in the new theme on every Markdown fixture, unit tests for the host's choice and for the announcement. Pictures of alerts, code, diagrams and maps looked at.
+- **Not verified:** a real Windows contrast theme (owner rule: it is not switched on on this PC), and so the shell's own look under one and the live switch.

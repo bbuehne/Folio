@@ -30,7 +30,7 @@ export const MAX_MERMAID_EDGES = 500;
 
 /** The colours (and font) a diagram is drawn with: the preview's `--folio-md-*` values for the current theme. */
 export interface MermaidPalette {
-  readonly theme: 'light' | 'dark' | 'highContrast';
+  readonly theme: 'light' | 'dark' | 'highContrast' | 'highContrastLight';
   readonly bg: string;
   readonly fg: string;
   readonly muted: string;
@@ -62,6 +62,10 @@ export const DEFAULT_PALETTES: Readonly<Record<MermaidPalette['theme'], MermaidP
   highContrast: {
     theme: 'highContrast', bg: '#000000', fg: '#ffffff', muted: '#ffffff', border: '#ffffff', preBg: '#000000', stripe: '#000000',
     link: '#ffff00', note: '#4dc3ff', tip: '#3fe33f', important: '#d6a2ff', warning: '#ffb000', caution: '#ff7070', error: '#ff7070', font: FONT,
+  },
+  highContrastLight: {
+    theme: 'highContrastLight', bg: '#ffffff', fg: '#000000', muted: '#000000', border: '#000000', preBg: '#ffffff', stripe: '#ffffff',
+    link: '#0f4a85', note: '#0f4a85', tip: '#0b5c0b', important: '#5c1fa3', warning: '#7a3e00', caution: '#a1000f', error: '#a1000f', font: FONT,
   },
 };
 
@@ -115,12 +119,13 @@ export function mix(color: string, base: string, amount: number): string {
 
 /**
  * Mermaid `base` theme variables derived from the palette (ADR 0293). Light and dark: tinted node fills (the accent
- * colours mixed into the page background), accent borders, muted lines. High contrast: black fills, white borders,
- * lines and text; series colours are the high-contrast accents, which reach at least 7:1 on black.
+ * colours mixed into the page background), accent borders, muted lines. High contrast: fills in the page
+ * colour (black or white), borders, lines and text in the text colour; series colours are the high-contrast accents, which
+ * reach at least 7:1 on the page.
  */
 export function themeVariables(p: MermaidPalette): Record<string, unknown> {
-  const hc = p.theme === 'highContrast';
-  const dark = p.theme !== 'light';
+  const hc = p.theme === 'highContrast' || p.theme === 'highContrastLight';
+  const dark = p.theme === 'dark' || p.theme === 'highContrast';
   const tint = dark ? 0.22 : 0.12;
   const fill = (accent: string): string => (hc ? p.bg : mix(accent, p.bg, tint));
   const series = [p.note, p.tip, p.important, p.warning, p.caution, p.link, mix(p.note, p.tip, 0.5), mix(p.important, p.caution, 0.5), mix(p.warning, p.tip, 0.5), mix(p.note, p.important, 0.5), mix(p.caution, p.warning, 0.5), p.muted];

@@ -32,6 +32,16 @@ html[data-folio-theme='highContrast'] .folio-pane-history {
   --folio-history-focus: #f38518;
 }
 
+html[data-folio-theme='highContrastLight'] .folio-pane-history {
+  --folio-history-bg: #ffffff;
+  --folio-history-fg: #000000;
+  --folio-history-border: #0f4a85;
+  --folio-history-button-bg: #ffffff;
+  --folio-history-button-hover: #e6e6e6;
+  --folio-history-disabled: #595959;
+  --folio-history-focus: #0f4a85;
+}
+
 .folio-history-bar {
   flex: 0 0 auto;
   display: flex;

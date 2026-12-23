@@ -28,6 +28,13 @@ html[data-folio-theme='highContrast'] {
   --folio-comment-hover: transparent;
 }
 
+html[data-folio-theme='highContrastLight'] {
+  --folio-comment: #5c1fa3;
+  --folio-comment-on: #ffffff;
+  --folio-comment-tint: transparent;
+  --folio-comment-hover: transparent;
+}
+
 /* ---- The editor (Monaco decorations, monacoAdapter.ts) ---- */
 
 .folio-comment-passage {

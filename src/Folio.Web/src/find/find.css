@@ -47,6 +47,21 @@ html[data-folio-theme='highContrast'] {
   --folio-find-focus: #f38518;
 }
 
+html[data-folio-theme='highContrastLight'] {
+  --folio-find-match: #ffe680;
+  --folio-find-current: #7a3e00;
+  --folio-find-current-fg: #ffffff;
+  --folio-find-bar-bg: #ffffff;
+  --folio-find-bar-fg: #000000;
+  --folio-find-bar-border: #0f4a85;
+  --folio-find-input-bg: #ffffff;
+  --folio-find-input-border: #000000;
+  --folio-find-hover: #e6e6e6;
+  --folio-find-pressed: #b5d3f2;
+  --folio-find-none: #000000;
+  --folio-find-focus: #0f4a85;
+}
+
 ::highlight(folio-find-match) {
   background-color: var(--folio-find-match);
 }

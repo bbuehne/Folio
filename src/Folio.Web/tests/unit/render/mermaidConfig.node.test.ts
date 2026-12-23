@@ -158,8 +158,8 @@ describe('palette', () => {
   });
 
   it('gives each theme a different key and different variables', () => {
-    const keys = new Set([paletteKey(DEFAULT_PALETTES.light), paletteKey(DEFAULT_PALETTES.dark), paletteKey(DEFAULT_PALETTES.highContrast)]);
-    expect(keys.size).toBe(3);
+    const keys = new Set(Object.values(DEFAULT_PALETTES).map(paletteKey));
+    expect(keys.size).toBe(4);
     expect(themeVariables(DEFAULT_PALETTES.light)['primaryTextColor']).not.toBe(themeVariables(DEFAULT_PALETTES.dark)['primaryTextColor']);
     for (const value of Object.values(themeVariables(DEFAULT_PALETTES.highContrast))) {
       if (typeof value === 'string') expect(value).not.toMatch(/url\(|;|\\/);

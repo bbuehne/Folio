@@ -8,16 +8,16 @@
  */
 
 /** The preview theme the file is written in (ADR 0602: the app's theme at export time). */
-export type ExportTheme = 'light' | 'dark' | 'highContrast';
+export type ExportTheme = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 /**
  * The sheet colour of a themed file when it is printed (folio-eat, ADR 0811). The page margins are outside the root
  * element's box, so `html { background }` (export.css) does not reach them: Chromium paints them with the colour scheme's
  * own canvas (#121212 for a dark scheme), a darker band around the page. `@page { background }` paints the whole sheet.
- * The values are the themes' `--folio-md-bg` (preview.css). The light theme is white already and gets no rule, so light
+ * The values are the themes' `--folio-md-bg` (preview.css). The light themes are white already and get no rule, so light
  * printing is exactly as before. `@page` cannot read the page's custom properties or selectors, so the file states it.
  */
-const PAGE_BACKGROUND: Readonly<Record<ExportTheme, string | null>> = { light: null, dark: '#1e1e1e', highContrast: '#000000' };
+const PAGE_BACKGROUND: Readonly<Record<ExportTheme, string | null>> = { light: null, dark: '#1e1e1e', highContrast: '#000000', highContrastLight: null };
 
 /** The `<style>` element that paints the printed sheet for `theme`, or nothing for the light theme. */
 export function pageStyle(theme: ExportTheme): string {
@@ -53,7 +53,7 @@ export function escapeHtml(text: string): string {
 
 /** The whole file. */
 export function buildExportDocument(parts: ExportDocumentParts): string {
-  const scheme = parts.theme === 'light' ? 'light' : 'dark';
+  const scheme = parts.theme === 'light' || parts.theme === 'highContrastLight' ? 'light' : 'dark';
   const notice = parts.embedsKatexFonts ? `<!-- ${KATEX_FONT_NOTICE} -->\n` : '';
   return (
     '<!DOCTYPE html>\n' +

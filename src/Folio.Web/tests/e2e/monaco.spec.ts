@@ -407,6 +407,9 @@ test.describe('editor page with a host', () => {
     expect(dark).not.toBe(light);
     await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'highContrast', accent: '#ff8800', reducedMotion: true }));
     await expect(page.locator('.monaco-editor')).toHaveClass(/hc-black/);
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'highContrastLight', accent: '#ff8800', reducedMotion: true }));
+    await expect(page.locator('.monaco-editor')).toHaveClass(/hc-light/);
+    expect(await background()).toBe('rgb(255, 255, 255)');
     await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'light', accent: '#0078d4', reducedMotion: true }));
     await expect(page.locator('.monaco-editor')).toHaveClass(/vs(\s|$)/);
     expect(await background()).toBe(light);

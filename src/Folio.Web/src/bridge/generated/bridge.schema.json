@@ -302,8 +302,10 @@
       "enum": [
         "light",
         "dark",
-        "highContrast"
-      ]
+        "highContrast",
+        "highContrastLight"
+      ],
+      "description": "`highContrast` is the dark contrast theme and `highContrastLight` the light one; the host picks by the brightness of Windows' window colour (ADR 0879)."
     },
     "ThemeInfo": {
       "type": "object",

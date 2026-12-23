@@ -21,7 +21,7 @@ import { BLOCK_STATE_ATTRIBUTE, type ContentChange, type PageBlockRenderer } fro
 import { type BlockClock, type QueueTurn, SharedTurn } from './blockTurn';
 import { type DataReader, samePolicy } from './chartData';
 import { purifyScope } from './purify';
-import { themeAt } from './themeAt';
+import { parseTheme, themeAt } from './themeAt';
 import { type ChartLanguage, type ChartScheme, type ChartTheme, MAX_CHART_DIMENSION } from './vegaRender';
 import { VEGA_SOURCE_CLASS } from './vegaPolicy';
 import './vega.css';
@@ -61,8 +61,7 @@ const SOURCE_SELECTOR = `:scope > pre.${VEGA_SOURCE_CLASS}`;
 const MAX_CACHED_SVG = 2_000_000;
 
 function schemeOf(doc: Document): ChartScheme {
-  const value = doc.documentElement.getAttribute('data-folio-theme');
-  return value === 'dark' || value === 'highContrast' ? value : 'light';
+  return parseTheme(doc.documentElement.getAttribute('data-folio-theme'));
 }
 
 /**

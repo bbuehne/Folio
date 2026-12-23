@@ -40,6 +40,7 @@ internal static unsafe partial class NativeMethods
     public const int TRANSPARENT = 1;
     public const uint SPI_GETHIGHCONTRAST = 0x0042;
     public const uint HCF_HIGHCONTRASTON = 0x1;
+    public const int COLOR_WINDOW = 5;
     public const short VK_SHIFT = 0x10;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -203,6 +204,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SystemParametersInfo(uint action, uint param, void* data, uint winIni);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetSysColor(int index);
 
     [LibraryImport("gdi32.dll")]
     public static partial nint CreateSolidBrush(uint color);

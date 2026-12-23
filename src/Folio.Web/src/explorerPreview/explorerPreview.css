@@ -35,3 +35,7 @@ html[data-folio-theme='dark'] {
 html[data-folio-theme='highContrast'] {
   background: #000000;
 }
+
+html[data-folio-theme='highContrastLight'] {
+  background: #ffffff;
+}

@@ -40,6 +40,12 @@ internal sealed class ThemeService : IThemeService, IDisposable
 
     public event EventHandler<ThemeVariant>? Changed;
 
+    /// <summary>
+    /// Windows changed something about its look (contrast theme, accent colour, animations), whether or not
+    /// <see cref="Current"/> changed with it. Raised on the UI thread; a listener compares what it reads (ADR 0879).
+    /// </summary>
+    public event EventHandler? SystemAppearanceChanged;
+
     public ThemeVariant Current => _current;
 
     /// <summary>True when Windows asks for reduced motion ("Animation effects" off). Folio's shell has no
@@ -100,7 +106,16 @@ internal sealed class ThemeService : IThemeService, IDisposable
         }
     }
 
-    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) => _dispatcher.Post(Reevaluate);
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) => _dispatcher.Post(OnSystemAppearanceChanged);
+
+    internal void OnSystemAppearanceChanged()
+    {
+        Reevaluate();
+        if (!_disposed)
+        {
+            SystemAppearanceChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     private void Reevaluate()
     {

@@ -27,7 +27,7 @@ async function completed(page: Page): Promise<RenderCompletedPayload[]> {
   return (await page.evaluate(() => window.__folioHost.events('render.completed'))) as RenderCompletedPayload[];
 }
 
-async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast'): Promise<void> {
+async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast' | 'highContrastLight'): Promise<void> {
   await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
   await expect(page.locator('html')).toHaveAttribute('data-folio-theme', mode);
 }
@@ -123,7 +123,7 @@ test.describe('GeoJSON and TopoJSON maps', () => {
       el.setAttribute('data-test-mark', 'first');
     });
     const seen: Record<string, Awaited<ReturnType<typeof mapColours>>> = {};
-    for (const mode of ['light', 'dark', 'highContrast'] as const) {
+    for (const mode of ['light', 'dark', 'highContrast', 'highContrastLight'] as const) {
       await setTheme(page, mode);
       seen[mode] = await mapColours(page);
     }
@@ -133,7 +133,7 @@ test.describe('GeoJSON and TopoJSON maps', () => {
       const n = Number.parseInt(digits, 16);
       return `rgb(${String(n >> 16)}, ${String((n >> 8) & 255)}, ${String(n & 255)})`;
     };
-    for (const mode of ['light', 'dark', 'highContrast'] as const) {
+    for (const mode of ['light', 'dark', 'highContrast', 'highContrastLight'] as const) {
       const c = seen[mode];
       expect(c?.areaStroke, mode).toBe(rgb(c?.link ?? ''));
       expect(c?.point, mode).toBe(rgb(c?.link ?? ''));

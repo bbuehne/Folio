@@ -24,7 +24,7 @@ async function completed(page: Page): Promise<RenderCompletedPayload[]> {
   return (await page.evaluate(() => window.__folioHost.events('render.completed'))) as RenderCompletedPayload[];
 }
 
-async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast'): Promise<void> {
+async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast' | 'highContrastLight'): Promise<void> {
   await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
   await expect(page.locator('html')).toHaveAttribute('data-folio-theme', mode);
 }
@@ -90,7 +90,9 @@ test.describe('math and code blocks', () => {
     const dark = await keywordColor();
     await setTheme(page, 'highContrast');
     const contrast = await keywordColor();
-    expect(new Set([light, dark, contrast]).size).toBe(3);
+    await setTheme(page, 'highContrastLight');
+    const contrastLight = await keywordColor();
+    expect(new Set([light, dark, contrast, contrastLight]).size).toBe(4);
     await setTheme(page, 'light');
     expect(await keywordColor()).toBe(light);
     expect(env.blocked).toEqual([]);

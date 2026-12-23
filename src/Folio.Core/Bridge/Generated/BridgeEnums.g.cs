@@ -206,6 +206,9 @@ public sealed class ViewModeJsonConverter : JsonConverter<ViewMode>
     }
 }
 
+/// <summary>
+/// <c>highContrast</c> is the dark contrast theme and <c>highContrastLight</c> the light one; the host picks by the brightness of Windows' window colour (ADR 0879).
+/// </summary>
 [JsonConverter(typeof(ThemeModeJsonConverter))]
 public enum ThemeMode
 {
@@ -215,6 +218,8 @@ public enum ThemeMode
     Dark,
     /// <summary>Wire value <c>highContrast</c>.</summary>
     HighContrast,
+    /// <summary>Wire value <c>highContrastLight</c>.</summary>
+    HighContrastLight,
 }
 
 /// <summary>Wire names of <see cref="ThemeMode"/>.</summary>
@@ -225,6 +230,7 @@ public static class ThemeModeWire
         ThemeMode.Light => "light",
         ThemeMode.Dark => "dark",
         ThemeMode.HighContrast => "highContrast",
+        ThemeMode.HighContrastLight => "highContrastLight",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -235,6 +241,7 @@ public static class ThemeModeWire
             case "light": value = ThemeMode.Light; return true;
             case "dark": value = ThemeMode.Dark; return true;
             case "highContrast": value = ThemeMode.HighContrast; return true;
+            case "highContrastLight": value = ThemeMode.HighContrastLight; return true;
             default: value = default; return false;
         }
     }

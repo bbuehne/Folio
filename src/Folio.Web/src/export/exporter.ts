@@ -18,6 +18,7 @@ import { AsyncBlockHost, type PageBlockRenderer } from '../render/asyncBlockHost
 import { patchBlocks } from '../render/patch';
 import { exceedsUtf8Bytes, type RenderBackend } from '../render/preview';
 import { RenderTimeoutError } from '../render/renderLimit';
+import { parseTheme } from '../render/themeAt';
 import { prepareContent, newNonce } from './assemble';
 import { buildStylesheet, type ExportStyles } from './css';
 import { buildExportDocument, type ExportTheme } from './document';
@@ -73,8 +74,7 @@ export interface HtmlExporterOptions {
 
 /** The theme the page shows now (`data-folio-theme` on `<html>`). */
 export function currentTheme(doc: Document): ExportTheme {
-  const value = doc.documentElement.getAttribute('data-folio-theme');
-  return value === 'dark' || value === 'highContrast' ? value : 'light';
+  return parseTheme(doc.documentElement.getAttribute('data-folio-theme'));
 }
 
 function refuse(code: 'forbidden' | 'internal', message: string): BridgeRequestError {

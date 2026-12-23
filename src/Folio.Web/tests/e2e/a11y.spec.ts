@@ -43,7 +43,7 @@ const DISABLED_RULES: Record<string, string> = {};
 const AUTHOR_COLOUR = /^<[a-z][a-z0-9]*\s[^>]*\bstyle="[^"]*\bcolor\s*:/i;
 
 const MARKDOWN_FIXTURES = readdirSync(MARKDOWN).filter((f) => f.endsWith('.md') && f !== 'long-document.md').map((f) => f.slice(0, -3));
-const THEMES: ThemeMode[] = ['light', 'dark', 'highContrast'];
+const THEMES: ThemeMode[] = ['light', 'dark', 'highContrast', 'highContrastLight'];
 
 function serveFolder(url: URL): ServedResource | undefined {
   if (url.origin + '/' !== FOLDER) return undefined;

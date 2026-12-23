@@ -38,6 +38,18 @@ html[data-folio-theme='highContrast'] .folio-pane-diff {
   --folio-diff-current-margin: #f38518;
 }
 
+html[data-folio-theme='highContrastLight'] .folio-pane-diff {
+  --folio-diff-bg: #ffffff;
+  --folio-diff-fg: #000000;
+  --folio-diff-border: #0f4a85;
+  --folio-diff-button-bg: #ffffff;
+  --folio-diff-button-hover: #e6e6e6;
+  --folio-diff-disabled: #595959;
+  --folio-diff-focus: #0f4a85;
+  --folio-diff-current: rgba(15, 74, 133, 0.15);
+  --folio-diff-current-margin: #0f4a85;
+}
+
 .folio-diff-bar {
   flex: 0 0 auto;
   display: flex;

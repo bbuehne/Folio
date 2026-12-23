@@ -126,6 +126,40 @@ html[data-folio-theme='highContrast'] .folio-pane-preview,
   --folio-md-syntax-inserted: #8dff8d;
 }
 
+/* Light high contrast (ADR 0879): white with black text and dark blue links, for a light Windows contrast theme; at least 7:1 too. */
+html[data-folio-theme='highContrastLight'] .folio-pane-preview,
+:root .folio-pane-preview[data-folio-theme='highContrastLight'] {
+  color-scheme: light;
+  --folio-md-bg: #ffffff;
+  --folio-md-fg: #000000;
+  --folio-md-muted: #000000;
+  --folio-md-border: #000000;
+  --folio-md-code-bg: transparent;
+  --folio-md-pre-bg: #ffffff;
+  --folio-md-stripe: #ffffff;
+  --folio-md-link: #0f4a85;
+  --folio-md-mark: #ffe680;
+  --folio-md-note: #0f4a85;
+  --folio-md-tip: #0b5c0b;
+  --folio-md-important: #5c1fa3;
+  --folio-md-warning: #7a3e00;
+  --folio-md-caution: #a1000f;
+  --folio-md-error: #a1000f;
+  --folio-md-syntax-fg: #000000;
+  --folio-md-syntax-comment: #4a4a4a;
+  --folio-md-syntax-keyword: #a1000f;
+  --folio-md-syntax-string: #0a3069;
+  --folio-md-syntax-number: #0f4a85;
+  --folio-md-syntax-function: #5c1fa3;
+  --folio-md-syntax-variable: #7a3e00;
+  --folio-md-syntax-constant: #0f4a85;
+  --folio-md-syntax-tag: #0b5c0b;
+  --folio-md-syntax-attr: #0f4a85;
+  --folio-md-syntax-type: #7a3e00;
+  --folio-md-syntax-deleted: #a1000f;
+  --folio-md-syntax-inserted: #0b5c0b;
+}
+
 .folio-preview-notice {
   margin: 16px 32px 0;
   padding: 8px 12px;

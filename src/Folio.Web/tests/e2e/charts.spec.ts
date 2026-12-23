@@ -28,7 +28,7 @@ async function completed(page: Page): Promise<RenderCompletedPayload[]> {
   return (await page.evaluate(() => window.__folioHost.events('render.completed'))) as RenderCompletedPayload[];
 }
 
-type Mode = 'light' | 'dark' | 'highContrast';
+type Mode = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 async function setTheme(page: Page, mode: Mode): Promise<void> {
   await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
@@ -100,7 +100,7 @@ test.describe('Vega and Vega-Lite charts', () => {
     await info.attach('charts-light', { path: info.outputPath('charts-light.png'), contentType: 'image/png' });
 
     const fills: Record<string, string> = { light };
-    for (const mode of ['dark', 'highContrast'] as const) {
+    for (const mode of ['dark', 'highContrast', 'highContrastLight'] as const) {
       await setTheme(page, mode);
       await expect(charts(page).first()).toHaveAttribute('data-folio-vega-theme', mode);
       await expect(charts(page).nth(1)).toHaveAttribute('data-folio-vega-theme', mode);
@@ -110,7 +110,7 @@ test.describe('Vega and Vega-Lite charts', () => {
       await info.attach(`charts-${mode}`, { path: info.outputPath(`charts-${mode}.png`), contentType: 'image/png' });
     }
 
-    expect(new Set(Object.values(fills)).size).toBe(3);
+    expect(new Set(Object.values(fills)).size).toBe(4);
     // One chart per block, still: the old drawing was replaced, not added to.
     await expect(page.locator('#folio-preview .folio-vega > svg')).toHaveCount(2);
     await setTheme(page, 'light');

@@ -37,6 +37,15 @@ html[data-folio-theme='highContrast'] .folio-outline {
   --folio-outline-accent: #ffff00;
 }
 
+html[data-folio-theme='highContrastLight'] .folio-outline {
+  --folio-outline-bg: #ffffff;
+  --folio-outline-fg: #000000;
+  --folio-outline-muted: #000000;
+  --folio-outline-border: #0f4a85;
+  --folio-outline-hover: #e6e6e6;
+  --folio-outline-accent: #0f4a85;
+}
+
 .folio-outline-title {
   flex: 0 0 auto;
   display: flex;
@@ -177,6 +186,15 @@ html[data-folio-theme='highContrast'] .folio-outline-toggle {
   --folio-outline-border: #6fc3df;
   --folio-outline-hover: #1a1a1a;
   --folio-outline-accent: #ffff00;
+  opacity: 1;
+}
+
+html[data-folio-theme='highContrastLight'] .folio-outline-toggle {
+  --folio-outline-bg: #ffffff;
+  --folio-outline-fg: #000000;
+  --folio-outline-border: #0f4a85;
+  --folio-outline-hover: #e6e6e6;
+  --folio-outline-accent: #0f4a85;
   opacity: 1;
 }
 

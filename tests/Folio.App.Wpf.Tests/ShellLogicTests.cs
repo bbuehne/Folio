@@ -1,9 +1,11 @@
 using System.Windows.Input;
 using Folio.App.Wpf.Input;
 using Folio.App.Wpf.Services;
+using Folio.App.Wpf.WebHost;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Shell;
 using Xunit;
+using PageThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
 using SettingsThemeMode = Folio.Core.Settings.ThemeMode;
 
 namespace Folio.App.Wpf.Tests;
@@ -73,5 +75,39 @@ public sealed class ShellLogicTests
     public void The_theme_setting_overrides_Windows_and_system_follows_it(SettingsThemeMode setting, bool windowsLight, ThemeVariant expected)
     {
         Assert.Equal(expected, ThemeService.Resolve(setting, windowsLight));
+    }
+
+    [Theory]
+    [InlineData(ThemeVariant.Light, false, true, PageThemeMode.Light)]
+    [InlineData(ThemeVariant.Dark, false, true, PageThemeMode.Dark)] // no contrast theme: the window colour says nothing
+    [InlineData(ThemeVariant.Light, true, false, PageThemeMode.HighContrast)]
+    [InlineData(ThemeVariant.Dark, true, true, PageThemeMode.HighContrastLight)]
+    public void A_contrast_theme_wins_and_is_light_or_dark_by_its_own_background(ThemeVariant variant, bool on, bool light, PageThemeMode expected)
+    {
+        Assert.Equal(expected, EditorHostService.ModeFor(variant, on, light));
+    }
+
+    [Fact]
+    public void Windows_contrast_theme_is_read_as_WPF_reads_it()
+    {
+        // Read only: the machine's own setting, whatever it is, asked for in two ways.
+        Assert.Equal(System.Windows.SystemParameters.HighContrast, WindowsContrast.IsOn);
+        System.Windows.Media.Color window = System.Windows.SystemColors.WindowColor;
+        Assert.Equal(Folio.Core.Theming.ContrastTheme.IsLightBackground(window.R, window.G, window.B), WindowsContrast.HasLightBackground);
+    }
+
+    [Fact]
+    public void A_change_of_Windows_look_is_announced_even_when_light_or_dark_stays()
+    {
+        using var env = new Infrastructure.TestEnvironment();
+        using var settings = new Folio.Core.Settings.SettingsStore(env.Paths);
+        using var theme = new ThemeService(settings, new InlineDispatcher(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        int looks = 0, variants = 0;
+        theme.SystemAppearanceChanged += (_, _) => looks++;
+        theme.Changed += (_, _) => variants++;
+
+        theme.OnSystemAppearanceChanged(); // a contrast theme or another accent colour: the pages must hear of it (ADR 0879)
+
+        Assert.Equal((1, 0), (looks, variants));
     }
 }

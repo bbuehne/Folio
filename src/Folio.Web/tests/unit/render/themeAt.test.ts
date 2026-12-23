@@ -26,6 +26,8 @@ describe('themeAt', () => {
     [null, null, 'light'],
     ['dark', null, 'dark'],
     ['highContrast', null, 'highContrast'],
+    ['highContrastLight', null, 'highContrastLight'],
+    ['dark', 'highContrastLight', 'highContrastLight'],
     ['dark', 'light', 'light'],
     ['light', 'dark', 'dark'],
     ['highContrast', 'light', 'light'],

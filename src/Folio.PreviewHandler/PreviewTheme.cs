@@ -1,3 +1,4 @@
+using Folio.Core.Theming;
 using Folio.PreviewHandler.Interop;
 using Microsoft.Win32;
 
@@ -5,7 +6,7 @@ namespace Folio.PreviewHandler;
 
 /// <summary>
 /// The page theme of the preview: it matches the Explorer window it sits in, not Folio's own windows (owner decision q17,
-/// ADR 0736 amendment 2). Windows high contrast wins; otherwise Windows' app mode
+/// ADR 0736 amendment 2). Windows high contrast wins, light or dark as its window background is (ADR 0879); otherwise Windows' app mode
 /// (<c>HKCU\...\Themes\Personalize\AppsUseLightTheme</c>, read only; unreadable means light). Folio's <c>theme</c> setting
 /// is deliberately not an input: it styles Folio's windows only.
 /// </summary>
@@ -14,6 +15,7 @@ internal static class PreviewTheme
     public const string Light = "light";
     public const string Dark = "dark";
     public const string HighContrast = "highContrast";
+    public const string HighContrastLight = "highContrastLight";
 
     /// <summary>
     /// Test hook: <c>1</c> (light) or <c>0</c> (dark) stands in for Windows' app mode, so tests neither depend on nor change
@@ -23,8 +25,8 @@ internal static class PreviewTheme
     public const string TestAppsUseLightThemeVariable = "FOLIO_TEST_APPS_USE_LIGHT_THEME";
 
     /// <summary>The page theme for these inputs. <paramref name="appsUseLightTheme"/> null (unreadable) means light.</summary>
-    public static string Resolve(bool? appsUseLightTheme, bool highContrast) =>
-        highContrast ? HighContrast
+    public static string Resolve(bool? appsUseLightTheme, bool highContrast, bool contrastIsLight) =>
+        highContrast ? (contrastIsLight ? HighContrastLight : HighContrast)
         : appsUseLightTheme == false ? Dark
         : Light;
 
@@ -32,7 +34,8 @@ internal static class PreviewTheme
     public static string Current(bool dataDirOverridden) =>
         Resolve(
             TestOverride(Environment.GetEnvironmentVariable(TestAppsUseLightThemeVariable), dataDirOverridden) ?? AppsUseLightTheme(),
-            IsHighContrastOn());
+            IsHighContrastOn(),
+            HasLightWindowColor());
 
     /// <summary>
     /// The app mode the test hook asks for (<see cref="TestAppsUseLightThemeVariable"/>), or null to read Windows': only
@@ -66,6 +69,12 @@ internal static class PreviewTheme
         {
             return null;
         }
+    }
+
+    private static bool HasLightWindowColor()
+    {
+        uint color = NativeMethods.GetSysColor(NativeMethods.COLOR_WINDOW); // 0x00BBGGRR
+        return ContrastTheme.IsLightBackground((byte)color, (byte)(color >> 8), (byte)(color >> 16));
     }
 
     private static unsafe bool IsHighContrastOn()

@@ -338,6 +338,7 @@ internal sealed class PrimaryShell
             RemoteImages = WebHost.RemoteContentProxies.Images, // the HTML export embeds allowed remote images (ADR 0601)
         };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
+        theme.SystemAppearanceChanged += (_, _) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(theme.Current)); // a contrast theme or accent colour (ADR 0879)
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
         editorContext.UpdateInterfaceScale(displayScale.InterfaceScale); // the pages draw their own bars at it (ADR 0734)
         displayScale.Changed += (_, _) => editorContext.UpdateInterfaceScale(displayScale.InterfaceScale);

@@ -45,6 +45,18 @@ html[data-folio-theme='highContrast'] {
   --folio-changed-focus: #f38518;
 }
 
+html[data-folio-theme='highContrastLight'] {
+  --folio-changed-tint: transparent;
+  --folio-changed-tint-steady: transparent;
+  --folio-changed-bar: #7a3e00;
+  --folio-changed-bar-bg: #ffffff;
+  --folio-changed-bar-fg: #000000;
+  --folio-changed-bar-border: #7a3e00;
+  --folio-changed-button-bg: #ffffff;
+  --folio-changed-button-hover: #e6e6e6;
+  --folio-changed-focus: #0f4a85;
+}
+
 @keyframes folio-changed-fade {
   from {
     background-color: var(--folio-changed-tint);
@@ -67,7 +79,7 @@ html[data-folio-theme='highContrast'] {
   background-color: var(--folio-changed-bar);
 }
 
-html[data-folio-theme='highContrast'] .folio-host-change {
+html[data-folio-theme^='highContrast'] .folio-host-change {
   box-shadow: inset 0 0 0 1px var(--folio-changed-bar);
 }
 
@@ -78,7 +90,7 @@ html[data-folio-theme='highContrast'] .folio-host-change {
   animation: folio-changed-fade 1.8s ease-out forwards;
 }
 
-html[data-folio-theme='highContrast'] .folio-markdown > .folio-changed {
+html[data-folio-theme^='highContrast'] .folio-markdown > .folio-changed {
   outline: 1px solid var(--folio-changed-bar);
 }
 
@@ -151,7 +163,7 @@ html[data-folio-reduced-motion] .folio-log-row.folio-changed.folio-changed-new {
   }
 }
 
-html[data-folio-theme='highContrast'] .folio-csv-table tr.folio-changed {
+html[data-folio-theme^='highContrast'] .folio-csv-table tr.folio-changed {
   outline: 1px solid var(--folio-changed-bar);
 }
 
@@ -212,7 +224,7 @@ html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
   animation: folio-changed-settle 1.8s ease-out;
 }
 
-html[data-folio-theme='highContrast'] .folio-host-mark {
+html[data-folio-theme^='highContrast'] .folio-host-mark {
   box-shadow: inset 0 0 0 1px var(--folio-changed-bar);
 }
 

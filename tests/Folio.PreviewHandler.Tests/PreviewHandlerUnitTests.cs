@@ -125,16 +125,18 @@ public sealed class PreviewHandlerUnitTests
     }
 
     [Theory]
-    [InlineData(true, false, "light")]
-    [InlineData(false, false, "dark")]
-    [InlineData(null, false, "light")] // unreadable app mode
-    [InlineData(true, true, "highContrast")]
-    [InlineData(false, true, "highContrast")]
-    [InlineData(null, true, "highContrast")]
-    public void The_theme_follows_high_contrast_then_Windows_app_mode(bool? appsLight, bool highContrast, string expected)
+    [InlineData(true, false, false, "light")]
+    [InlineData(false, false, true, "dark")] // Windows' window colour is white in its dark app mode too: not an input there
+    [InlineData(null, false, true, "light")] // unreadable app mode
+    [InlineData(true, true, false, "highContrast")]
+    [InlineData(false, true, false, "highContrast")]
+    [InlineData(null, true, false, "highContrast")]
+    [InlineData(false, true, true, "highContrastLight")]
+    [InlineData(null, true, true, "highContrastLight")]
+    public void The_theme_follows_high_contrast_then_Windows_app_mode(bool? appsLight, bool highContrast, bool contrastIsLight, string expected)
     {
         // Owner decision q17 (ADR 0736 amendment 2): the preview matches the Explorer window around it.
-        Assert.Equal(expected, PreviewTheme.Resolve(appsLight, highContrast));
+        Assert.Equal(expected, PreviewTheme.Resolve(appsLight, highContrast, contrastIsLight));
     }
 
     [Theory]
@@ -161,8 +163,8 @@ public sealed class PreviewHandlerUnitTests
                 Assert.DoesNotContain(method.GetParameters(), p => p.ParameterType == typeof(ThemeMode) || p.ParameterType == typeof(FolioSettings));
             }
 
-            Assert.Equal("light", PreviewTheme.Resolve(appsUseLightTheme: true, highContrast: false));
-            Assert.Equal("dark", PreviewTheme.Resolve(appsUseLightTheme: false, highContrast: false));
+            Assert.Equal("light", PreviewTheme.Resolve(appsUseLightTheme: true, highContrast: false, contrastIsLight: false));
+            Assert.Equal("dark", PreviewTheme.Resolve(appsUseLightTheme: false, highContrast: false, contrastIsLight: false));
         }
         finally
         {

@@ -28,7 +28,7 @@ async function completed(page: Page): Promise<RenderCompletedPayload[]> {
   return (await page.evaluate(() => window.__folioHost.events('render.completed'))) as RenderCompletedPayload[];
 }
 
-async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast'): Promise<void> {
+async function setTheme(page: Page, mode: 'light' | 'dark' | 'highContrast' | 'highContrastLight'): Promise<void> {
   await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
   await expect(page.locator('html')).toHaveAttribute('data-folio-theme', mode);
 }
@@ -135,7 +135,7 @@ test.describe('mermaid diagrams', () => {
         text: getComputedStyle(document.querySelector('#folio-preview .folio-mermaid-diagram svg text, #folio-preview .folio-mermaid-diagram svg .nodeLabel') ?? document.body).fill,
         page: getComputedStyle(document.querySelector('#folio-preview .folio-markdown') ?? document.body).color,
       }));
-    for (const mode of ['light', 'dark', 'highContrast'] as const) {
+    for (const mode of ['light', 'dark', 'highContrast', 'highContrastLight'] as const) {
       await setTheme(page, mode);
       await settled(page);
       const { text, page: colour } = await fill();

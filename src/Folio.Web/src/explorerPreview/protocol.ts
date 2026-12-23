@@ -4,7 +4,7 @@
  * else crosses. DOM-free so Vitest checks the validation in node.
  */
 
-export type ExplorerTheme = 'light' | 'dark' | 'highContrast';
+export type ExplorerTheme = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 /** Handler -> page: show this document (or this notice instead of a document). */
 export interface ExplorerPreviewShow {
@@ -31,7 +31,7 @@ export interface ExplorerPreviewRendered {
 /** The largest text the page accepts in one message (the handler's own cap is lower; this only bounds a bad message). */
 export const MAX_TEXT_CHARS = 64 * 1024 * 1024;
 const MAX_NOTICE_CHARS = 2000;
-const THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'highContrast']);
+const THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'highContrast', 'highContrastLight']);
 const RESOURCE_BASE = /^https:\/\/doc-[0-9a-f]{16}\.folio\.invalid\/$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

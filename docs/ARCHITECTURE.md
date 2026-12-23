@@ -594,7 +594,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `view.state` | W->H | Ev | `{docId, state:{cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}}` (throttled, plus one when a document has opened; feeds status bar and session). M9 adds the optional `edit:{pane, canUndo, canRedo, readOnly, hasSelection}` for the Edit menu, sent again only when it changed (ADR 0851) | M1 |
 | `view.reveal` | H->W | Ev | `{docId, line, column?, endLine?, endColumn?}`: caret to `line`/`column` and centre it (CLI `--line`); with `endLine` (added in M5) the range up to `endLine`/`endColumn` (exclusive; absent `endColumn` = end of the line) is selected and centred, caret at its end (Find in Files, ADR 0532). Older pages ignore the end **[implemented, `revealRangeIn` in `monacoAdapter.ts`]** | M1 (end: M5) |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |
-| `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast", accent, reducedMotion}` | M1 |
+| `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast"|"highContrastLight", accent, reducedMotion}` | M1 |
 | `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`; M2 adds the optional `previewThresholdBytes`, ADR 0215; M7 adds the optional `defaultZoom` and `interfaceScale`, ADR 0734) | M1 |
 | `command.invoke` | W->H | Ev | `{commandId, args?: Record<string,string>}` (app shortcuts pressed while the page has focus) | M1 |
 | `log.write` | W->H | Ev | `{level, message, context?: Record<string,string>}` -> Folio log file | M1 |

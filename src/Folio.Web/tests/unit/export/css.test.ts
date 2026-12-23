@@ -92,9 +92,11 @@ describe('pageStyle', () => {
     expect(pageStyle('light')).toBe('');
     expect(pageStyle('dark')).toContain('@page { background: #1e1e1e; }');
     expect(pageStyle('highContrast')).toContain('@page { background: #000000; }');
+    expect(pageStyle('highContrastLight')).toBe('');
     const parts = { title: 't', css: 'a{}', content: '', embedsKatexFonts: false };
     expect(buildExportDocument({ ...parts, theme: 'dark' })).toContain('@page { background: #1e1e1e; }');
     expect(buildExportDocument({ ...parts, theme: 'light' })).not.toContain('@page');
+    expect(buildExportDocument({ ...parts, theme: 'highContrastLight' })).toContain('<meta name="color-scheme" content="light">');
   });
 });
 

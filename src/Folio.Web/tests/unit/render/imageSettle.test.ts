@@ -3,7 +3,7 @@
 // images of the newest render loaded or failed. jsdom does not load images, so `complete` is scripted.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RenderCompletedPayload } from '../../../src/bridge/protocol';
-import { unsettledImages, whenImagesSettled } from '../../../src/render/imageSettle';
+import { IMAGE_CHECK_MS, unsettledImages, whenImagesSettled } from '../../../src/render/imageSettle';
 import { LivePreview, type RenderBackend } from '../../../src/render/preview';
 import { MarkdownRenderer, type RenderRequest, type RenderResponse } from '../../../src/render/renderer';
 
@@ -68,6 +68,26 @@ describe('whenImagesSettled', () => {
     await vi.waitFor(() => {
       expect(done).toBe(true);
     });
+  });
+
+  it('sees an image that finished without an event, as WebKit does for a refused request', async () => {
+    vi.useFakeTimers();
+    installLoadingImages();
+    const root = document.createElement('div');
+    const a = image('a.png', true);
+    const b = image('b.png', true);
+    root.append(a, b);
+    let done = false;
+    void whenImagesSettled(root)?.then(() => (done = true));
+    released.add(a);
+    await vi.advanceTimersByTimeAsync(1000);
+    a.dispatchEvent(new Event('error')); // late: `a` counts once
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(done).toBe(false);
+    released.add(b);
+    await vi.advanceTimersByTimeAsync(IMAGE_CHECK_MS);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('gives up after the timeout so one stuck request cannot hold the page pending', async () => {

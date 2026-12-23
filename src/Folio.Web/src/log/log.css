@@ -1,0 +1,239 @@
+/*
+ * The log view (folio-d64.8, ADR 0874). Colours come from the preview pane's --folio-md-* variables (preview.css), so light, dark and high
+ * contrast follow data-folio-theme. A level is a word in every theme; its colour only repeats it.
+ */
+.folio-log {
+  position: relative;
+  color: var(--folio-md-fg);
+  overflow-anchor: none; /* the view keeps the reader's place itself */
+}
+
+.folio-log-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--folio-md-border);
+  background: var(--folio-md-pre-bg);
+  font: 13px/1.4 var(--folio-md-font);
+}
+
+.folio-log-bar :is(input, select, button) {
+  box-sizing: border-box;
+  height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--folio-md-muted);
+  border-radius: 4px;
+  background: var(--folio-md-bg);
+  color: var(--folio-md-fg);
+  font: inherit;
+}
+
+.folio-log-bar [hidden] {
+  display: none;
+}
+
+.folio-log-filter {
+  flex: 0 1 220px;
+  min-width: 100px;
+}
+
+.folio-log-field,
+.folio-log-value {
+  flex: 0 1 120px;
+  min-width: 70px;
+}
+
+.folio-log-summary {
+  color: var(--folio-md-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Always takes its room, so the rows do not move when it appears. */
+.folio-log-bar .folio-log-end {
+  visibility: hidden;
+  color: var(--folio-md-link);
+  cursor: pointer;
+}
+
+.folio-log-bar .folio-log-end.folio-log-paused {
+  visibility: visible;
+}
+
+.folio-log-bar :is(input, select, button):focus-visible,
+.folio-log-row:focus-visible,
+.folio-log-more button:focus-visible {
+  outline: 2px solid var(--folio-md-link);
+  outline-offset: -2px;
+}
+
+.folio-log-empty {
+  margin: 16px;
+  color: var(--folio-md-muted);
+  font: 14px/1.5 var(--folio-md-font);
+}
+
+.folio-log-empty[hidden],
+.folio-log-rows[hidden] {
+  display: none;
+}
+
+.folio-log-rows,
+.folio-log-probe {
+  font: 13px/22px var(--folio-md-mono);
+}
+
+.folio-log-rows {
+  position: relative;
+  tab-size: 8;
+}
+
+.folio-log-probe {
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+/* The height is ROW_HEIGHT in logView.ts. */
+.folio-log-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-height: 22px;
+  padding-right: 12px;
+}
+
+.folio-log-row:not([aria-expanded='true']) {
+  flex-wrap: nowrap;
+  height: 22px;
+  overflow: hidden;
+}
+
+.folio-log-row:hover {
+  background: var(--folio-md-code-bg);
+}
+
+.folio-log-row > * {
+  flex: none;
+  white-space: pre;
+  unicode-bidi: isolate;
+}
+
+.folio-log-toggle {
+  width: 20px;
+  text-align: center;
+  color: var(--folio-md-muted);
+  cursor: pointer;
+  user-select: none;
+  visibility: hidden;
+}
+
+.folio-log-openable > .folio-log-toggle {
+  visibility: visible;
+}
+
+.folio-log-toggle::before {
+  content: '\25B8';
+}
+
+.folio-log-row[aria-expanded='true'] > .folio-log-toggle::before {
+  content: '\25BE';
+}
+
+.folio-log-number {
+  min-width: 6ch;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--folio-md-muted);
+  user-select: none;
+}
+
+.folio-log-level {
+  width: 8ch;
+  padding-right: 8px;
+  color: var(--folio-md-muted);
+}
+
+.folio-log-rows:not(.folio-log-json) .folio-log-level {
+  user-select: none; /* a line of text is copied as it is */
+}
+
+.folio-log-row[data-folio-level='error'] > .folio-log-level {
+  color: var(--folio-md-caution);
+  font-weight: 700;
+}
+
+.folio-log-row[data-folio-level='warning'] > .folio-log-level {
+  color: var(--folio-md-warning);
+  font-weight: 700;
+}
+
+.folio-log-time {
+  max-width: 30ch;
+  padding-right: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--folio-md-muted);
+}
+
+.folio-log-row > .folio-log-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folio-log-row > .folio-log-whole {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.folio-log-row > :is(.folio-log-detail, .folio-log-more) {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 4px 12px 4px 44px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.folio-log-detail {
+  background: var(--folio-md-pre-bg);
+}
+
+.folio-log-more {
+  color: var(--folio-md-muted);
+  font-family: var(--folio-md-font);
+}
+
+.folio-log-more button {
+  padding: 0 8px;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--folio-md-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The "File reloaded" bar and the find bar stand at the top right of the page: below the filter bar while it is there. */
+#app:has(.folio-pane-preview:not([hidden]) > .folio-log) > .folio-whatchanged {
+  top: 46px;
+}
+
+@media (forced-colors: active) {
+  .folio-log-row:focus-visible {
+    outline-color: Highlight;
+  }
+}

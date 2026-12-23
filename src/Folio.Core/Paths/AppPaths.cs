@@ -88,6 +88,12 @@ public sealed class AppPaths
     public string HistoryDirectory => Path.Combine(LocalRoot, "History");
 
     /// <summary>
+    /// Review comments (ADR 0869): the person's own text, one file for each commented document. Not under
+    /// <see cref="CacheDirectory"/>: they cannot be regenerated.
+    /// </summary>
+    public string CommentsDirectory => Path.Combine(LocalRoot, "Comments");
+
+    /// <summary>
     /// Versions another program wrote while Folio was saving the same file, when local history does not hold them (ADR 0853). Not under
     /// <see cref="CacheDirectory"/>: they cannot be regenerated.
     /// </summary>

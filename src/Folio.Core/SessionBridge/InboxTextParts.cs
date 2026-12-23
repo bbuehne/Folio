@@ -137,14 +137,12 @@ public static class InboxTextParts
         return all.OrderBy(a => a.Start).Select(a => a.Part);
     }
 
-    // A format character (zero-width space or joiner, direction mark, soft hyphen, tag) or a control character other than a tab or
-    // line break: the snippet as shown would not be the snippet as copied.
+    // The snippet as shown would not be the snippet as copied.
     private static bool HoldsUnseenCharacter(string content)
     {
         foreach (Rune rune in content.EnumerateRunes())
         {
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
-                || (Rune.IsControl(rune) && rune.Value is not ('\t' or '\n' or '\r')))
+            if (IsUnseen(rune))
             {
                 return true;
             }
@@ -152,6 +150,14 @@ public static class InboxTextParts
 
         return false;
     }
+
+    /// <summary>
+    /// A format character (zero-width space or joiner, direction mark or override, soft hyphen, tag) or a control character other than a
+    /// tab or line break. Also the rule for what an agent writes in a review comment (ADR 0869).
+    /// </summary>
+    internal static bool IsUnseen(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
+        || (Rune.IsControl(rune) && rune.Value is not ('\t' or '\n' or '\r'));
 
     // ---- Addresses -----------------------------------------------------------------------------------------------------
 

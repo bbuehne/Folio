@@ -78,7 +78,8 @@ public sealed class AtomicFileTests
 
         using (HeldFile.AgainstReplacing(path, FileShare.ReadWrite))
         {
-            Assert.True(Record.Exception(() => AtomicFile.WriteAllBytes(path, Bytes("new"))) is IOException or UnauthorizedAccessException);
+            Exception? refused = Record.Exception(() => AtomicFile.WriteAllBytes(path, Bytes("new")));
+            Assert.True(refused is IOException || (!OperatingSystem.IsWindows() && refused is UnauthorizedAccessException), $"{refused}");
         }
 
         Assert.Equal("old", File.ReadAllText(path));

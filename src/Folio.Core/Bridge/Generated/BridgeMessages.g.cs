@@ -175,6 +175,19 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryClosePayload> HistoryClose { get; } = new(
         "history.close", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryClosePayload);
 
+    /// <summary><c>comments.passage</c>: request, hostToPage, M9.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.CommentsPassagePayload, global::Folio.Core.Bridge.Protocol.CommentsPassageResult> CommentsPassage { get; } = new(
+        "comments.passage", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::System.TimeSpan.FromMilliseconds(10000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommentsPassagePayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommentsPassageResult);
+
+    /// <summary><c>comments.marks</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommentsMarksPayload> CommentsMarks { get; } = new(
+        "comments.marks", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommentsMarksPayload);
+
+    /// <summary><c>comments.activated</c>: event, pageToHost, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommentsActivatedPayload> CommentsActivated { get; } = new(
+        "comments.activated", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommentsActivatedPayload);
+
     /// <summary><c>changeMarks.count</c>: event, pageToHost, M9.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ChangeMarksCountPayload> ChangeMarksCount { get; } = new(
         "changeMarks.count", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ChangeMarksCountPayload);
@@ -254,6 +267,9 @@ public static class BridgeMessages
         HistoryOpenDiff,
         HistoryOpenVersion,
         HistoryClose,
+        CommentsPassage,
+        CommentsMarks,
+        CommentsActivated,
         ChangeMarksCount,
         ViewUserActive,
         HistoryState,

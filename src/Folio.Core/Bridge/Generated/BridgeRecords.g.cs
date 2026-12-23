@@ -1056,6 +1056,96 @@ public sealed record EditorActionPayload
 }
 
 /// <summary>
+/// <c>comments.passage</c> (H-&gt;W request, M9, ADR 0869): the passage a new comment would be about.
+/// </summary>
+public sealed record CommentsPassagePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>comments.passage</c> result: exactly one of <c>range</c> and <c>none</c> is present.
+/// </summary>
+public sealed record CommentsPassageResult
+{
+    /// <summary>
+    /// The page version the range refers to (as in <c>doc.changed</c>).
+    /// </summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+
+    /// <summary>
+    /// The view the person used last: the editor (exact selection, or the caret's line) or the rendered view (whole source lines).
+    /// </summary>
+    [JsonPropertyName("view")]
+    public required EditPane View { get; init; }
+
+    [JsonPropertyName("range")]
+    public TextRange? Range { get; init; }
+
+    [JsonPropertyName("none")]
+    public CommentPassageNone? None { get; init; }
+}
+
+/// <summary>
+/// One mark of <c>comments.marks</c>.
+/// </summary>
+public sealed record CommentMark
+{
+    /// <summary>
+    /// The comment's id; the page only gives it back in <c>comments.activated</c>.
+    /// </summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    [JsonPropertyName("range")]
+    public required TextRange Range { get; init; }
+
+    [JsonPropertyName("kind")]
+    public required CommentMarkKind Kind { get; init; }
+
+    /// <summary>
+    /// The place is a guess (several equal passages, or little of the surroundings left).
+    /// </summary>
+    [JsonPropertyName("uncertain")]
+    public required bool Uncertain { get; init; }
+}
+
+/// <summary>
+/// <c>comments.marks</c> (H-&gt;W event, M9, ADR 0869): the comment marks of the document. Replaces the set before; an empty list clears. A list for another version than the page's is ignored (the host sends a new one after every change), and at most 200 marks are taken. Until the next list the marks move with the text.
+/// </summary>
+public sealed record CommentsMarksPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The page version the ranges refer to.
+    /// </summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+
+    [JsonPropertyName("marks")]
+    public required IReadOnlyList<CommentMark> Marks { get; init; }
+}
+
+/// <summary>
+/// <c>comments.activated</c> (W-&gt;H event, M9, ADR 0869): the person clicked a comment mark, or pressed Enter on it.
+/// </summary>
+public sealed record CommentsActivatedPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The comments of the mark, in document order; never empty.
+    /// </summary>
+    [JsonPropertyName("ids")]
+    public required IReadOnlyList<string> Ids { get; init; }
+}
+
+/// <summary>
 /// <c>changeMarks.count</c> (W-&gt;H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none). Sent when the count changes, so the status bar can show it while marks are shown.
 /// </summary>
 public sealed record ChangeMarksCountPayload

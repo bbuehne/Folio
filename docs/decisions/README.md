@@ -339,6 +339,7 @@ Status meanings:
 | [0868](0868-revert-single-changes-from-history.md) | One change can be put back from an older version, at any time | Accepted (revisit) | 2026-12-22 |
 | [0869](0869-review-comments-an-agent-can-read.md) | Review comments on a passage, which an agent can read and answer | Accepted (revisit) | 2026-12-23 |
 | [0872](0872-hold-updates-while-reading.md) | A tab can hold updates while you read | Accepted (revisit) | 2026-12-23 |
+| [0873](0873-git-status-with-an-own-reader.md) | Git status and changes since the last commit, read by Folio itself | Accepted (revisit) | 2026-12-23 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

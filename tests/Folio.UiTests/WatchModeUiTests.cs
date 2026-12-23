@@ -144,7 +144,7 @@ public class WatchModeUiTests
 
         MenuItem changes = FolioApp.TopMenu(window, "Menu_Changes");
         changes.Expand();
-        Find(changes, "Menu_Changes_HoldUpdates").AsMenuItem().Invoke();
+        Find(changes, "view.holdUpdates").AsMenuItem().Invoke();
         FolioApp.WaitForStatus(window, "StatusBar_WatchMode", e => e.Name == "Watch mode: Live, on hold");
         ExternalChangeBannerTests.WaitUntil(() => FolioApp.HasVisibleChild(Tab(window), "Tab_WatchModeIcon"), "a tab on hold must show the mode icon");
 

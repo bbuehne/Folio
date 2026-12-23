@@ -140,7 +140,7 @@
                               IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" />
                 </MenuItem>
                 <!-- Keep the shown text while the file changes (folio-d64.4, ADR 0872); enabled in a Live tab. -->
-                <MenuItem Header="_Hold Updates" Tag="view.holdUpdates" AutomationProperties.AutomationId="Menu_Changes_HoldUpdates"
+                <MenuItem Header="_Hold Updates" Tag="view.holdUpdates"
                           IsChecked="{Binding Window.ActiveTab.IsOnHold, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <!-- Follow mode of the window (ADR 0835): show the file an outside write changed. -->

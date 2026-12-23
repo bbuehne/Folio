@@ -95,8 +95,9 @@ public sealed class WatchModeChromeTests
         Sta.Run(() =>
         {
             using var t = new TestAppViewModel();
-            XElement item = Find("Menu_Changes_HoldUpdates");
-            Assert.Equal(CommandIds.ViewHoldUpdates, (string?)item.Attribute("Tag"));
+            // By its command: the window gives every such item the command's id as its automation id.
+            XElement item = Assert.Single(XDocument.Load(MainWindowPath()).Descendants(Wpf + "MenuItem"), m => (string?)m.Attribute("Tag") == CommandIds.ViewHoldUpdates);
+            Assert.EndsWith("Changes", (string?)item.Parent!.Attribute("Header"), StringComparison.Ordinal);
             Assert.True(t.App.Commands.TryGet(CommandIds.ViewHoldUpdates, out _));
             Assert.Contains("Window.ActiveTab.IsOnHold", (string)item.Attribute("IsChecked")!, StringComparison.Ordinal);
 

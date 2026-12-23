@@ -32,7 +32,7 @@ const SOURCE_SELECTOR = ':scope > pre.folio-mermaid-source, :scope > pre.folio-v
  * Page-only attributes (exact names, plus every `data-source-*` position). `data-folio-block-state` stays: the block
  * styles select on it, and after the export render settled it is `done` or `error`, never `pending`.
  */
-const PAGE_ATTRIBUTES = ['data-folio-page-error', 'data-task-marker', 'data-folio-remote-src', 'data-folio-blocked-src', 'data-folio-code-action', 'data-folio-copied'];
+const PAGE_ATTRIBUTES = ['data-folio-page-error', 'data-folio-vega-spec', 'data-task-marker', 'data-folio-remote-src', 'data-folio-blocked-src', 'data-folio-code-action', 'data-folio-copied'];
 
 function isPageAttribute(name: string): boolean {
   return name.startsWith('data-source-') || PAGE_ATTRIBUTES.includes(name);

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RenderCompletedPayload } from '../../../src/bridge/protocol';
 import { AsyncBlockHost, BLOCK_STATE_ATTRIBUTE, type BlockRunResult, type PageBlockRenderer } from '../../../src/render/asyncBlockHost';
 import { type BlockClock, SharedTurn } from '../../../src/render/blockTurn';
+import type { DataReader } from '../../../src/render/chartData';
 import { type MermaidApi, MermaidBlocks } from '../../../src/render/mermaid';
 import { LivePreview } from '../../../src/render/preview';
 import { MarkdownRenderer } from '../../../src/render/renderer';
@@ -326,7 +327,7 @@ describe('MermaidBlocks: the queue', () => {
 describe('charts: the worker queue', () => {
   function setup(read?: (url: string) => Promise<string>): { root: HTMLElement; host: AsyncBlockHost } {
     const root = page('vega');
-    const dataReader = read === undefined ? undefined : (): { used: boolean; read: typeof read } => ({ used: true, read });
+    const dataReader = read === undefined ? undefined : (): DataReader => ({ used: true, read, files: new Set(), policy: { remoteAllowed: false } });
     const blocks = new VegaBlocks({
       root,
       backend: createChartWorkerBackend(),

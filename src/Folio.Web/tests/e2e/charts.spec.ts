@@ -248,6 +248,107 @@ test.describe('Vega and Vega-Lite charts', () => {
     expect(env.errors).toEqual([]);
   });
 
+  /** Horizontal bars, one row of 40 px for each line of the file: more lines make the chart taller. */
+  const rows = (url: string): unknown => ({ data: { url }, mark: 'bar', height: { step: 40 }, encoding: { y: { field: 'name', type: 'nominal' }, x: { field: 'n', type: 'quantitative' } } });
+  const csv = (...names: string[]): string => `name,n\n${names.map((n, i) => `${n},${String(i + 1)}\n`).join('')}`;
+  const FOLDER = { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: false };
+
+  async function openWithData(page: Page, content: string, contentPolicy: DocOpenPayload['contentPolicy'] = FOLDER): Promise<void> {
+    const payload: DocOpenPayload = { docId: 'd1', displayName: 'charts.md', languageId: 'markdown', newLineEol: 'lf', content, version: 1, readOnly: false, contentPolicy };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
+  }
+
+  const write = (page: Page, url: string, text: string | null): Promise<void> =>
+    page.evaluate(
+      async ([u, t]) => {
+        window.__folioHost.writeData(u, t);
+        await window.__folioHost.emit('content.dataChanged', { docId: 'd1', urls: [u] });
+      },
+      [url, text] as const,
+    );
+  const reads = (page: Page): Promise<string[]> =>
+    page.evaluate(() => window.__folioHost.received.filter((m) => m.kind === 'request' && m.type === 'content.readData').map((m) => (m.payload as { url: string }).url));
+
+  test('a changed data file draws only the charts that use it again, and the reader stays where they are (folio-dw5)', async ({ page }) => {
+    const env = await openEditorPage(page, { dataFiles: { 'a.csv': csv('ant', 'bee'), 'b.csv': csv('cat') } });
+    const filler = Array.from({ length: 60 }, (_, i) => `Paragraph ${String(i)}\n`).join('\n');
+    await openWithData(page, [fence('vega-lite', rows('a.csv')), fence('vega-lite', rows('b.csv')), fence('vega-lite', BAR_VEGA_LITE), filler].join('\n'));
+    await expect(charts(page).locator('> svg')).toHaveCount(3);
+    expect(await page.evaluate(() => window.__folioHost.events('content.dataFiles'))).toEqual([{ docId: 'd1', urls: ['a.csv', 'b.csv'] }]);
+    const renders = (await completed(page)).length;
+    await charts(page).locator('> svg').evaluateAll((els) => {
+      for (const el of els) el.setAttribute('data-test-marker', '1');
+    });
+    const place = page.locator('#folio-preview p', { hasText: 'Paragraph 30' });
+    await place.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' });
+    });
+    const top = (): Promise<number> => place.evaluate((el) => el.getBoundingClientRect().top);
+    const height = (): Promise<number> => charts(page).first().evaluate((el) => el.getBoundingClientRect().height);
+    const [topBefore, heightBefore] = [await top(), await height()];
+    await page.evaluate(() => {
+      window.__folioHost.clear();
+    });
+
+    await write(page, 'a.csv', csv('ant', 'bee', 'dog', 'eel', 'fox'));
+    await expect(charts(page).first().locator('svg text', { hasText: 'fox' })).toHaveCount(1);
+    await waitRendered(page, 1);
+    expect(await height()).toBeGreaterThan(heightBefore + 100); // the chart above grew
+    expect(Math.abs((await top()) - topBefore)).toBeLessThanOrEqual(1);
+    expect(await charts(page).locator('> svg').evaluateAll((els) => els.map((el) => el.getAttribute('data-test-marker')))).toEqual([null, '1', '1']);
+    expect(await reads(page)).toEqual(['a.csv']);
+    expect(await completed(page)).toHaveLength(0);
+    expect(renders).toBeGreaterThan(0);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('a half-written data file never shows as an error; a deleted one does, and its chart comes back with it (folio-dw5)', async ({ page }) => {
+    await openEditorPage(page, { dataFiles: { 'a.json': '[{"name":"ant","n":1}]' } });
+    await openWithData(page, fence('vega-lite', rows('a.json')));
+    const chart = charts(page).first();
+    await expect(chart.locator('svg text', { hasText: 'ant' })).toHaveCount(1);
+    await chart.evaluate((el) => {
+      new MutationObserver(() => {
+        if (el.classList.contains('folio-block-error')) document.body.setAttribute('data-test-error-seen', '1');
+      }).observe(el, { attributes: true, childList: true });
+    });
+
+    await write(page, 'a.json', '[{"name":"bee","n":1},{"na');
+    await expect.poll(async () => (await reads(page)).length).toBe(2); // read, and not parsed
+    await page.evaluate(() => {
+      window.__folioHost.writeData('a.json', '[{"name":"bee","n":1}]'); // finished; the page is not told
+    });
+    await expect(chart.locator('svg text', { hasText: 'bee' })).toHaveCount(1);
+    await expect(page.locator('body')).not.toHaveAttribute('data-test-error-seen', '1');
+
+    await write(page, 'a.json', null);
+    await expect(chart).toHaveClass(/folio-block-error/);
+    await expect(chart).toContainText('a.json');
+    await write(page, 'a.json', '[{"name":"cat","n":1}]');
+    await expect(chart.locator('svg text', { hasText: 'cat' })).toHaveCount(1);
+    await expect(chart).not.toHaveClass(/folio-block-error/);
+  });
+
+  test('saving an untitled document, and Load remote content, draw the charts that were error boxes (folio-azv)', async ({ page }) => {
+    await openEditorPage(page, { dataFiles: { 'a.csv': csv('ant'), 'https://data.example.test/x.csv': csv('far') } });
+    await openWithData(page, [fence('vega-lite', rows('a.csv')), fence('vega-lite', rows('https://data.example.test/x.csv')), fence('vega-lite', BAR_VEGA_LITE)].join('\n'), { remoteAllowed: false });
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toHaveCount(2);
+    await charts(page).nth(2).locator('> svg').evaluate((el) => {
+      el.setAttribute('data-test-marker', '1');
+    });
+
+    await page.evaluate((policy) => window.__folioHost.emit('content.policy', { docId: 'd1', policy }), FOLDER);
+    await expect(charts(page).first().locator('svg text', { hasText: 'ant' })).toHaveCount(1);
+    await expect(charts(page).nth(1)).toContainText('remote content is blocked for this document');
+    await page.evaluate((policy) => window.__folioHost.emit('content.policy', { docId: 'd1', policy: { ...policy, remoteAllowed: true } }), FOLDER);
+    await expect(charts(page).nth(1).locator('svg text', { hasText: 'far' })).toHaveCount(1);
+    await waitRendered(page, 1);
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 0 }));
+    await expect(charts(page).nth(2).locator('> svg')).toHaveAttribute('data-test-marker', '1');
+  });
+
   test('remote chart data is asked of the host only when the document allows remote content', async ({ page }) => {
     await openEditorPage(page, { answers: { 'content.readData': { result: { text: 'a,b\n1,2\n3,4\n' } } } });
     const spec = { data: { url: 'https://data.example.test/x.csv' }, mark: 'point', encoding: { x: { field: 'a', type: 'quantitative' }, y: { field: 'b', type: 'quantitative' } } };

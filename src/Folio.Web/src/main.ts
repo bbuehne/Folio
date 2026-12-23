@@ -121,6 +121,9 @@ const preview = new LivePreview({
   announce: (text) => {
     liveAnnouncer.announce(text);
   },
+  reportDataFiles: (docId, urls) => {
+    emit('content.dataFiles', { docId, urls });
+  },
   backend: createWorkerBackend(),
   tableBackend: createTableWorkerBackend(),
   emit: (payload) => {
@@ -728,6 +731,9 @@ async function connectHost(): Promise<void> {
       },
       onContentPolicy: (docId, policy) => {
         preview.setContentPolicy(docId, policy);
+      },
+      onDataChanged: (docId, urls) => {
+        preview.dataFilesChanged(docId, urls);
       },
       onCustomCss: (css) => {
         userCss.set(css);

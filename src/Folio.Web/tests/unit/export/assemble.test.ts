@@ -55,12 +55,12 @@ describe('prepareContent', () => {
     const root = content(
       '<div class="folio-code" data-folio-block="code" data-folio-block-state="done" data-source-start="3"><div class="folio-code-tools"><button data-folio-code-action="copy"></button></div><code>x</code></div>' +
         '<div class="folio-vega" data-folio-block="vega" data-folio-block-state="done"><pre class="folio-vega-source">{}</pre><svg></svg></div>' +
-        '<div class="folio-mermaid folio-block-error" data-folio-block="mermaid" data-folio-block-state="error" data-folio-page-error="true"><span class="folio-block-error-title">Mermaid error</span> bad</div>' +
+        '<div class="folio-mermaid folio-block-error" data-folio-block="mermaid" data-folio-block-state="error" data-folio-page-error="true" data-folio-vega-spec="{}"><span class="folio-block-error-title">Mermaid error</span> bad</div>' +
         '<ul><li class="task-list-item"><input type="checkbox" data-task-marker="12" checked> t</li></ul>',
     );
     prepareContent(root, POLICY, NONCE);
     expect(root.querySelector('.folio-code-tools, pre.folio-vega-source')).toBeNull();
-    expect(root.querySelector('[data-source-start], [data-task-marker], [data-folio-page-error], [data-folio-code-action]')).toBeNull();
+    expect(root.querySelector('[data-source-start], [data-task-marker], [data-folio-page-error], [data-folio-vega-spec], [data-folio-code-action]')).toBeNull();
     expect(root.querySelector('.folio-vega')?.getAttribute('data-folio-block-state')).toBe('done');
     expect(root.querySelector('.folio-mermaid')?.textContent).toBe('Mermaid error bad');
     const box = root.querySelector('input');

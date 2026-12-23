@@ -18,6 +18,10 @@
  * limit (`waitMs`), so every block ends within `waitMs + timeoutMs`. A block that left the document is
  * cancelled at the next run: its signal is aborted, so it leaves the renderer's queue, and nobody waits for it.
  *
+ * A block whose drawing depends on more than its own source (a chart that reads a data file, under the document's content
+ * policy: {@link PageBlockRenderer.dataUse}) can be drawn again with {@link AsyncBlockHost.redraw} (ADR 0310 addendum). The old
+ * drawing stays until the new one is ready, also while a failed draw is tried again.
+ *
  * `run` returns the result synchronously when nothing is pending (so a document without async work completes
  * exactly as before), else a promise that settles when every block under `root` has settled, those of earlier
  * runs too. `pending` and {@link whenSettled} expose the same state to anyone else (folio-7aq.18's
@@ -26,6 +30,7 @@
  */
 import { BLOCK_ATTRIBUTE } from './blockPolicy';
 import type { BlockClock } from './blockTurn';
+import type { DataUse } from './chartData';
 
 export const BLOCK_STATE_ATTRIBUTE = 'data-folio-block-state';
 
@@ -36,14 +41,36 @@ export interface PageBlockRenderer {
    * Called once for each newly mounted block element of this kind. Return nothing when done, or a
    * promise. A rejection (or a throw) makes the block an error box with the error's message. `signal` is aborted when
    * the block is no longer wanted: it left the document, or the host gave it up. `clock`: see {@link BlockClock}.
+   *
+   * A renderer with {@link dataUse} is called again for a block it drew before (or whose last draw failed). It leaves what the
+   * block shows alone until the new drawing is ready, and changes the block's content only inside `change`.
    */
-  mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock): void | Promise<void>;
+  mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock, change: ContentChange): void | Promise<void>;
+  /**
+   * What the block's last draw (or the running one, so far) read besides its source; undefined for nothing. Only a renderer
+   * with this can have blocks drawn again by {@link AsyncBlockHost.redraw}.
+   */
+  dataUse?(el: Element): DataUse | undefined;
+  /** Called before the error box replaces the block's content: what a later draw needs must survive that. */
+  beforeError?(el: HTMLElement): void;
+  /** True when an error box, the page's own or a copy of one, still holds what a new draw needs. */
+  canRetry?(el: Element): boolean;
   /**
    * True when the output bakes in the theme's colours: {@link AsyncBlockHost.rerenderThemed} then calls `mount`
    * again on the kind's finished blocks after a theme change (ADR 0293). `mount` must cope with a block it drew.
    */
   readonly themed?: boolean;
 }
+
+/** Runs `draw`, which changes what a shown block shows; the preview keeps the reader's place around it. */
+export type ContentChange = (draw: () => void) => void;
+
+const atOnce: ContentChange = (draw) => {
+  draw();
+};
+
+/** The waits before another try after a failed draw, for one block. Empty: a failure shows at once. */
+export type Patience = readonly number[];
 
 export interface BlockRunResult {
   /** Blocks this run mounted. */
@@ -79,8 +106,18 @@ export function showBlockError(el: HTMLElement, kind: string, text: string): voi
   el.setAttribute(PAGE_ERROR_ATTRIBUTE, 'true');
 }
 
+/** The block is drawn again after an error: it is no error box any more. */
+function clearBlockError(el: HTMLElement): void {
+  el.classList.remove('folio-block-error');
+  el.removeAttribute('data-folio-error');
+  el.removeAttribute(PAGE_ERROR_ATTRIBUTE);
+}
+
 /** Marks an error box the page made (not the worker), so a copy of it (patch.ts clones duplicates) is counted too. */
 export const PAGE_ERROR_ATTRIBUTE = 'data-folio-page-error';
+
+/** A block ran out of time. Another try would take as long. */
+class BlockLimitError extends Error {}
 
 /** The two limits of one block. It counts as working from the start, until its renderer says that it waits. */
 class BlockTimer implements BlockClock {
@@ -123,7 +160,7 @@ class BlockTimer implements BlockClock {
   #arm(ms: number, text: string): void {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      this.#expired(new Error(text));
+      this.#expired(new BlockLimitError(text));
     }, ms);
   }
 }
@@ -134,6 +171,8 @@ interface ActiveBlock {
   readonly ended: Promise<boolean>;
   /** Ends it at once, not as an error: its result is not wanted any more. */
   readonly cancel: () => void;
+  /** What it draws from changed: it is drawn once more when the running draw ends, or now if it waits for another try. */
+  readonly again: (patience: Patience, change: ContentChange) => void;
 }
 
 /** The blocks of one {@link AsyncBlockHost.run} or re-render. */
@@ -251,7 +290,7 @@ export class AsyncBlockHost {
     const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
     const renderer = this.#renderers.get(kind);
     if (renderer === undefined) return; // rendered completely by the worker
-    if (el.getAttribute('data-folio-error') === 'true') {
+    if (el.getAttribute('data-folio-error') === 'true' && !(el.hasAttribute(PAGE_ERROR_ATTRIBUTE) && renderer.canRetry?.(el) === true)) {
       // The worker's error box (counted by the worker), or a copy of a page error box (patch.ts clones
       // duplicates): only the latter is counted here.
       run.add(el, el.hasAttribute(PAGE_ERROR_ATTRIBUTE));
@@ -280,7 +319,56 @@ export class AsyncBlockHost {
     return run.result();
   }
 
-  #mountOne(run: BlockRun, el: HTMLElement, kind: string, renderer: PageBlockRenderer): void {
+  /**
+   * Draws the blocks under `root` again for which `wanted` answers, from what they read (ADR 0310 addendum); the others are not
+   * touched. The answer is how long to be patient: a failed draw is tried again after each of its waits before the block
+   * becomes an error box, and until then it shows what it did. `change` runs every change of a block's content.
+   *
+   * A block still being drawn is not started twice: it is drawn once more after that, however often this is called. Blocks not
+   * mounted yet are left to {@link run}, which draws them from what is true then. Same result contract as {@link run}.
+   */
+  redraw(root: Element, wanted: (use: DataUse) => Patience | undefined, change: ContentChange = atOnce): BlockRunResult | Promise<BlockRunResult> {
+    const run = new BlockRun();
+    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) {
+      if (!this.#mounted.has(el)) continue;
+      const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
+      const renderer = this.#renderers.get(kind);
+      const use = renderer?.dataUse?.(el);
+      const patience = use === undefined ? undefined : wanted(use);
+      if (renderer === undefined || patience === undefined) continue;
+      const active = this.#active.get(el);
+      if (active === undefined) this.#mountOne(run, el, kind, renderer, patience, change);
+      else {
+        active.again(patience, change);
+        run.add(el);
+        run.wait(el, active.ended);
+      }
+    }
+
+    return run.result();
+  }
+
+  /** What the drawn blocks under `root` read, for each block that read anything. */
+  dataUses(root: Element): DataUse[] {
+    const uses: DataUse[] = [];
+    for (const el of root.querySelectorAll(`[${BLOCK_ATTRIBUTE}]`)) {
+      const use = this.#renderers.get(el.getAttribute(BLOCK_ATTRIBUTE) ?? '')?.dataUse?.(el);
+      if (use !== undefined) uses.push(use);
+    }
+
+    return uses;
+  }
+
+  #fail(el: HTMLElement, kind: string, renderer: PageBlockRenderer, e: unknown, change: ContentChange): void {
+    renderer.beforeError?.(el);
+    change(() => {
+      showBlockError(el, kind, message(e));
+    });
+    el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
+  }
+
+  /** One draw of a block. Rejects when it failed or ran out of time; resolves when it is done or the block is cancelled. */
+  #draw(el: HTMLElement, kind: string, renderer: PageBlockRenderer, block: AbortSignal, change: ContentChange): void | Promise<void> {
     const controller = new AbortController();
     const { signal } = controller;
     let expired: (error: Error) => void = () => undefined;
@@ -291,48 +379,124 @@ export class AsyncBlockHost {
         resolve();
       }, { once: true });
     });
+    const stop = (): void => {
+      controller.abort();
+    };
+    block.addEventListener('abort', stop, { once: true });
     const timer = new BlockTimer(kind, this.#timeoutMs, this.#waitMs, expired);
+    const ended = (): void => {
+      timer.stop();
+      block.removeEventListener('abort', stop);
+    };
     let result: void | Promise<void>;
     try {
-      result = renderer.mount(el, signal, timer);
+      result = renderer.mount(el, signal, timer, change);
     } catch (e) {
-      timer.stop();
-      showBlockError(el, kind, message(e));
-      el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
+      ended();
+      throw e;
+    }
+
+    if (result === undefined) {
+      ended();
+      return;
+    }
+
+    return Promise.race([result, gaveUp]).then(ended, (e: unknown) => {
+      ended();
+      controller.abort(); // after a timeout: the renderer can drop the block's place, and draws nothing over the box
+      throw e;
+    });
+  }
+
+  #mountOne(run: BlockRun, el: HTMLElement, kind: string, renderer: PageBlockRenderer, patience: Patience = [], change: ContentChange = atOnce): void {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const cancelled = (): boolean => signal.aborted;
+    let drawing: void | Promise<void>;
+    try {
+      drawing = this.#draw(el, kind, renderer, signal, change);
+    } catch (e) {
+      this.#fail(el, kind, renderer, e, change);
       run.add(el, true);
       return;
     }
 
     run.add(el);
-    if (result === undefined) {
-      timer.stop();
+    if (drawing === undefined) {
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
       return;
     }
 
     el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'pending');
-    const ended = Promise.race([result, gaveUp]).then(
-      () => {
-        if (!signal.aborted) el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
-        return false;
-      },
-      (e: unknown) => {
-        if (signal.aborted) return false; // cancelled
-        showBlockError(el, kind, message(e));
-        el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
-        controller.abort(); // after a timeout: the renderer can drop the block's place, and draws nothing over the box
-        return true;
-      },
-    );
+    /** Asked for while a draw runs or a try is waited for. */
+    let next: { readonly patience: Patience; readonly change: ContentChange } | undefined;
+    let wake: () => void = () => undefined;
+    const untilTry = (ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+
+    const draws = async (first: Promise<void>): Promise<boolean> => {
+      let current: void | Promise<void> = first;
+      let tries = 0;
+      for (;;) {
+        let failure: { readonly error: unknown } | undefined;
+        try {
+          await current;
+        } catch (error) {
+          failure = { error };
+        }
+
+        if (cancelled()) return false;
+        if (next === undefined && failure !== undefined) {
+          const wait = failure.error instanceof BlockLimitError ? undefined : patience[tries++];
+          if (wait === undefined) {
+            this.#fail(el, kind, renderer, failure.error, change);
+            return true;
+          }
+
+          await untilTry(wait);
+          if (cancelled()) return false;
+        } else if (next === undefined) {
+          if (el.classList.contains('folio-block-error')) {
+            change(() => {
+              clearBlockError(el);
+            });
+          }
+
+          el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
+          return false;
+        }
+
+        if (next !== undefined) {
+          ({ patience, change } = next);
+          next = undefined;
+        }
+
+        try {
+          current = this.#draw(el, kind, renderer, signal, change);
+        } catch (error) {
+          current = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+    };
+
     const block: ActiveBlock = {
-      ended: ended.finally(() => {
-        timer.stop();
+      ended: draws(drawing).finally(() => {
         this.#forget(el, block);
       }),
       cancel: () => {
-        timer.stop();
         controller.abort();
+        wake();
         this.#forget(el, block);
+      },
+      again: (p, c) => {
+        next = { patience: p, change: c };
+        wake();
       },
     };
     this.#active.set(el, block);

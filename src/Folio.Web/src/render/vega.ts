@@ -12,14 +12,14 @@
  * 6. puts the result in the block, next to the hidden source.
  *
  * The result is cached by (theme, language, spec text), so cloned blocks, undo, and theme round trips do
- * not render again. A theme change (`data-folio-theme` on `<html>`) re-renders every chart with the new
+ * not render again (a chart that read data is never cached). A theme change (`data-folio-theme` on `<html>`) re-renders every chart with the new
  * colours (SVG presentation attributes cannot use CSS variables); the old chart stays until the new one is
  * ready. The block is rendered once per element by `AsyncBlockHost`, which also gives it the pending,
  * done and error states, the 10 s timeout and the inline error box.
  */
-import type { PageBlockRenderer } from './asyncBlockHost';
+import { BLOCK_STATE_ATTRIBUTE, type ContentChange, type PageBlockRenderer } from './asyncBlockHost';
 import { type BlockClock, type QueueTurn, SharedTurn } from './blockTurn';
-import type { DataReader } from './chartData';
+import { type DataReader, samePolicy } from './chartData';
 import { purifyScope } from './purify';
 import { themeAt } from './themeAt';
 import { type ChartLanguage, type ChartScheme, type ChartTheme, MAX_CHART_DIMENSION } from './vegaRender';
@@ -52,6 +52,11 @@ export interface VegaBlocksOptions {
 }
 
 export const THEME_ATTRIBUTE = 'data-folio-vega-theme';
+/**
+ * The spec of a chart that read data and is an error box now, whose content the box replaced: what a later draw needs (ADR 0310
+ * addendum). An attribute, not a hidden element: it is no text of the page, and a clone of the box carries it.
+ */
+export const SPEC_ATTRIBUTE = 'data-folio-vega-spec';
 const SOURCE_SELECTOR = `:scope > pre.${VEGA_SOURCE_CLASS}`;
 const MAX_CACHED_SVG = 2_000_000;
 
@@ -168,6 +173,8 @@ export class VegaBlocks {
   readonly #dataReader: (() => DataReader | undefined) | undefined;
   readonly #cacheEntries: number;
   readonly #tokens = new WeakMap<Element, number>();
+  /** The reader of each block's newest draw. */
+  readonly #readers = new WeakMap<Element, DataReader>();
   readonly #observer: MutationObserver | undefined;
   #token = 0;
 
@@ -200,7 +207,17 @@ export class VegaBlocks {
   renderer(): PageBlockRenderer {
     return {
       kind: 'vega',
-      mount: (el, signal, clock) => this.#mount(el, signal, clock),
+      mount: (el, signal, clock, change) => this.#mount(el, signal, clock, change),
+      dataUse: (el) => {
+        const reader = this.#readers.get(el);
+        // A chart still being drawn may read later, with the reader it has now.
+        return reader?.used === true || el.getAttribute(BLOCK_STATE_ATTRIBUTE) === 'pending' ? reader : undefined;
+      },
+      beforeError: (el) => {
+        const source = el.querySelector(SOURCE_SELECTOR)?.textContent;
+        if (source !== undefined && this.#readers.get(el)?.used === true) el.setAttribute(SPEC_ATTRIBUTE, source);
+      },
+      canRetry: (el) => el.hasAttribute(SPEC_ATTRIBUTE),
     };
   }
 
@@ -212,15 +229,20 @@ export class VegaBlocks {
     if (hit !== undefined) {
       this.#cache.delete(key); // refresh its place
       this.#cache.set(key, hit);
+      this.#readers.delete(el);
       return { svg: hit, scheme: theme.scheme };
     }
 
+    const data = this.#dataReader?.();
     let entry = this.#inflight.get(key);
+    if (entry?.data !== undefined && (entry.data.used || data === undefined || !samePolicy(entry.data.policy, data.policy))) {
+      entry = undefined; // it may have read a file before that changed, or is judged by an older policy
+    }
+
     const turn = entry?.turn ?? new SharedTurn();
     if (block === undefined) turn.keep();
     else turn.join(block.signal, block.clock);
     if (entry === undefined) {
-      const data = this.#dataReader?.();
       const created = { svg: this.#backend.render(data === undefined ? { language, source, theme } : { language, source, theme, data }, turn), data, turn };
       entry = created;
       this.#inflight.set(key, created);
@@ -232,6 +254,8 @@ export class VegaBlocks {
       turn.signal.addEventListener('abort', forget, { once: true });
     }
 
+    if (entry.data === undefined) this.#readers.delete(el);
+    else this.#readers.set(el, entry.data);
     const svg = await entry.svg;
     // A chart that read data depends on files (or remote content) that change without its spec changing: it is
     // drawn from the data again next time, never from the cache (ADR 0310).
@@ -248,26 +272,40 @@ export class VegaBlocks {
   }
 
   #sourceOf(el: Element): { language: ChartLanguage; source: string } | null {
-    const pre = el.querySelector(SOURCE_SELECTOR);
-    if (pre === null) return null;
-    return { language: el.getAttribute('data-folio-lang') === 'vega-lite' ? 'vega-lite' : 'vega', source: pre.textContent };
+    const source = el.querySelector(SOURCE_SELECTOR)?.textContent ?? el.getAttribute(SPEC_ATTRIBUTE);
+    if (source === null) return null;
+    return { language: el.getAttribute('data-folio-lang') === 'vega-lite' ? 'vega-lite' : 'vega', source };
   }
 
-  async #mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock): Promise<void> {
+  async #mount(el: HTMLElement, signal: AbortSignal, clock: BlockClock, change: ContentChange): Promise<void> {
     const spec = this.#sourceOf(el);
     if (spec === null) throw new Error('The chart has no spec.');
     const token = ++this.#token;
     this.#tokens.set(el, token);
-    const { svg, scheme } = await this.#svgFor(el, spec.language, spec.source, { signal, clock });
-    if (signal.aborted || this.#tokens.get(el) !== token) return;
-    this.#place(el, svg, scheme);
+    for (;;) {
+      const { svg, scheme } = await this.#svgFor(el, spec.language, spec.source, { signal, clock });
+      if (signal.aborted || this.#tokens.get(el) !== token) return;
+      if (this.#readTheme(el).scheme !== scheme) continue; // the theme changed meanwhile, which draws only finished charts again
+      this.#place(el, svg, scheme, change);
+      return;
+    }
   }
 
-  #place(el: HTMLElement, svgText: string, scheme: ChartScheme): void {
+  #place(el: HTMLElement, svgText: string, scheme: ChartScheme, change: ContentChange): void {
     const chart = sanitizeChartSvg(el.ownerDocument, svgText);
-    for (const child of [...el.children]) if (!child.classList.contains(VEGA_SOURCE_CLASS)) child.remove();
-    el.appendChild(chart);
-    el.setAttribute(THEME_ATTRIBUTE, scheme);
+    let source = el.querySelector(SOURCE_SELECTOR);
+    if (source === null) {
+      source = el.ownerDocument.createElement('pre'); // an error box took its place
+      source.className = VEGA_SOURCE_CLASS;
+      source.textContent = el.getAttribute(SPEC_ATTRIBUTE);
+    }
+
+    const kept = source;
+    change(() => {
+      el.replaceChildren(kept, chart);
+      el.removeAttribute(SPEC_ATTRIBUTE);
+      el.setAttribute(THEME_ATTRIBUTE, scheme);
+    });
   }
 
   /** The theme changed: render every finished chart again with the new colours. */
@@ -283,7 +321,9 @@ export class VegaBlocks {
         (result) => {
           if (this.#tokens.get(el) !== token || !el.isConnected) return;
           try {
-            this.#place(el, result.svg, result.scheme);
+            this.#place(el, result.svg, result.scheme, (draw) => {
+              draw();
+            });
           } catch (e) {
             console.warn('[vega] re-render after a theme change was refused', e);
           }

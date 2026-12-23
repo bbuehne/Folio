@@ -45,6 +45,10 @@ When an agent writes several files in a folder:
 - **Follow Changes** (in the Changes menu) shows each file as it is written: Folio selects its tab, or opens it, and goes to the first change. It never brings Folio to the front.
 - **Problems and Backlinks** (Ctrl+Shift+M, in the View menu) lists links between your files that are broken.
 
+## Tell an agent what to change
+
+Select a passage and choose Edit > **Add Comment** (Ctrl+Shift+Y). The comment is kept beside the document, not in it. An agent with `folio mcp` can read it, answer and mark it as resolved; for another one use Edit > **Copy Open Comments**. **Comments** in the View menu lists them.
+
 ## Copy into email or Word
 
 Select part of a rendered Markdown page and choose Edit > **Copy as Rich Text**. It pastes with its headings, lists and tables.

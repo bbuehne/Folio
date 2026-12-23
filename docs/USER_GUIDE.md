@@ -195,6 +195,33 @@ When local history is off, or a change was too large to keep (over 512 MB), the 
 
 **Settings > Files > Local history** turns history on or off and sets how long versions are kept (30 days), how many per file (200) and how much space all of them may use (1 GiB); the oldest go first. The same group shows the space used and the folder, and has **Clear history**, which removes all versions of all files after asking. Uninstalling Folio does not remove history; Clear history, or deleting the folder, does.
 
+## Review comments
+
+Say what should change in a document, right at the passage, and let an agent read it and answer. A comment is not part of the document: the file is never changed by it.
+
+**Add a comment.** Select the passage and choose **Edit > Add Comment** (Ctrl+Shift+Y), or Add Comment in the right-click menu of the editor or of a rendered Markdown page. The Comments panel opens with the passage and a text box. Write the comment and press Ctrl+Enter or **Save comment**. In the editor the comment is about exactly what you selected; without a selection, about the line the caret is in. In the rendered view it is about the whole source lines you selected.
+
+**The Comments panel** (View > Comments) lists the comments of the document in front, in the order of the text. Open ones come first; resolved ones are in a part of their own that you can open. Commented passages also have a small speech bubble beside them: click it, or press Enter on it in the rendered view, to see the comment in the panel.
+
+![The Comments panel: a comment with an agent's reply, one whose text has changed, and a resolved one](screenshots/m9/comments-panel-light.png)
+
+Folio finds the passage again when the text around it moves. Each comment says where it is:
+
+- **Line 12**: the passage is there.
+- **Text changed**: the passage is not there any more, but the text around it is. This is normal after an agent did what you asked. The comment still shows the old passage.
+- **Place not certain**: the passage occurs more than once, or much around it has changed. Check it before you rely on it.
+- **Passage not found**: the comment stays in the list with its passage and has no Go to. If the text comes back, Folio finds it again.
+
+What you can do with a comment: **Go to** shows the passage in the source. **Reply** adds to it (Ctrl+Enter saves). **Resolve** marks it as done, and **Reopen** takes that back. **Delete** removes it with its replies, after asking. The Up and Down keys go from comment to comment, Tab goes to its buttons, and Escape closes the panel. What you are writing stays when you switch tabs or close the panel, but not when you close the tab or Folio.
+
+**An agent reads and answers them** through `folio mcp` (see [AI agents](#ai-agents-mcp)): it can list your comments, reply, and mark one as resolved. It cannot write, change, delete or reopen comments. Its reply appears in the panel, and the status bar says so, without taking your keyboard. The name in "Agent (name)" is what the agent's program calls itself; Folio cannot check it. **For an agent without `folio mcp`**, Edit > **Copy Open Comments** puts the open comments on the clipboard as text, with the file, the lines, the passage and the replies.
+
+Good to know:
+
+- Comments belong to the file's path. **Save As, renaming and moving do not carry them along**: they stay with the old path.
+- A document needs a file first: save an untitled document before you comment on it. Files that usually hold secrets, such as `.env`, and files you left out of local history take no comments, because a comment keeps a copy of its passage.
+- Comments are kept on this computer only, in `%LOCALAPPDATA%\Folio\Comments`, until you delete them. Any program that runs under your Windows account can read them there. **Settings > Files > Comments** has **Delete all comments**, which asks first and removes the comments of every file, resolved ones and replies included.
+
 ## Activity and Follow
 
 When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+A) shows which ones, in what order. The Activity panel opens to the right of the document and lists every file under the open folder that changed since you opened it, newest first. A row has the file's name, its folder, what happened last (Created, Changed, Deleted, or Renamed from the old path), how many changes, when ("just now", "12 s ago"; the exact time is in the tooltip), its size and a mark when the file is open in a tab. A burst of writes to one file is one row whose count goes up. Folio reads no file for this list, and the list lasts for the session: closing the folder or Folio clears it (local history is what Folio keeps).
@@ -203,7 +230,7 @@ When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+
 
 - **Open** opens the file, or **Go to tab** if it is already open. With a row selected, press Enter. Double-clicking the row does the same.
 - **Show changes** (open files only; Ctrl+Enter on the row) shows the version before the newest outside write against the text in the tab, where you can put single changes back (see [Diff view](#diff-view)). A file that is not open says "Not open: open it to see its changes from the next write on", because Folio only keeps versions of files that are open. The panel's status line says when no outside write is in history yet.
-- **Filter by name** narrows the list by file name or folder. Down arrow moves from the filter to the list; Escape clears the filter, and Escape again closes the panel. F6 includes the panel; it comes after the History panel.
+- **Filter by name** narrows the list by file name or folder. Down arrow moves from the filter to the list; Escape clears the filter, and Escape again closes the panel. F6 includes the panel; it comes after the History and Comments panels.
 - Files the folder tree hides (hidden files, ignored files while the tree leaves them out, `node_modules`, `.git`, build folders) are not listed. The panel keeps at most 1,000 files, dropping the oldest activity first. With no folder open it lists only changes to the files open in this window's tabs.
 
 **Follow changes** (a switch in the panel and Changes > Follow Changes; off by default, one per window) shows the file an agent writes. While it is on, a write to a file under the folder selects that file's tab, or opens the file in a new tab when it is not open, and goes to the first changed place of the write (see [Change marks](#change-marks)). Follow never brings Folio to the front and never takes the keyboard from another program: it only changes which tab is shown in the window. It also waits for you:
@@ -339,7 +366,7 @@ There are ten pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |
@@ -385,7 +412,7 @@ Email links are asked about every time. The question names the recipients and sa
 
 ## AI agents (MCP)
 
-`folio mcp` lets an agent such as Claude Code show files in Folio, report rendering problems and, with your permission, see a tab. Add it with `claude mcp add folio -- folio mcp`. The agent can never edit or save a file through Folio, and Folio never takes your keyboard focus for it.
+`folio mcp` lets an agent such as Claude Code show files in Folio, report rendering problems and, with your permission, see a tab. Add it with `claude mcp add folio -- folio mcp`. The agent can never edit or save a file through Folio, and Folio never takes your keyboard focus for it. It can also read your [review comments](#review-comments), answer them and mark them as resolved, also when Folio is not running.
 
 **Screenshots ask you first.** The first time an agent session asks for a screenshot, a bar appears in your most recently active Folio window: "Claude session *name* asks to see screenshots of Folio's pages". Choose **Allow screenshots for this session** or **Deny**. The taskbar button flashes and the Inbox badge counts the question; the window does not come to the front. Your answer holds for that session only, until it disconnects; a new session asks again. **Allow** covers every file shown in Folio during that time, including files the session opens itself later. Without an answer within 60 seconds the screenshot is refused. The picture shows only the page of one tab, as it is on screen (at most 1568 pixels wide or high), and goes to the agent, which usually sends it to its model service. Folio does not restore a minimized window for a screenshot. Details: [docs/MCP.md](MCP.md).
 
@@ -424,7 +451,7 @@ Folio has these controls for people who need larger text or other settings:
 - **High contrast.** With the System theme, Folio follows Windows high contrast themes.
 - **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
 - **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners and status messages (search counts, progress, errors) are sent to screen readers without taking focus, and a folder that cannot be listed says so in its name in the folder tree. This has not been tried with a real screen reader yet.
-- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, the outline, the History panel, and the Activity panel. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
+- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, the outline, the History panel, the Comments panel, and the Activity panel. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
 - **Leave the editor with Tab: Ctrl+M first.** In the editor, Tab types a tab character. Press Ctrl+M to make Tab and Shift+Tab move the keyboard out of the editor instead (press Ctrl+M again to switch back). F6 always leaves the editor, whatever Ctrl+M is set to.
 
 ![The interface at 175%](screenshots/guide/interface-size-175-light.png)
@@ -439,6 +466,7 @@ What has not been checked: no one has run Folio with a real screen reader, under
 | Settings and `preview.css` | `%APPDATA%\Folio` |
 | Session, recent files, tab colors, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
 | Local history (earlier versions of open files; kept when Folio is uninstalled) | `%LOCALAPPDATA%\Folio\History` |
+| Review comments, each with a copy of its passage (kept when Folio is uninstalled) | `%LOCALAPPDATA%\Folio\Comments` |
 | Versions another program wrote while Folio was saving the same file, when Local History does not have them (at most 100 files, 512 MB) | `%LOCALAPPDATA%\Folio\KeptVersions` |
 | Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
 | Tectonic, its TeX packages and compiled PDFs (only after you agree to download it) | `%LOCALAPPDATA%\Folio\Cache\Tectonic` |

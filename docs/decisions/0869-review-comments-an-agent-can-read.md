@@ -147,3 +147,42 @@ Status: **Accepted (revisit)**. Three messages, protocol version unchanged: `com
 Split (`ShowEditorForReveal`), as for the Problems panel; going to a block without leaving the rendered view would need an addition.
 
 **Platforms:** web and `Folio.ViewModels` only; nothing here depends on Windows.
+
+## Addendum (2026-12-23, folio-d64.6.3): the panel and the commands as built
+
+Status: **Accepted (revisit)**. `Folio.ViewModels.Comments` (`CommentHub`, `CommentsPanelViewModel`), `Controls/CommentsPanel.xaml`.
+
+**One model for each tab, one panel for each window.** The model exists with the panel closed, so the marks show and a reply is announced. What the
+person writes is in the model: it survives a tab switch, a closed panel, a change of the store and a failed write, but not closing the tab.
+One new comment at a time: a second Add Comment while the first has text keeps the first and says so. The panel is closed at start, as its siblings are.
+
+**Commands.** *Add Comment* has **Ctrl+Shift+Y**, which no command, Monaco or WebView2 binding used. *Comments* (View) and *Copy Open Comments*
+have no default shortcut. The page may call only Add Comment, for its two context menus; it sends the command and no text, and the host then asks
+for the passage. Without a passage, on an untitled document and for an excluded file the status bar says why and the panel stays as it was.
+
+**Following the store.** The hub watches the comments folder with the file monitor. A tab reads its document's file again after a short pause and
+does something only when `Revision` changed. Rows keep their identity, so the keyboard, the caret, the scroll position and a reply being written
+stay. A comment that was deleted elsewhere while a reply to it is being written stays, marked as deleted, so the text can be copied. When the stored
+comments cannot be read, the panel says so and keeps the rows it had.
+
+**Places.** Computed off the UI thread on a snapshot, 400 ms after the last change; a newer text cancels the work. `RefreshAnchorsAsync` runs only
+when the tab is clean and its text is the saved one (opened, saved, reloaded). Only open comments have marks: a resolved one is done, and its
+mark would call for attention.
+
+**Focus.** Add Comment and a mark move the keyboard into the panel, because the person asked for it. Everything else moves it only when it was already in
+the panel or its element went away: after Resolve or Delete to the next comment, else the one before, else the list. Go to in the
+Rendered view changes to Split, as decided above.
+
+**Announcements.** An agent's reply is one polite message in the status bar (ADR 0860), with the agent's name as a claim; several at once are one
+message with a count. It stays until the person acts on a comment. The first load and the person's own replies are not announced.
+A comment that an agent resolved without a reply is not announced: `folio mcp` cannot do that.
+
+**Deleting all** is in Settings > Files, a group of its own after Local history (there is no page "Data"). It asks, and says that open
+documents lose their marks.
+
+**Known.** The first comment ever, written by another process while the folder does not exist, is noticed by the monitor's polling, so after some seconds.
+
+**Platforms:** everything but `CommentsPanel.xaml`, `MainWindow.Comments.cs` and the settings card is in `Folio.ViewModels` and the web layer and has no
+Windows code. A port draws the panel again and uses the same model; the focus rules are events (`CommentFocusEventArgs`), not WPF. The clipboard and
+the question before deleting go through the existing interfaces. Ctrl+Shift+Y follows the shortcut table, so macOS gets its own key there. iOS can
+use the same model to read and answer.

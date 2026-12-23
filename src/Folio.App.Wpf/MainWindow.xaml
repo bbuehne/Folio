@@ -462,7 +462,7 @@
                                         AutomationProperties.AutomationId="ReadOnlyBanner"
                                         Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
                                         Padding="12,8"
-                                        Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}">
+                                        Visibility="{Binding ReadOnlyMessage, Converter={StaticResource VisibleWhen}}">
                                     <TextBlock Text="{Binding ReadOnlyMessage}" TextWrapping="Wrap" />
                                 </controls:Region>
                                 <Grid>

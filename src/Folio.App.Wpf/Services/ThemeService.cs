@@ -53,7 +53,19 @@ internal sealed class ThemeService : IThemeService, IDisposable
     public static bool ReduceMotion => !SystemParameters.ClientAreaAnimation;
 
     /// <summary>Applies <see cref="Current"/> to the application's Fluent theme. Call once at startup on the UI thread.</summary>
-    public void ApplyToApplication() => Application.Current.ThemeMode = _current == ThemeVariant.Dark ? WpfThemeMode.Dark : WpfThemeMode.Light;
+    public void ApplyToApplication()
+    {
+        Application.Current.ThemeMode = _current == ThemeVariant.Dark ? WpfThemeMode.Dark : WpfThemeMode.Light;
+        ApplyText();
+    }
+
+    private void ApplyText()
+    {
+        if (Application.Current is { } app && app.CheckAccess()) // unit tests have none, or one on another thread
+        {
+            LightThemeText.Apply(app.Resources, _current == ThemeVariant.Light, WindowsContrast.IsOn);
+        }
+    }
 
     /// <summary>
     /// Automation only (<c>--automation</c>, ADR 0110): forces <paramref name="variant"/> regardless of the setting and
@@ -113,6 +125,7 @@ internal sealed class ThemeService : IThemeService, IDisposable
         Reevaluate();
         if (!_disposed)
         {
+            ApplyText(); // a contrast theme was switched on or off
             SystemAppearanceChanged?.Invoke(this, EventArgs.Empty);
         }
     }

@@ -36,3 +36,15 @@ dependency and licence review).
   luminance through `PrintWindow`).
 - Not verified by a test: high contrast rendering and accent colour changes. Checked by eye only for light and dark.
 - Revisit if WPF0001 APIs change shape, or if Mica is wanted later (Folio.Snap would then need a DWM-aware capture).
+
+## Addendum 2026-12-23: opaque grey text in the light theme (folio-n6bs)
+
+The light theme's grey text is see-through black (`#9E000000`, `#72000000`). On paper secondary text has a contrast of about 6:1. In the
+pictures of the windows it measured 3.15:1, because WPF draws see-through black text on the screen lighter than its colour. Drawn into a
+bitmap by software it comes out right, so a test that renders off screen does not see it.
+
+`ThemeService` puts two opaque colours into the application's own resources while the theme is light (`LightThemeText`); those are found
+before the theme's. They are taken out for the dark theme, where the same effect makes text brighter, and while a Windows contrast theme
+is on. A unit test holds them at 4.5:1 or more on the darkest light background of the shell.
+
+**Platforms:** WPF only. Another shell has its own theme and should measure its grey text on the screen too.

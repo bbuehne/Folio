@@ -487,7 +487,7 @@ internal sealed class FolioApp : IDisposable
     public static AutomationElement WaitForPageElementText(AutomationElement editorHost, string pageElementId, string name)
     {
         AutomationElement? found = Retry.WhileNull(
-            () => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByName(name)),
+            () => LookInPage(() => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByName(name))),
             Timeout,
             TimeSpan.FromMilliseconds(250)).Result;
         if (found is not null)
@@ -515,7 +515,7 @@ internal sealed class FolioApp : IDisposable
     public static AutomationElement WaitForPageControl(AutomationElement editorHost, string pageElementId, FlaUI.Core.Definitions.ControlType type)
     {
         AutomationElement? found = Retry.WhileNull(
-            () => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type)),
+            () => LookInPage(() => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type))),
             Timeout,
             TimeSpan.FromMilliseconds(250)).Result;
         return found ?? throw new TimeoutException($"No {type} appeared in the page element '#{pageElementId}'.");
@@ -529,7 +529,7 @@ internal sealed class FolioApp : IDisposable
     public static AutomationElement WaitForPageControl(AutomationElement editorHost, string pageElementId, FlaUI.Core.Definitions.ControlType type, string name)
     {
         AutomationElement? found = Retry.WhileNull(
-            () => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type).And(cf.ByName(name))),
+            () => LookInPage(() => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type).And(cf.ByName(name)))),
             Timeout,
             TimeSpan.FromMilliseconds(250)).Result;
         return found ?? throw new TimeoutException($"No {type} named '{name}' appeared in the page element '#{pageElementId}'.");
@@ -577,6 +577,26 @@ internal sealed class FolioApp : IDisposable
     /// <see cref="PageElementMaxDepth"/> budget is counted from the document, not from EditorHost.
     /// </summary>
     private const int BrowserChromeMaxDepth = 10;
+
+    /// <summary>UIA_E_ELEMENTNOTAVAILABLE. .NET words it as "An event was unable to invoke any of the subscribers", the COM error of the same number.</summary>
+    private const int UiaElementNotAvailable = unchecked((int)0x80040201);
+
+    /// <summary>
+    /// One look of a waiting helper. The page redraws while the walk goes on (a render, a picture that arrives), and then an
+    /// element that was just listed is gone when its id is read (folio-reyg). That look found nothing; the caller looks again until
+    /// its own deadline. Any other error is thrown.
+    /// </summary>
+    private static AutomationElement? LookInPage(Func<AutomationElement?> look)
+    {
+        try
+        {
+            return look();
+        }
+        catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == UiaElementNotAvailable)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The page element with HTML id <paramref name="pageElementId"/>: the document first, then a bounded walk inside it.</summary>
     private static AutomationElement? FindInPage(AutomationElement editorHost, string pageElementId) =>

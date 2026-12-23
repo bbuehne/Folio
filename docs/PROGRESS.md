@@ -4168,7 +4168,7 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Changed tests (not weakened): the lists of menus, focus regions and settings rows name the new ones; the page may invoke `edit.addComment`. `comments.spec.ts` "follow typing" now waits for the places of the marks after a view switch: it read them once, a frame too early on a busy machine.
 - Tests: `CommentsPanelViewModelTests`, `CommentsFollowTests` (real file monitor), `CommentsPanelTests` (real panel and store), `richCopy.test.ts`, `comments.spec.ts` (both context menus), `SnapManifestTests`, one UI test.
 - Known: Save As and renaming do not carry comments along. The first comment from another process, when no comment was ever stored, is noticed after some seconds (polling). What is being written is lost when the tab or Folio closes. Go to in Rendered mode changes to Split. Resolved comments have no marks.
-- Not done: the pictures `docs/screenshots/m9/comments-*`. The display was dimmed and Windows drew no WPF content into the captures, so Folio.Snap refused them. The marks were looked at in the page part of the refused light picture, the panel in light and dark through a picture made in memory. To do: run the two shots with the display on and look at them.
+- Done later (folio-yja, 2026-12-23, see the end of this file): the pictures `docs/screenshots/m9/comments-*`. At first the display was dimmed and Windows drew no WPF content into the captures, so Folio.Snap refused them. The marks were looked at in the page part of the refused light picture, the panel in light and dark through a picture made in memory. To do: run the two shots with the display on and look at them.
 - Not verified: the UI test `CommentsPanelUiTests` (written for CI, not run here); real key presses; a screen reader; high contrast by eye; a real `folio mcp` process writing while Folio runs (the tests write through the same store from outside the panel).
 
 ### M9: hold updates while reading (folio-d64.4, ADR 0872)
@@ -4266,3 +4266,12 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - **Tested:** Core and ViewModels tests for each rule, with a server in the test; `EponineUiTests` runs `Folio.exe` against a small local server: connect, approve, explain an id, switch off, copy gone, key in no file.
 - **Not verified:** the owner's real server; Minuit does not publish lists yet. A screen reader.
 - **Known:** macOS needs an `ISecretStore` over the Keychain.
+
+### M9: outstanding pictures, light grey text, two window-test items (folio-yja, folio-n6bs, folio-u6y.7, folio-reyg)
+
+- **Pictures:** taken and looked at, light and dark, in `docs/screenshots/m9/`: comments-panel, comments-draft, hold-updates, log-rows, log-json-lines, log-split, notebook-rendered, notebook-split, image-png, image-svg-split, changes-since-commit-none, settings-git-status. The Comments panel is in the user guide.
+- **Fixed, seen in those pictures (folio-n6bs, ADR 0071 addendum):** grey text of the light theme measured 3.15:1 on the screen and now 5.9:1 or more (opaque colours instead of see-through black); image tabs no longer show an empty read-only bar; the outline button is stronger (2.35:1, now 4.1:1).
+- **Known:** light pictures taken before this fix, also those in the user guide, still show the paler grey.
+- **Copy as Rich Text (folio-u6y.7):** a window test selects rendered text through UI Automation and checks the clipboard's HTML Format. Pasting into Word was tried by the owner and looks right. Pasting into Outlook was not tried.
+- **Window tests (folio-reyg):** the error 0x80040201 means that an element went away while the page redrew. The three helpers that wait for page content look again; every other error still fails the test.
+- **Not verified, needs a person:** the divider of an HTML Split tab dragged with a real mouse; Folio under a real Windows contrast theme; a screen reader.

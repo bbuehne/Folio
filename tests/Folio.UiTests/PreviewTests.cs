@@ -250,11 +250,13 @@ public class PreviewTests
         string file = workspace.CopyFixture("images", "picture.png");
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window window = app.WaitForWindow();
-        FolioApp.WaitForTabs(window, "picture.png");
+        AutomationElement tab = Assert.Single(FolioApp.WaitForTabs(window, "picture.png"));
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
         FolioApp.WaitForPageControl(host, "folio-preview", ControlType.Image, "picture.png, 320 × 200 pixels");
+        FolioApp.WaitForStatus(window, "StatusReadOnly");
+        Assert.False(FolioApp.HasVisibleChild(tab, "ReadOnlyBanner"), "a bar without a message must not be shown"); // folio-n6bs
 
         string other = workspace.CopyFixture(Path.Combine("markdown", "images"), "sample.png");
         byte[] next = File.ReadAllBytes(other);

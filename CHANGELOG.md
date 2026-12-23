@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
 ### Added
 - **You can comment on a passage, and an agent can read and answer.** Select text and choose Edit > **Add Comment** (Ctrl+Shift+Y), or use the right-click menu. The new **Comments** panel (View menu) lists the document's comments with Go to, Reply, Resolve and Delete, and commented passages have a small mark in the text. The comment follows its passage when the text around it changes, and says so when the passage itself was changed or is gone. The document is never altered. (folio-d64.6, ADR 0869)
 - **An agent connected through `folio mcp` can list your comments, reply and mark them as resolved**, also when Folio is closed. Its reply appears in the panel at once. For other agents, Edit > **Copy Open Comments** puts them on the clipboard as text. (folio-d64.6, ADR 0869)
@@ -371,6 +373,16 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.12.0]: https://github.com/bbuehne/Folio/releases/tag/v0.12.0
+[0.11.0]: https://github.com/bbuehne/Folio/releases/tag/v0.11.0
+[0.10.0]: https://github.com/bbuehne/Folio/releases/tag/v0.10.0
+[0.9.17]: https://github.com/bbuehne/Folio/releases/tag/v0.9.17
+[0.9.16]: https://github.com/bbuehne/Folio/releases/tag/v0.9.16
+[0.9.15]: https://github.com/bbuehne/Folio/releases/tag/v0.9.15
+[0.9.14]: https://github.com/bbuehne/Folio/releases/tag/v0.9.14
+[0.9.13]: https://github.com/bbuehne/Folio/releases/tag/v0.9.13
+[0.9.12]: https://github.com/bbuehne/Folio/releases/tag/v0.9.12
+[0.9.11]: https://github.com/bbuehne/Folio/releases/tag/v0.9.11
 [0.9.10]: https://github.com/bbuehne/Folio/releases/tag/v0.9.10
 [0.9.9]: https://github.com/bbuehne/Folio/releases/tag/v0.9.9
 [0.9.8]: https://github.com/bbuehne/Folio/releases/tag/v0.9.8

@@ -93,6 +93,70 @@ public sealed class ServedFileWatchTests
     }
 
     [Fact]
+    public void Remove_forgets_one_file_and_stops_the_watch_of_its_folder_with_the_last_one()
+    {
+        var watcher = new FakeFolderWatcher();
+        var changed = new List<string>();
+        using var watch = new ServedFileWatch(watcher, changed.Add, maxFiles: 3, maxFolders: 1);
+        watch.Add(At("site", "a.csv"));
+        watch.Add(At("site", "b.csv"));
+
+        Assert.True(watch.Remove(At("site", "a.csv")));
+        Assert.False(watch.Remove(At("site", "a.csv")));
+        watcher.Raise(At("site", "a.csv"));
+        watcher.Raise(At("site", "b.csv"));
+        Assert.Equal([At("site", "b.csv")], changed);
+
+        Assert.True(watch.Remove(At("site", "b.csv")));
+        Assert.Empty(watcher.Active);
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("data", "c.csv"))); // the place under the folder cap is free again
+    }
+
+    [Fact]
+    public async Task The_real_watcher_reports_a_file_in_a_folder_that_did_not_exist_yet()
+    {
+        using var dir = new TempDirectory();
+        string csv = Path.Combine(dir.Path, "later", "data.csv");
+        await using var watcher = new FolderEntryWatcher(new FileChangeMonitorOptions
+        {
+            QuietPeriod = TimeSpan.FromMilliseconds(20),
+            MaxDelay = TimeSpan.FromMilliseconds(100),
+            WatcherRetryInterval = TimeSpan.FromMilliseconds(200),
+            LocalFolderPollInterval = TimeSpan.FromMilliseconds(500),
+        });
+        var seen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watch = new ServedFileWatch(watcher, p => seen.TrySetResult(p));
+        watch.Add(csv);
+        await watch.WhenBaselinedAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(csv)!);
+        await File.WriteAllTextAsync(csv, "a,b", TestContext.Current.CancellationToken);
+        Assert.Equal(PathPolicy.Normalize(csv), await seen.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_real_watcher_reports_a_replace_by_rename_and_a_delete()
+    {
+        using var dir = new TempDirectory();
+        string csv = dir.File("data.csv");
+        await File.WriteAllTextAsync(csv, "a,b", TestContext.Current.CancellationToken);
+        await using var watcher = new FolderEntryWatcher(new FileChangeMonitorOptions { QuietPeriod = TimeSpan.FromMilliseconds(20), MaxDelay = TimeSpan.FromMilliseconds(100) });
+        var seen = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        using var watch = new ServedFileWatch(watcher, p => seen.Writer.TryWrite(p));
+        watch.Add(csv);
+        await watch.WhenBaselinedAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        string next = dir.File("data.csv.tmp");
+        await File.WriteAllTextAsync(next, "a,b\n1,2", TestContext.Current.CancellationToken);
+        File.Move(next, csv, overwrite: true);
+        string replaced = await seen.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Assert.Equal(PathPolicy.Normalize(csv), replaced, StringComparer.OrdinalIgnoreCase);
+
+        File.Delete(csv);
+        await seen.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public void Dispose_stops_the_watches()
     {
         var watcher = new FakeFolderWatcher();

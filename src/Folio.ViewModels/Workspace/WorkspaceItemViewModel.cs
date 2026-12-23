@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Git;
 using Folio.Core.Workspace;
+using Folio.ViewModels.Git;
 
 namespace Folio.ViewModels.Workspace;
 
@@ -35,6 +37,7 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     private bool _isExpanded;
     private bool _isSelected;
     private string? _warning;
+    private GitFileStatus? _gitStatus;
 
     internal WorkspaceItemViewModel(WorkspaceViewModel workspace, WorkspaceItemViewModel? parent, WorkspaceTreeEntry entry)
     {
@@ -46,6 +49,7 @@ public sealed class WorkspaceItemViewModel : ObservableObject
         _isHidden = entry.IsHidden;
         _isIgnored = entry.IsIgnored;
         IsLink = entry.IsLink;
+        _gitStatus = workspace.GitStatusOf(entry.FullPath, entry.IsDirectory);
         Children = new ReadOnlyObservableCollection<WorkspaceItemViewModel>(_children);
         if (Kind == WorkspaceItemKind.Folder)
         {
@@ -140,11 +144,29 @@ public sealed class WorkspaceItemViewModel : ObservableObject
         }
     }
 
-    /// <summary>The name the tree announces: the name, plus the warning when the folder could not be refreshed.</summary>
-    public string AccessibleName => _warning is null ? _name : $"{_name}, {_warning}";
+    /// <summary>How the file or folder stands against Git (ADR 0873); null when there is nothing to say.</summary>
+    public GitFileStatus? GitStatus
+    {
+        get => _gitStatus;
+        internal set
+        {
+            if (SetProperty(ref _gitStatus, value))
+            {
+                OnPropertyChanged(nameof(GitMark));
+                OnPropertyChanged(nameof(AccessibleName));
+                OnPropertyChanged(nameof(ToolTipText));
+            }
+        }
+    }
 
-    /// <summary>The row's tooltip: its path, plus the warning when there is one.</summary>
-    public string ToolTipText => _warning is null ? _fullPath : $"{_fullPath}{Environment.NewLine}{_warning}";
+    /// <summary>The letter (or dot, for a folder) the tree draws after the name; empty for none.</summary>
+    public string GitMark => GitWords.Mark(_gitStatus);
+
+    /// <summary>The name the tree announces: the name, plus the Git status, plus the warning when the folder could not be refreshed.</summary>
+    public string AccessibleName => string.Join(", ", new[] { _name, GitWords.Row(_gitStatus), _warning }.OfType<string>());
+
+    /// <summary>The row's tooltip: its path, plus the Git status and the warning when there are any.</summary>
+    public string ToolTipText => string.Join(Environment.NewLine, new[] { _fullPath, GitWords.Row(_gitStatus), _warning }.OfType<string>());
 
     internal int RetryAttempts { get; set; }
 

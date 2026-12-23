@@ -356,6 +356,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Display.ColorTabsByRepository == value, s => s with { Display = s.Display with { ColorTabsByRepository = value } }, nameof(ColorTabsByRepository));
     }
 
+    /// <summary>Show how files stand against Git (<c>git.status</c>, ADR 0873).</summary>
+    public bool ShowGitStatus
+    {
+        get => _shown.Git.Status;
+        set => Commit(_shown.Git.Status == value, s => s with { Git = s.Git with { Status = value } }, nameof(ShowGitStatus));
+    }
+
     /// <summary>Multiply the interface size by the Windows text size (<c>display.followWindowsTextSize</c>).</summary>
     public bool FollowWindowsTextSize
     {

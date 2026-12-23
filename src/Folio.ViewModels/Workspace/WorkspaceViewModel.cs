@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Git;
 using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
@@ -71,6 +72,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private WorkspaceFileIndex? _fileIndex;
     private EventHandler? _excludedFoldersHandler;
     private WorkspaceItemViewModel? _selected;
+    private GitTreeSnapshot? _gitSnapshot;
     private bool _showHidden;
     private bool _showSupportedOnly;
     private bool _showIgnored = true;
@@ -152,6 +154,33 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             {
                 _ = RefreshAsync();
             }
+        }
+    }
+
+    /// <summary>How the files below the folder stand against Git (ADR 0873), set by the app's Git status; null when there is nothing to say.</summary>
+    internal GitTreeSnapshot? GitSnapshot
+    {
+        get => _gitSnapshot;
+        set
+        {
+            if (_disposed || (_gitSnapshot is null && value is null))
+            {
+                return;
+            }
+
+            _gitSnapshot = value;
+            Mark(_items);
+        }
+    }
+
+    internal GitFileStatus? GitStatusOf(string fullPath, bool isFolder) => _gitSnapshot?.StatusOf(fullPath, isFolder);
+
+    private void Mark(IEnumerable<WorkspaceItemViewModel> rows)
+    {
+        foreach (WorkspaceItemViewModel row in rows.Where(r => r.IsEntry))
+        {
+            row.GitStatus = GitStatusOf(row.FullPath, row.IsFolder);
+            Mark(row.Children);
         }
     }
 

@@ -441,6 +441,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             return; // the comments folder (ADR 0869), which no tree shows
         }
 
+        _git?.OnFolderChange(change);
         foreach (WindowViewModel window in _windows.ToArray())
         {
             if (change.ChildrenOnly)
@@ -467,6 +468,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     // An open tab's file changed outside Folio: every window's activity feed decides whether it is its own (ADR 0835).
     private void OnWatchedFileChanged(object? sender, FileChange change)
     {
+        _git?.OnFileChange(change.Path);
         foreach (WindowViewModel window in _windows.ToArray())
         {
             window.ActivityFeed.OnWatchedFileChange(change);
@@ -558,6 +560,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         if (e.OldSettings.Search.ExcludedFolders != e.NewSettings.Search.ExcludedFolders)
         {
             ExcludedFoldersChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (e.OldSettings.Git != e.NewSettings.Git)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed && _git is { } git)
+                {
+                    git.IsEnabled = _settingsStore!.Current.Git.Status;
+                }
+            });
         }
 
         if (e.OldSettings.Display.ColorTabsByRepository != e.NewSettings.Display.ColorTabsByRepository)
@@ -1023,6 +1036,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         window.StateChanged += OnWindowStateChanged;
         ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         _windows.Add(window);
+        _git?.Follow(window);
         _mostRecentFirst.Insert(0, window);
         OnPropertyChanged(nameof(MostRecentWindow));
         _windowManager.ShowWindow(window);
@@ -1236,6 +1250,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         changes.WatchModeChanged -= OnTabWatchModeChanged;
         }
 
+        _git?.Dispose(); // before the windows' folders and the monitor its watches belong to
         foreach (WindowViewModel window in _windows)
         {
             window.Workspace?.Dispose(); // stops the folder watches
@@ -1398,8 +1413,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             _externalChanges?.Untrack(tab); // a closed tab's watch is disposed
             tab.History = null;
             tab.CommentHub = null;
+            tab.Git = null;
         }
 
+        _git?.Unfollow(window);
         window.MarkClosed();
         window.StateChanged -= OnWindowStateChanged;
         ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
@@ -1535,6 +1552,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _externalChanges?.Untrack(tab);
                 tab.History = null;
                 tab.CommentHub = null;
+                tab.Git = null;
             }
         }
 
@@ -1546,6 +1564,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _externalChanges?.Track(tab);
                 tab.History = _history;
                 tab.CommentHub = _comments;
+                tab.Git = _git;
                 tab.KeptVersions = _keptVersions;
                 if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
                 {

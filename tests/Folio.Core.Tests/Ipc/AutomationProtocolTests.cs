@@ -67,10 +67,10 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
         _automation.Opened = new AutomationWindowOpened(WindowId, 2, AutomationViewMode.Split);
 
         AutomationWindowOpened opened = await Client.OpenWindowAsync(
-            new AutomationOpenWindow([@"C:\work\a.md", @"C:\work\sub\..\b.md"], AutomationViewMode.Split, 1280, 800), Ct);
+            new AutomationOpenWindow([Native(@"C:\work\a.md"), Native(@"C:\work\sub\..\b.md")], AutomationViewMode.Split, 1280, 800), Ct);
 
         AutomationOpenWindow received = Assert.Single(_automation.OpenCommands);
-        Assert.Equal([@"C:\work\a.md", @"C:\work\b.md"], received.Paths);
+        Assert.Equal([Native(@"C:\work\a.md"), Native(@"C:\work\b.md")], received.Paths);
         Assert.Equal(AutomationViewMode.Split, received.ViewMode);
         Assert.Equal((1280, 800), (received.Width, received.Height));
         Assert.Equal(new AutomationWindowOpened(WindowId, 2, AutomationViewMode.Split), opened);
@@ -317,7 +317,7 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
         await using InstanceClient client = await ConnectAsync(Identity);
 
         Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(), Guard, Ct));
-        Assert.Equal([new OpenTarget(@"C:\work\a.md", null)], (await _shell.NextRequestAsync()).Targets);
+        Assert.Equal([new OpenTarget(Native(@"C:\work\a.md"), null)], (await _shell.NextRequestAsync()).Targets);
     }
 
     [Fact]
@@ -522,7 +522,7 @@ public sealed class AutomationPolicyTests
     private static AppPaths RealProfile() =>
         AppPaths.Resolve(null, _ => null, folder => folder == Environment.SpecialFolder.ApplicationData ? @"C:\Users\u\AppData\Roaming" : @"C:\Users\u\AppData\Local");
 
-    private static LaunchOptions Options(bool automation) => new(@"C:\work", [], false, false, null, automation);
+    private static LaunchOptions Options(bool automation) => new(Native(@"C:\work"), [], false, false, null, automation);
 
     [Fact]
     public void Endpoint_RefusesTheRealProfile()

@@ -11,7 +11,8 @@ namespace Folio.Core.Ipc;
 /// Who counts as "the same Folio instance" (ADR 0027, refined by ADR 0042): same user SID, same
 /// resolved data directory, same elevation and same Windows logon session. The <see cref="Id"/> is a
 /// hash of those inputs; the mutex and pipe names derive from it, so instances with different data
-/// directories (tests, Folio.Snap) never see each other.
+/// directories (tests, Folio.Snap) never see each other. On macOS the user is the user id, there is no session, and the names are paths
+/// (ADR 0042, macOS amendment).
 /// </summary>
 public sealed class InstanceIdentity
 {
@@ -24,15 +25,23 @@ public sealed class InstanceIdentity
         PipeName = "Folio." + id;
     }
 
+    private InstanceIdentity(string id, string lockFolder, string socketFolder)
+    {
+        Id = id;
+        MutexName = Path.Combine(lockFolder, "Folio." + id + ".lock");
+        PipeName = Path.Combine(socketFolder, "Folio." + id);
+    }
+
     /// <summary>32 lowercase hex characters (128 bits of SHA-256).</summary>
     public string Id { get; }
 
     /// <summary>Name for the primary's named mutex. It carries no <c>Local\</c> prefix because the
     /// mutex is created with <see cref="System.Threading.NamedWaitHandleOptions"/> set to current user and
-    /// current session, which gives the same session scope (ADR 0042).</summary>
+    /// current session, which gives the same session scope (ADR 0042). On macOS the full path of a lock file.</summary>
     public string MutexName { get; }
 
-    /// <summary>Name of the primary's named pipe (without the <c>\\.\pipe\</c> prefix).</summary>
+    /// <summary>Name of the primary's named pipe (without the <c>\\.\pipe\</c> prefix). On macOS the full path of a
+    /// socket.</summary>
     public string PipeName { get; }
 
     /// <summary>Computes the identity from explicit inputs (pure; used by tests).</summary>
@@ -63,14 +72,21 @@ public sealed class InstanceIdentity
     }
 
     /// <summary>Computes the identity of the current process for the given data locations.</summary>
-    /// <exception cref="PlatformNotSupportedException">Not running on Windows.</exception>
+    /// <exception cref="PlatformNotSupportedException">Not running on Windows or macOS.</exception>
     /// <exception cref="InvalidOperationException">The user SID is unavailable.</exception>
     public static InstanceIdentity ForCurrentProcess(AppPaths paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        if (CurrentUserPipe.IsMac)
+        {
+            // No session: macOS has one desktop per user, and .NET's SessionId differs in every terminal window there.
+            InstanceIdentity mac = Create("uid:" + CurrentUserPipe.MacUserId().ToString(CultureInfo.InvariantCulture), paths, Environment.IsPrivilegedProcess, sessionId: 0);
+            return new InstanceIdentity(mac.Id, paths.StateDirectory, CurrentUserPipe.MacSocketFolder());
+        }
+
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("Folio's single-instance identity is defined for Windows only.");
+            throw new PlatformNotSupportedException("Folio's single-instance identity is defined for Windows and macOS only.");
         }
 
         string sid;

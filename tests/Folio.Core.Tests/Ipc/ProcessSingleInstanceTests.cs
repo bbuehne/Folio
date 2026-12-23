@@ -21,7 +21,7 @@ public sealed class ProcessSingleInstanceTests
         const int launches = 6;
         string dataDir = NewDataDir();
 
-        var hosts = Enumerable.Range(0, launches).Select(i => HostProcess.Start(dataDir, $@"C:\race\{i}.md")).ToList();
+        var hosts = Enumerable.Range(0, launches).Select(i => HostProcess.Start(dataDir, Native($@"C:\race\{i}.md"))).ToList();
         try
         {
             string[] roles = await Task.WhenAll(hosts.Select(h => h.ReadLineAsync()));
@@ -59,7 +59,7 @@ public sealed class ProcessSingleInstanceTests
     public async Task Wait_PrimaryProcessKilled_ClientReturnsWaitAbortedInsteadOfHanging()
     {
         string dataDir = NewDataDir();
-        using HostProcess primary = HostProcess.Start(dataDir, @"C:\unused.md");
+        using HostProcess primary = HostProcess.Start(dataDir, Native(@"C:\unused.md"));
         Assert.Equal("ROLE primary", await primary.ReadLineAsync());
 
         await using InstanceLaunch launch = await SingleInstance.StartAsync(
@@ -72,7 +72,7 @@ public sealed class ProcessSingleInstanceTests
         // nothing was acknowledged. That race failed CI run 48421772791. ForwardAsync is the two
         // phases below; the wait phase is what this test is about.
         InstanceClient client = launch.Client!;
-        await client.SendOpenAsync(Launch(wait: true, paths: @"C:\work\edit.md"), Guard, Ct);
+        await client.SendOpenAsync(Launch(wait: true, paths: Native(@"C:\work\edit.md")), Guard, Ct);
         Assert.StartsWith("OPEN ", await primary.ReadLineAsync(), StringComparison.Ordinal);
 
         Task<int> waiting = client.WaitForCompletionExitCodeAsync(Ct);
@@ -87,15 +87,15 @@ public sealed class ProcessSingleInstanceTests
     public async Task Wait_EndToEndAcrossProcesses_CompletesWhenThePrimaryShellSignals()
     {
         string dataDir = NewDataDir();
-        using HostProcess primary = HostProcess.Start(dataDir, @"C:\unused.md");
+        using HostProcess primary = HostProcess.Start(dataDir, Native(@"C:\unused.md"));
         Assert.Equal("ROLE primary", await primary.ReadLineAsync());
 
-        using HostProcess waiter = HostProcess.Start(dataDir, @"C:\work\commit-msg.txt", wait: true);
+        using HostProcess waiter = HostProcess.Start(dataDir, Native(@"C:\work\commit-msg.txt"), wait: true);
         Assert.Equal("ROLE secondary", await waiter.ReadLineAsync());
 
         string open = await primary.ReadLineAsync();
         string[] parts = open.Split(' ');
-        Assert.Equal(["OPEN", parts[1], "wait=true", @"C:\work\commit-msg.txt"], parts);
+        Assert.Equal(["OPEN", parts[1], "wait=true", Native(@"C:\work\commit-msg.txt")], parts);
         Assert.False(waiter.HasExited);
 
         await primary.WriteLineAsync("complete " + parts[1]);
@@ -109,7 +109,7 @@ public sealed class ProcessSingleInstanceTests
     public async Task AfterThePrimaryProcessIsKilled_TheNextLaunchBecomesPrimary()
     {
         string dataDir = NewDataDir();
-        using (HostProcess crashed = HostProcess.Start(dataDir, @"C:\unused.md"))
+        using (HostProcess crashed = HostProcess.Start(dataDir, Native(@"C:\unused.md")))
         {
             Assert.Equal("ROLE primary", await crashed.ReadLineAsync());
             crashed.Kill();
@@ -147,7 +147,7 @@ public sealed class ProcessSingleInstanceTests
 
         public static HostProcess Start(string dataDir, string target, bool wait = false)
         {
-            string exe = Path.Combine(AppContext.BaseDirectory, "Folio.Core.IpcTestHost.exe");
+            string exe = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Folio.Core.IpcTestHost.exe" : "Folio.Core.IpcTestHost");
             var info = new ProcessStartInfo(exe)
             {
                 RedirectStandardOutput = true,

@@ -170,7 +170,7 @@ public static class SingleInstance
                     // unlabelled pipe would be refused by every elevated client. Fail closed now.
                     mutex.Dispose();
                     throw new InstanceUnavailableException(
-                        $@"Folio could not create its instance pipe (\\.\pipe\{identity.PipeName}) with the integrity label " +
+                        $@"Folio could not create its instance pipe ({CurrentUserPipe.DisplayName(identity.PipeName)}) with the integrity label " +
                         "an elevated Folio requires, so it did not start.",
                         ex);
                 }
@@ -217,19 +217,19 @@ public static class SingleInstance
     private static InstanceUnavailableException ForeignPipe(InstanceIdentity identity, UnauthorizedAccessException ex) =>
         ex is PipeIntegrityException
             ? new(
-                $@"Folio's instance pipe (\\.\pipe\{identity.PipeName}) exists but lacks the High integrity label of an " +
+                $@"Folio's instance pipe ({CurrentUserPipe.DisplayName(identity.PipeName)}) exists but lacks the High integrity label of an " +
                 "elevated Folio, so this elevated Folio did not use it. A program running without elevation may have " +
                 "created it. Close that program and try again.",
                 ex)
             : new(
-            $@"Folio's instance pipe (\\.\pipe\{identity.PipeName}) exists but does not belong to the current user alone, " +
+            $@"Folio's instance pipe ({CurrentUserPipe.DisplayName(identity.PipeName)}) exists but does not belong to the current user alone, " +
             "so Folio did not use it. It may belong to another user, to a Folio of an older version, or to another " +
             "program. Close that program (or sign out the other user) and try again.",
             ex);
 
     private static InstanceUnavailableException ForeignMutex(InstanceIdentity identity, Exception ex) =>
         new(
-            $"Folio's instance mutex ({identity.MutexName}) exists but this user cannot use it, so Folio did not start. " +
+            $"Folio's instance mutex ({Path.GetFileName(identity.MutexName)}) exists but this user cannot use it, so Folio did not start. " +
             "It may belong to another user or another program. Close that program and try again.",
             ex);
 

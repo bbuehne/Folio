@@ -44,8 +44,8 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using InstanceClient client = await ConnectAsync(_identity);
         var options = new LaunchOptions(
-            @"C:\work",
-            [new OpenTarget(@"C:\work\a.md", 12), new OpenTarget(@"D:\folder", null)],
+            Native(@"C:\work"),
+            [new OpenTarget(Native(@"C:\work\a.md"), 12), new OpenTarget(Native(@"D:\folder"), null)],
             newWindow: true,
             wait: false,
             dataDir: null);
@@ -57,8 +57,8 @@ public sealed class InstanceServerTests : IAsyncLifetime
         Assert.Equal(1, client.ProtocolVersion);
         Assert.Equal(Environment.ProcessId, client.ServerProcessId);
         Assert.Contains(IpcProtocol.OpenCapability, client.ServerCapabilities);
-        Assert.Equal(@"C:\work", request.WorkingDirectory);
-        Assert.Equal([new OpenTarget(@"C:\work\a.md", 12), new OpenTarget(@"D:\folder", null)], request.Targets);
+        Assert.Equal(Native(@"C:\work"), request.WorkingDirectory);
+        Assert.Equal([new OpenTarget(Native(@"C:\work\a.md"), 12), new OpenTarget(Native(@"D:\folder"), null)], request.Targets);
         Assert.True(request.NewWindow);
         Assert.False(request.Wait);
         Assert.Null(request.Completion);
@@ -72,7 +72,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using InstanceClient client = await ConnectAsync(_identity);
 
-        int exit = await client.ForwardAsync(new LaunchOptions(@"C:\work", [], false, false, null), Guard, Ct);
+        int exit = await client.ForwardAsync(new LaunchOptions(Native(@"C:\work"), [], false, false, null), Guard, Ct);
 
         Assert.Equal(ExitCodes.Success, exit);
         Assert.Empty((await _shell.NextRequestAsync()).Targets);
@@ -103,7 +103,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     public async Task Wait_AClientThatDoesNotRead_DoesNotHoldUpShutdown(bool completed)
     {
         await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity);
-        await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\work","targets":[{"path":"C:\\work\\a.md"}],"newWindow":false,"wait":true}}""");
+        await SendJsonAsync(pipe, Native("""{"v":1,"type":"open","payload":{"workingDirectory":"C:\\work","targets":[{"path":"C:\\work\\a.md"}],"newWindow":false,"wait":true}}"""));
         Assert.Equal("opened", (await ReceiveAsync(pipe))!.Value.Type);
         OpenRequest request = await _shell.NextRequestAsync();
 
@@ -161,7 +161,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
         var clientClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _shell.OnOpen = _ => clientClosed.Task.WaitAsync(Guard, Ct);
         System.IO.Pipes.NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity);
-        await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[{"path":"C:\\w\\a.md"}],"wait":true}}""");
+        await SendJsonAsync(pipe, Native("""{"v":1,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[{"path":"C:\\w\\a.md"}],"wait":true}}"""));
         OpenRequest request = await _shell.NextRequestAsync();
         var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenRegistration registration = request.ClientDisconnected.Register(() => disconnected.TrySetResult());
@@ -217,8 +217,8 @@ public sealed class InstanceServerTests : IAsyncLifetime
         for (int i = 0; i < 5; i++)
         {
             await using InstanceClient client = await ConnectAsync(_identity);
-            Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(paths: $@"C:\work\{i}.md"), Guard, Ct));
-            Assert.Equal($@"C:\work\{i}.md", (await _shell.NextRequestAsync()).Targets[0].Path);
+            Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(paths: Native($@"C:\work\{i}.md")), Guard, Ct));
+            Assert.Equal(Native($@"C:\work\{i}.md"), (await _shell.NextRequestAsync()).Targets[0].Path);
         }
     }
 
@@ -236,7 +236,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
         Task<int>[] clients = Enumerable.Range(0, count).Select(i => Task.Run(async () =>
         {
             await using InstanceClient client = await ConnectAsync(_identity);
-            return await client.ForwardAsync(Launch(wait: i % 2 == 0, paths: $@"C:\work\{i}.md"), Guard, Ct);
+            return await client.ForwardAsync(Launch(wait: i % 2 == 0, paths: Native($@"C:\work\{i}.md")), Guard, Ct);
         }, Ct)).ToArray();
 
         for (int i = 0; i < count; i++)
@@ -282,7 +282,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
 
         for (int i = 0; i < 3; i++)
         {
-            await using InstanceClient client = await ConnectAsync(identity);
+            await using InstanceClient client = await ConnectAsALaunchAsync();
             Assert.Equal(ExitCodes.Success, await client.ForwardAsync(Launch(), Guard, Ct));
             await shell.NextRequestAsync();
         }
@@ -290,6 +290,23 @@ public sealed class InstanceServerTests : IAsyncLifetime
         Assert.False(server.Completion.IsCompleted);
         Assert.NotEmpty(errors);
         Assert.DoesNotContain(errors, e => e.ToString().Contains("secret", StringComparison.Ordinal)); // goes to the log: no paths
+
+        // macOS: all instances share one socket. With no further instance it closes with the last connection, and drops a client
+        // that was waiting on it. A launch then tries again (SingleInstance), so this does too. On Windows no client is dropped.
+        async Task<InstanceClient> ConnectAsALaunchAsync()
+        {
+            while (true)
+            {
+                try
+                {
+                    return await ConnectAsync(identity);
+                }
+                catch (IpcConnectionLostException) when (CurrentUserPipe.IsMac)
+                {
+                    await Task.Delay(20, Ct);
+                }
+            }
+        }
     }
 
     [Fact]
@@ -421,7 +438,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using (NamedPipeClientStream pipe = await ConnectRawAsync(_identity))
         {
-            await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[]}}""");
+            await SendJsonAsync(pipe, Native("""{"v":1,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[]}}"""));
             Assert.Equal(IpcProtocol.ErrorCodes.ProtocolViolation, await ReceiveErrorCodeAsync(pipe));
         }
 
@@ -445,7 +462,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using (NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity))
         {
-            await SendJsonAsync(pipe, """{"v":2,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[]}}""");
+            await SendJsonAsync(pipe, Native("""{"v":2,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[]}}"""));
             Assert.Equal(IpcProtocol.ErrorCodes.ProtocolViolation, await ReceiveErrorCodeAsync(pipe));
         }
 
@@ -488,7 +505,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using (NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity))
         {
-            await SendJsonAsync(pipe, $$"""{"v":1,"type":"open","payload":{{payload}}}""");
+            await SendJsonAsync(pipe, Native($$"""{"v":1,"type":"open","payload":{{payload}}}"""));
             Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await ReceiveErrorCodeAsync(pipe));
         }
 
@@ -506,7 +523,7 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using (NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity))
         {
-            await SendJsonAsync(pipe, $$"""{"v":1,"type":"open","payload":{{payload}}}""");
+            await SendJsonAsync(pipe, Native($$"""{"v":1,"type":"open","payload":{{payload}}}"""));
             Assert.Contains(await ReceiveErrorCodeAsync(pipe), new[] { IpcProtocol.ErrorCodes.Malformed, IpcProtocol.ErrorCodes.InvalidRequest });
         }
 
@@ -519,12 +536,12 @@ public sealed class InstanceServerTests : IAsyncLifetime
     {
         await using (NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity))
         {
-            await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\client\\cwd","targets":[{"path":"..\\a.md","line":4}]}}""");
+            await SendJsonAsync(pipe, Native("""{"v":1,"type":"open","payload":{"workingDirectory":"C:\\client\\cwd","targets":[{"path":"..\\a.md","line":4}]}}"""));
             (string type, _) = (await ReceiveAsync(pipe))!.Value;
             Assert.Equal("opened", type);
         }
 
-        Assert.Equal(new OpenTarget(@"C:\client\a.md", 4), Assert.Single((await _shell.NextRequestAsync()).Targets));
+        Assert.Equal(new OpenTarget(Native(@"C:\client\a.md"), 4), Assert.Single((await _shell.NextRequestAsync()).Targets));
     }
 
     [Fact]

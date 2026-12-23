@@ -103,6 +103,10 @@ export class LogView {
 
   #docId: string | undefined;
   #filter: LogFilter = NO_FILTER;
+  /** The filter of each document shown so far, for when it is shown again. */
+  readonly #filters = new Map<string, LogFilter>();
+  /** The document `#filter` and the boxes belong to. */
+  #filterDocId: string | undefined;
   #result: FilterResult;
   #layout = new RowLayout(ROW_HEIGHT, 0);
   /** Kept lines in front of the first row, when there are more than fit in the list. */
@@ -228,7 +232,7 @@ export class LogView {
   async prepare(docId: string, kind: LogKind, text: string): Promise<PreparedLog | undefined> {
     const job = ++this.#job;
     const cancelled = (): boolean => job !== this.#job;
-    if (docId !== this.#docId) this.#resetFilter();
+    this.#useFilterOf(docId);
     const previous = docId === this.#docId ? this.#result : undefined;
     this.#busyTimer ??= setTimeout(() => {
       this.#busyTimer = undefined;
@@ -298,18 +302,21 @@ export class LogView {
     this.#atEnd = true;
   }
 
-  #resetFilter(): void {
-    this.#filter = NO_FILTER;
-    this.#text.value = '';
-    this.#level.value = 'all';
-    this.#field.value = '';
-    this.#value.value = '';
+  #useFilterOf(docId: string): void {
+    if (docId === this.#filterDocId) return;
+    this.#filterDocId = docId;
+    this.#filter = this.#filters.get(docId) ?? NO_FILTER;
+    this.#text.value = this.#filter.text;
+    this.#level.value = this.#filter.level;
+    this.#field.value = this.#filter.field;
+    this.#value.value = this.#filter.value;
   }
 
   #filterChanged(): void {
     const next: LogFilter = { text: this.#text.value, level: this.#level.value as LevelChoice, field: this.#field.value, value: this.#value.value };
     if (sameFilter(next, this.#filter)) return;
     this.#filter = next;
+    if (this.#filterDocId !== undefined) this.#filters.set(this.#filterDocId, next);
     this.#job++; // a filter that is still running is for the old choice
     this.#hooks.changed();
   }

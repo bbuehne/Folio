@@ -82,6 +82,44 @@ html[data-folio-theme='highContrast'] .folio-markdown > .folio-changed {
   outline: 1px solid var(--folio-changed-bar);
 }
 
+/* Rows of the log view (log/logView.ts, ADR 0874): as the table rows below, but the row itself carries the tint and the bar. */
+.folio-log-row.folio-changed {
+  box-shadow:
+    inset 3px 0 0 var(--folio-changed-bar),
+    inset 0 0 0 9999px var(--folio-changed-tint);
+  animation: folio-changed-row-fade-first 1.8s ease-out forwards;
+}
+
+.folio-log-row.folio-changed.folio-changed-steady {
+  box-shadow:
+    inset 3px 0 0 var(--folio-changed-bar),
+    inset 0 0 0 9999px var(--folio-changed-tint-steady);
+  animation: none;
+}
+
+.folio-log-row.folio-changed.folio-changed-new {
+  animation: folio-changed-row-settle-first 1.8s ease-out;
+}
+
+html[data-folio-reduced-motion] .folio-log-row.folio-changed,
+html[data-folio-reduced-motion] .folio-log-row.folio-changed.folio-changed-new {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-log-row.folio-changed,
+  .folio-log-row.folio-changed.folio-changed-new {
+    animation: none;
+  }
+}
+
+/* A shadow is not drawn in a forced palette. */
+@media (forced-colors: active) {
+  .folio-log-row.folio-changed {
+    border-left: 3px solid Highlight;
+  }
+}
+
 /*
  * CSV/TSV table rows whose source lines changed (csv/tableView.ts, ADR 0370). The cells paint their own backgrounds (sticky
  * header, row numbers), so the tint is an inset shadow over them; the bar is the first cell's left edge. The static value is

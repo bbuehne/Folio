@@ -69,6 +69,7 @@ import type { RenderState } from '../renderState';
 import { sameEditState } from './editCommands';
 import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
 import { resolveLanguageId } from './languageIds';
+import { logKindOf } from '../log/logIndex';
 import type { ContentChangeEvent, Disposable, EditorPort, TextModelPort, ViewOptions } from './ports';
 
 /** The page events the editor page sends (all but the bridge's own). */
@@ -153,6 +154,8 @@ export interface ObservedDocument {
   readonly languageId: string;
   /** The document's read-only state now (`doc.open`, `doc.setOptions`); the task toggles follow it. */
   readonly readOnly: boolean;
+  /** Follow end is on for the document, as the host said last (`doc.open`, a reload; ADR 0846). Absent: off. */
+  readonly followEnd?: boolean;
   getText(): string;
 }
 
@@ -201,6 +204,7 @@ interface OpenDocument {
   /** Monaco alternative version id -> page version, so undo back to a state reports its version. */
   altToVersion: Map<number, number>;
   readOnly: boolean;
+  followEnd: boolean;
   overrides: DocSetOptionsPayload;
   /** The host's language id (as sent, before `resolveLanguageId`). */
   languageId: string;
@@ -326,6 +330,7 @@ export class EditorSession {
       version: payload.version,
       altToVersion: new Map([[model.getAlternativeVersionId(), payload.version]]),
       readOnly: payload.readOnly,
+      followEnd: payload.followEnd === true,
       overrides: { docId: payload.docId },
       languageId: payload.languageId,
       seq,
@@ -399,6 +404,7 @@ export class EditorSession {
     const view = payload.keepScroll ? this.#editor.getViewSnapshot() : undefined;
     // Follow end (ADR 0846): a view that showed the last line keeps showing it; one scrolled away from the end keeps its place.
     const follow = payload.followEnd === true && this.#editor.isScrolledToEnd();
+    if (payload.reason === 'reload') doc.followEnd = payload.followEnd === true; // before the edit: the log view hears of it with the text
     this.#applyingHostEdits = true;
     this.#hostEventCount = 0;
     let ranges;
@@ -837,10 +843,10 @@ export class EditorSession {
   }
 }
 
-/** True for the documents the rendered view draws (Markdown and CSV/TSV): the only ones whose marks outlive the user's typing. */
+/** True for the documents the rendered view draws (Markdown, CSV/TSV and logs): the only ones whose marks outlive the user's typing. */
 function hasRenderedView(languageId: string): boolean {
   const id = languageId.trim().toLowerCase();
-  return id === 'markdown' || id === 'csv' || id === 'tsv';
+  return id === 'markdown' || id === 'csv' || id === 'tsv' || logKindOf(id) !== undefined;
 }
 
 /** A snapshot of the open document for the observer; the text is read from the model on demand. */
@@ -852,6 +858,7 @@ function observed(doc: OpenDocument): ObservedDocument {
     version: doc.version,
     languageId: doc.languageId,
     readOnly: doc.readOnly,
+    followEnd: doc.followEnd,
     getText: () => model.getText(),
   };
 }

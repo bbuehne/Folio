@@ -10,6 +10,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - Grey text in the light theme is darker and easier to read: descriptions in Settings, the status bar, the panels. (folio-n6bs)
 - An image tab no longer shows an empty yellow bar above the picture. (folio-n6bs)
 - The button that shows the outline is easier to see. (folio-n6bs)
+- Comments, Git status and chart data no longer miss a change made while Folio could not yet read their folder, for example because it was just being created. (folio-k9bd)
 
 ## [0.13.0] - 2026-12-23
 

@@ -4265,7 +4265,7 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - **Decided while building:** the server's address is kept with the key and not in `settings.json`, which programs may edit. Folio asks first which lists there are, so the id of an unknown repository is not sent. It asks every 10 minutes and does not hold Eponine's event stream open.
 - **Tested:** Core and ViewModels tests for each rule, with a server in the test; `EponineUiTests` runs `Folio.exe` against a small local server: connect, approve, explain an id, switch off, copy gone, key in no file.
 - **Not verified:** the owner's real server; Minuit does not publish lists yet. A screen reader.
-- **Known:** macOS needs an `ISecretStore` over the Keychain.
+- **macOS:** `KeychainSecretStore` since 2026-12-23 (see the end of this file).
 
 ### M9: outstanding pictures, light grey text, two window-test items (folio-yja, folio-n6bs, folio-u6y.7, folio-reyg)
 
@@ -4275,3 +4275,14 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - **Copy as Rich Text (folio-u6y.7):** a window test selects rendered text through UI Automation and checks the clipboard's HTML Format. Pasting into Word was tried by the owner and looks right. Pasting into Outlook was not tried.
 - **Window tests (folio-reyg):** the error 0x80040201 means that an element went away while the page redrew. The three helpers that wait for page content look again; every other error still fails the test.
 - **Not verified, needs a person:** the divider of an HTML Split tab dragged with a real mouse; Folio under a real Windows contrast theme; a screen reader.
+
+### M9: four branches of the Mac port (folio-k9bd, folio-kgc.3, folio-kgc.11, folio-7f1.2)
+
+Written by the Folio(mac) session, read and tested on Windows here, merged with the owner's yes (q83).
+
+- **Folder watching (folio-k9bd, also Windows):** a watched folder counts as listed only after a listing that worked. Comments, Git status and chart data wait for that before they read once more.
+- **File names (folio-kgc.3, ADR 0842 and 0847 amended):** on macOS and iOS both spellings of an accented letter (NFC, NFD) are one file. `PathIdentity.Comparison` is gone; use `Equals`, `Comparer`, `Below` and `IsSameOrBelow`. The rule and the stored keys of Windows are unchanged, pinned by a test.
+- **Tests on a Mac (folio-kgc.11, ADR 0858 amended):** the Core tests run there; Windows-only tests say why they are skipped. Each mounted volume is a watch place of its own. The macOS CI job itself is not made yet.
+- **Keychain (ADR 0882 amended):** `KeychainSecretStore` for macOS and iOS. No shell uses it yet.
+- **Known:** `GitIndex.Ranges` is looked up by exact spelling, so on a Mac files deleted from a folder with an accented name may be missing from its Git status. A change between the tree's own listing and a late first listing of the watch is not reported (folio-o942).
+- **Not verified:** a real network volume on a Mac; the Keychain in a signed app.

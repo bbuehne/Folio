@@ -12,6 +12,9 @@ namespace Folio.ViewModels.Tests;
 public sealed class GitStatusTests : IDisposable
 {
     private readonly TestApp _t = new();
+
+    // The service belongs to one thread. Its reads end on the pool, so their answers wait here until the test applies them.
+    private readonly FakeDispatcher _ui = new() { Deferred = true };
     private readonly FakeTimeProvider _time = new();
     private readonly SettingsHarness _settings = new();
     private readonly FakeFolderChangeSource _changes = new();
@@ -24,7 +27,7 @@ public sealed class GitStatusTests : IDisposable
         _git = new FakeSource(_time) { GitDirectory = _gitDirectory };
         _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
         _t.App.AttachChangeMonitor(_changes);
-        _t.App.AttachGit(_git, time: _time);
+        _t.App.AttachGit(_git, time: _time, dispatcher: _ui);
     }
 
     private static CancellationToken Ct => TestToken.Ct;
@@ -52,10 +55,21 @@ public sealed class GitStatusTests : IDisposable
         for (int i = 0; i < 20 && !Service.WhenIdleAsync(Ct).IsCompleted; i++)
         {
             _time.Advance(TimeSpan.FromSeconds(1));
-            await _git.WhenNotReadingAsync(Ct);
+            await ApplyAsync();
         }
 
         await Service.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    // Starts the read that is due, if any, and applies its answer.
+    private async Task ApplyAsync()
+    {
+        _ui.Pump();
+        while (Service.IsReading)
+        {
+            await Task.Delay(1, Ct);
+            _ui.Pump();
+        }
     }
 
     private FolderEntryChange GitWrote(string name) =>
@@ -115,7 +129,7 @@ public sealed class GitStatusTests : IDisposable
         {
             Service.OnFileChange(tab.FilePath!);
             _time.Advance(TimeSpan.FromMilliseconds(400));
-            await _git.WhenNotReadingAsync(Ct);
+            await ApplyAsync();
         }
 
         Assert.InRange(_git.FileReads.Count, 3, 16); // at most one per ten seconds of the clock, which the reads move too
@@ -131,7 +145,7 @@ public sealed class GitStatusTests : IDisposable
         {
             Service.OnFileChange(tab.FilePath!); // sooner than requests are joined, so each could put the read off again
             _time.Advance(TimeSpan.FromMilliseconds(100));
-            await _git.WhenNotReadingAsync(Ct);
+            await ApplyAsync();
         }
 
         Assert.InRange(_git.FileReads.Count, 3, 6);
@@ -155,6 +169,7 @@ public sealed class GitStatusTests : IDisposable
             _time.Advance(TimeSpan.FromSeconds(1));
             Service.OnFolderChange(GitWrote("index"));
             _time.Advance(TimeSpan.FromSeconds(10));
+            _ui.Pump();
             await _git.WhenReadingAsync(Ct);
             Assert.Equal(["file"], _git.Order);
         }
@@ -236,6 +251,7 @@ public sealed class GitStatusTests : IDisposable
         {
             Service.OnFileChange(tab.FilePath!);
             _time.Advance(TimeSpan.FromSeconds(1));
+            _ui.Pump();
             await _git.WhenReadingAsync(Ct);
             tab.FollowMove(_t.Temp.File("moved.md"));
             tab.PropertyChanged += (_, _) => shown.Add(tab.GitStatus?.State);
@@ -293,16 +309,6 @@ public sealed class GitStatusTests : IDisposable
         public async Task WhenReadingAsync(CancellationToken cancellationToken)
         {
             while (Volatile.Read(ref _reading) == 0)
-            {
-                await Task.Delay(1, cancellationToken);
-            }
-        }
-
-        // A due read starts on the pool, so give it a moment to begin, then wait for it to end.
-        public async Task WhenNotReadingAsync(CancellationToken cancellationToken)
-        {
-            await Task.Delay(1, cancellationToken);
-            while (Volatile.Read(ref _reading) != 0)
             {
                 await Task.Delay(1, cancellationToken);
             }

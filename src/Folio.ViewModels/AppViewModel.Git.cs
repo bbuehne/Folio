@@ -1,5 +1,6 @@
 using Folio.Core.Git;
 using Folio.ViewModels.Git;
+using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.ViewModels;
@@ -20,7 +21,8 @@ public sealed partial class AppViewModel
     public void AttachGit(GitReaderOptions? options = null, ILogger? log = null, TimeProvider? time = null) =>
         AttachGit(new GitSource(options), log, time);
 
-    internal void AttachGit(IGitSource source, ILogger? log = null, TimeProvider? time = null)
+    /// <summary>As above with a chosen source, and for tests a UI thread of their own.</summary>
+    internal void AttachGit(IGitSource source, ILogger? log = null, TimeProvider? time = null, IUiDispatcher? dispatcher = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_git is not null)
@@ -28,7 +30,7 @@ public sealed partial class AppViewModel
             throw new InvalidOperationException("The Git status is already attached.");
         }
 
-        _git = new GitStatusService(source, _dispatcher, time ?? TimeProvider.System, WatchFolderChildren, WhenFolderChildrenListed, log)
+        _git = new GitStatusService(source, dispatcher ?? _dispatcher, time ?? TimeProvider.System, WatchFolderChildren, WhenFolderChildrenListed, log)
         {
             IsEnabled = CurrentSettings.Git.Status,
         };

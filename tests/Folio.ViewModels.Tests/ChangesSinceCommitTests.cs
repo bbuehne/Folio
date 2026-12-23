@@ -2,6 +2,7 @@ using System.Text;
 using Folio.Core.Git;
 using Folio.Core.Tests.Git;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Git;
 using Folio.ViewModels.Workspace;
 using Xunit;
 
@@ -13,7 +14,10 @@ public sealed class ChangesSinceCommitTests : IDisposable
     private readonly TestApp _t = new();
     private readonly TempGit _git = new();
 
-    public ChangesSinceCommitTests() => _t.App.AttachGit(_git.Options);
+    // Git answers are applied by the test, on its own thread, as the app does on the UI thread.
+    private readonly FakeDispatcher _ui = new() { Deferred = true };
+
+    public ChangesSinceCommitTests() => _t.App.AttachGit(new GitSource(_git.Options), dispatcher: _ui);
 
     private static CancellationToken Ct => TestToken.Ct;
 
@@ -148,7 +152,14 @@ public sealed class ChangesSinceCommitTests : IDisposable
         await window.OpenFolderAsync(_git.Repo);
         WorkspaceViewModel workspace = window.Workspace!;
         await workspace.WhenIdleAsync(Ct);
-        await _t.App.WhenGitStatusIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Task idle = _t.App.WhenGitStatusIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        while (!idle.IsCompleted)
+        {
+            _ui.Pump();
+            await Task.Delay(5, Ct);
+        }
+
+        await idle;
 
         WorkspaceItemViewModel Row(string name) => workspace.Items.Single(i => i.Name == name);
         Assert.Equal(("U", "new.md, Git: untracked"), (Row("new.md").GitMark, Row("new.md").AccessibleName));

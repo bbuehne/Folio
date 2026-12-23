@@ -84,6 +84,9 @@ internal sealed class GitStatusService : IDisposable
     /// <summary>The Git folders watched now (for tests).</summary>
     internal IReadOnlyCollection<string> WatchedFolders => _watches.Keys;
 
+    /// <summary>A read has begun and its answer has not been applied yet (for tests).</summary>
+    internal bool IsReading => _isReading;
+
     /// <summary>Follows a window's shown tab and folder.</summary>
     public void Follow(WindowViewModel window)
     {

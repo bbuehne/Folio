@@ -203,8 +203,6 @@ Say what should change in a document, right at the passage, and let an agent rea
 
 **The Comments panel** (View > Comments) lists the comments of the document in front, in the order of the text. Open ones come first; resolved ones are in a part of their own that you can open. Commented passages also have a small speech bubble beside them: click it, or press Enter on it in the rendered view, to see the comment in the panel.
 
-![The Comments panel: a comment with an agent's reply, one whose text has changed, and a resolved one](screenshots/m9/comments-panel-light.png)
-
 Folio finds the passage again when the text around it moves. Each comment says where it is:
 
 - **Line 12**: the passage is there.

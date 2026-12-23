@@ -66,7 +66,7 @@
                         <TextBlock Style="{StaticResource SmallText}" FontWeight="SemiBold" Text="{Binding AuthorText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                                    ToolTip="{Binding AuthorText}" />
                     </DockPanel>
-                    <TextBox Style="{StaticResource WrittenText}" Text="{Binding Text, Mode=OneWay}" AutomationProperties.Name="Reply text" />
+                    <TextBox Style="{StaticResource WrittenText}" Margin="-2,0" Text="{Binding Text, Mode=OneWay}" AutomationProperties.Name="Reply text" />
                 </StackPanel>
             </controls:Region>
         </DataTemplate>
@@ -89,7 +89,7 @@
                     <Border Style="{StaticResource QuoteBar}">
                         <TextBlock Style="{StaticResource QuoteText}" Text="{Binding Quote}" ToolTip="{Binding Quote}" AutomationProperties.AutomationId="CommentQuote" />
                     </Border>
-                    <TextBox Style="{StaticResource WrittenText}" Margin="0,6,0,0" Text="{Binding Text, Mode=OneWay}"
+                    <TextBox Style="{StaticResource WrittenText}" Margin="-2,6,-2,0" Text="{Binding Text, Mode=OneWay}"
                              AutomationProperties.AutomationId="CommentText" AutomationProperties.Name="Comment text" />
                     <ItemsControl ItemsSource="{Binding Replies}" ItemTemplate="{StaticResource CommentReply}" Focusable="False" />
                     <TextBlock Style="{StaticResource SmallText}" Margin="0,6,0,0" Text="{Binding ResolutionText}"

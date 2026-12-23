@@ -57,9 +57,9 @@ public sealed class PdfExportFileTests : IDisposable
         string path = Path.Combine(_root, "out.pdf");
         File.WriteAllText(path, "kept");
 
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (HeldFile.AgainstReplacing(path))
         {
-            Assert.ThrowsAny<IOException>(() => PdfExportFile.Write(path, SamplePdf, sourcePath: null));
+            Assert.True(Record.Exception(() => PdfExportFile.Write(path, SamplePdf, sourcePath: null)) is IOException or UnauthorizedAccessException);
         }
 
         Assert.Equal("kept", File.ReadAllText(path));

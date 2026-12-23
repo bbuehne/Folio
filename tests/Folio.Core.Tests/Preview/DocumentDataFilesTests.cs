@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Folio.Core.Preview;
 using Xunit;
@@ -202,19 +201,8 @@ public sealed class DocumentDataFilesTests : IDisposable
     [Fact]
     public async Task Refuses_files_behind_a_junction()
     {
-        // A directory junction needs no privilege (unlike a symbolic link), so this check always runs.
-        string junction = Path.Combine(_folder, "link");
-        using (var mklink = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", junction, _root])
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        })!)
-        {
-            await mklink.WaitForExitAsync(TestContext.Current.CancellationToken);
-            Assert.Equal(0, mklink.ExitCode);
-        }
+        string junction = Path.Combine(_folder, "link"); // elsewhere than on Windows a symbolic link
+        FolderLink.Create(junction, _root);
 
         try
         {

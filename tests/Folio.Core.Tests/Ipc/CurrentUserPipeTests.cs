@@ -28,6 +28,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task Server_pipe_is_owned_by_the_token_user_and_lets_only_that_user_in()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         await using InstanceServer server = InstanceServer.Start(name, new FakeShell().HandleAsync);
 
@@ -61,6 +63,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task Client_refuses_a_pipe_that_also_lets_others_in_before_sending_anything()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         PipeSecurity open = CurrentUserPipe.CreateSecurity(User);
         open.AddAccessRule(new PipeAccessRule(Everyone, PipeAccessRights.ReadWrite, AccessControlType.Allow));
@@ -78,6 +82,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task Automation_client_maps_a_refused_pipe_to_a_defined_error_and_keeps_the_cause()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         PipeSecurity open = CurrentUserPipe.CreateSecurity(User);
         open.AddAccessRule(new PipeAccessRule(Everyone, PipeAccessRights.ReadWrite, AccessControlType.Allow));
@@ -114,6 +120,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task Server_does_not_take_an_anonymous_client_for_the_user()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         // An anonymous impersonation level hides the client's user: the check must fail closed, not fall back to the
         // server's own token.
         string name = NewIdentity().PipeName;
@@ -133,6 +141,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task InstanceServer_drops_a_client_it_cannot_identify_without_answering_its_hello()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         var refused = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using InstanceServer server = InstanceServer.Start(
@@ -157,12 +167,16 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Rule_accepts_the_user_as_owner_with_only_the_users_allow_entry()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.True(CurrentUserPipe.IsCurrentUserOnly(CurrentUserPipe.CreateSecurity(User), User));
     }
 
     [Fact]
     public void Rule_refuses_Administrators_as_owner_which_is_what_CurrentUserOnly_produces_in_an_elevated_process()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         var security = new PipeSecurity();
         security.SetOwner(Administrators);
         security.AddAccessRule(new PipeAccessRule(Administrators, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -173,6 +187,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Rule_refuses_another_owner_even_with_only_the_users_allow_entry()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         var security = new PipeSecurity();
         security.SetOwner(Administrators);
         security.AddAccessRule(new PipeAccessRule(User, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -183,6 +199,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Rule_refuses_an_extra_allow_entry_for_someone_else()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         PipeSecurity security = CurrentUserPipe.CreateSecurity(User);
         security.AddAccessRule(new PipeAccessRule(Everyone, PipeAccessRights.Read, AccessControlType.Allow));
 
@@ -192,6 +210,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Rule_ignores_deny_entries_for_others()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         PipeSecurity security = CurrentUserPipe.CreateSecurity(User);
         security.AddAccessRule(new PipeAccessRule(Everyone, PipeAccessRights.Write, AccessControlType.Deny));
 
@@ -205,6 +225,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task Real_reader_identifies_a_server_in_this_process_as_this_user_and_elevation()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         string name = NewIdentity().PipeName;
         await using NamedPipeServerStream server = CurrentUserPipe.CreateServer(name, firstInstance: true);
         await using NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
@@ -231,6 +253,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Server_rule_accepts_the_same_user_and_elevation()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.True(CurrentUserPipe.IsServerSameUserAndElevation(User, false, User, false));
         Assert.True(CurrentUserPipe.IsServerSameUserAndElevation(User, true, User, true));
     }
@@ -238,6 +262,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Server_rule_refuses_a_non_elevated_server_for_an_elevated_client()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         // The folio-6rf attack: a non-elevated process of the user squats the elevated identity's pipe.
         Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(User, serverElevated: false, User, ourElevated: true));
     }
@@ -245,12 +271,16 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Server_rule_refuses_an_elevated_server_for_a_non_elevated_client()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(User, serverElevated: true, User, ourElevated: false));
     }
 
     [Fact]
     public void Server_rule_refuses_another_user_at_either_elevation()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         var localSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(localSystem, false, User, false));
         Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(localSystem, true, User, true));
@@ -259,6 +289,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task VerifyServerProcess_refuses_a_server_of_another_elevation()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         await using ConnectedPair pair = await ConnectedPair.CreateAsync();
         bool ours = Environment.IsPrivilegedProcess;
 
@@ -270,6 +302,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task VerifyServerProcess_fails_closed_when_the_server_process_cannot_be_read()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         await using ConnectedPair pair = await ConnectedPair.CreateAsync();
         var denied = new System.ComponentModel.Win32Exception(5); // ERROR_ACCESS_DENIED
 
@@ -281,6 +315,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task VerifyServerProcess_fails_closed_when_the_server_process_has_exited()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         // E.g. the process went away between reading its id and opening it.
         await using ConnectedPair pair = await ConnectedPair.CreateAsync();
         var exited = new InvalidOperationException("The process has exited.");
@@ -293,6 +329,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task VerifyServerProcess_passes_the_readers_own_access_failure_through()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         await using ConnectedPair pair = await ConnectedPair.CreateAsync();
         var denied = new UnauthorizedAccessException("The Folio pipe server's process id could not be read.");
 
@@ -304,6 +342,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public async Task VerifyServerProcess_accepts_the_same_user_and_elevation_from_the_reader()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         await using ConnectedPair pair = await ConnectedPair.CreateAsync();
         bool ours = Environment.IsPrivilegedProcess;
 
@@ -342,6 +382,8 @@ public sealed class CurrentUserPipeTests
     [Fact]
     public void Rule_refuses_a_descriptor_without_owner()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsPipeSecurity);
+
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(User, PipeAccessRights.FullControl, AccessControlType.Allow));
 

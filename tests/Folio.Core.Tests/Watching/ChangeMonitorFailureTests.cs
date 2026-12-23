@@ -1,6 +1,7 @@
 using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -43,28 +44,28 @@ public sealed class ChangeMonitorFailureTests
     public void AListingThatThrows_IsRetriedWithBackoff_AndTheOtherFoldersGoOn()
     {
         using var h = new EngineHarness();
-        h.Fs.AddDirectory(@"C:\bad");
-        h.Fs.Write(@"C:\bad\old.md", "x");
-        h.Fs.AddDirectory(@"C:\good");
-        h.Engine.AddFolder(@"C:\bad", null);
-        h.Engine.AddFolder(@"C:\good", null);
+        h.Fs.AddDirectory(Here(@"C:\bad"));
+        h.Fs.Write(Here(@"C:\bad\old.md"), "x");
+        h.Fs.AddDirectory(Here(@"C:\good"));
+        h.Engine.AddFolder(Here(@"C:\bad"), null);
+        h.Engine.AddFolder(Here(@"C:\good"), null);
         h.Pump();
 
-        h.Fs.Break(@"C:\bad", static () => new InvalidOperationException("bug (fake)"));
+        h.Fs.Break(Here(@"C:\bad"), static () => new InvalidOperationException("bug (fake)"));
         h.Engine.RescanAll();
         int before = h.Fs.ListingCount;
-        h.Fs.Write(@"C:\good\new.md", "x");
+        h.Fs.Write(Here(@"C:\good\new.md"), "x");
         h.RunFor(TimeSpan.FromSeconds(20));
 
         FolderEntryChange created = Assert.Single(h.Events.OfType<FolderEntryChange>());
-        Assert.Equal(@"C:\good\new.md", created.Path);
+        Assert.Equal(Here(@"C:\good\new.md"), created.Path);
         Assert.InRange(h.Fs.ListingCount - before, 3, h.Options.MaxReadAttempts + 2);
 
         h.Events.Clear();
-        h.Fs.Heal(@"C:\bad");
-        h.Fs.Write(@"C:\bad\new.md", "x");
+        h.Fs.Heal(Here(@"C:\bad"));
+        h.Fs.Write(Here(@"C:\bad\new.md"), "x");
         h.RunFor(h.Options.LocalFolderPollInterval);
-        Assert.Equal(@"C:\bad\new.md", Assert.Single(h.Events.OfType<FolderEntryChange>()).Path);
+        Assert.Equal(Here(@"C:\bad\new.md"), Assert.Single(h.Events.OfType<FolderEntryChange>()).Path);
     }
 
     [Fact]

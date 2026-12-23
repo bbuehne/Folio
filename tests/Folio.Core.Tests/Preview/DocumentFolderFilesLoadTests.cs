@@ -152,6 +152,8 @@ public sealed class DocumentFolderFilesLoadTests : IDisposable
     [Fact]
     public void An_open_file_stream_does_block_the_rename_over_so_the_test_above_can_fail()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A rule of NTFS.");
+
         // The pre-folio-64r answer: a stream with FileShare.ReadWrite | Delete, left open for WebView2. On NTFS any open handle
         // refuses another program's rename over the file (ADR 0375); this checks that premise on the machine running the tests.
         string temp = _image + ".tmp";

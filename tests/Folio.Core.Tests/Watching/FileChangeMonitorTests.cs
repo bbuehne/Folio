@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -125,7 +126,7 @@ public sealed class FileChangeMonitorTests
         string path = EngineHarness.P("a.md");
         rig.Fs.Write(path, "one");
         IDisposable watch = rig.Monitor.WatchFile(path, EngineHarness.Hash("one"));
-        rig.Monitor.WatchFolder(@"C:\work");
+        rig.Monitor.WatchFolder(Here(@"C:\work"));
         await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct);
         Assert.Equal(2, await rig.Monitor.CountWatchersAsync().WaitAsync(Wait, Ct));
 

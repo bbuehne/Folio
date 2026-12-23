@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Folio.Core.OpenRequests;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.OpenRequests;
 
@@ -11,14 +12,14 @@ namespace Folio.Core.Tests.OpenRequests;
 public sealed class ProjectFileCheckTests
 {
     private readonly FakeDisk _disk = new FakeDisk()
-        .Folder(@"C:\Dev\Folio\.git")
-        .File(@"C:\Dev\Folio\.git\config.md")
-        .File(@"C:\Dev\Folio\README.md")
-        .File(@"C:\Dev\Folio\docs\Guide.md")
-        .File(@"C:\Dev\Folio\docs\.env")
-        .File(@"C:\Dev\Other\secret.md")
-        .Folder(@"C:\Users\me\.git")
-        .File(@"C:\Users\me\notes.md");
+        .Folder(Here(@"C:\Work\Folio\.git"))
+        .File(Here(@"C:\Work\Folio\.git\config.md"))
+        .File(Here(@"C:\Work\Folio\README.md"))
+        .File(Here(@"C:\Work\Folio\docs\Guide.md"))
+        .File(Here(@"C:\Work\Folio\docs\.env"))
+        .File(Here(@"C:\Work\Other\secret.md"))
+        .Folder(Here(@"C:\Users\me\.git"))
+        .File(Here(@"C:\Users\me\notes.md"));
 
     private ProjectFile? Check(string project, string path)
     {
@@ -28,40 +29,40 @@ public sealed class ProjectFileCheckTests
 
     [Fact]
     public void AFileInAProject_IsFound_WithItsNamesAsOnTheDisk() =>
-        Assert.Equal(new ProjectFile(@"C:\Dev\Folio", @"C:\Dev\Folio\docs\Guide.md"), Check(@"c:\dev\FOLIO\", "DOCS/guide.md"));
+        Assert.Equal(new ProjectFile(Here(@"C:\Work\Folio"), Here(@"C:\Work\Folio\docs\Guide.md")), Check(Here(@"c:\work\FOLIO\"), "DOCS/guide.md"));
 
     [Theory]
-    [InlineData(@"C:\Dev\Folio", "missing.md")]
-    [InlineData(@"C:\Dev\Folio", "docs")]
-    [InlineData(@"C:\Dev\Folio", "README.md/more.md")]
-    [InlineData(@"C:\Dev\Folio", ".git/config.md")]
-    [InlineData(@"C:\Dev\Folio", "docs/.env")]
-    [InlineData(@"C:\Dev\Other", "secret.md")] // no project
-    [InlineData(@"C:\Dev\Folio\docs", "Guide.md")] // inside a project, but not its folder
-    [InlineData(@"C:\Dev\Missing", "a.md")]
-    [InlineData(@"C:\Dev\Folio\README.md", "a.md")]
+    [InlineData(@"C:\Work\Folio", "missing.md")]
+    [InlineData(@"C:\Work\Folio", "docs")]
+    [InlineData(@"C:\Work\Folio", "README.md/more.md")]
+    [InlineData(@"C:\Work\Folio", ".git/config.md")]
+    [InlineData(@"C:\Work\Folio", "docs/.env")]
+    [InlineData(@"C:\Work\Other", "secret.md")] // no project
+    [InlineData(@"C:\Work\Folio\docs", "Guide.md")] // inside a project, but not its folder
+    [InlineData(@"C:\Work\Missing", "a.md")]
+    [InlineData(@"C:\Work\Folio\README.md", "a.md")]
     [InlineData(@"C:\Users\me", "notes.md")] // the profile folder, even with a .git
     [InlineData(@"Z:\Share", "a.md")] // a mapped network drive
-    public void AnythingElse_IsRefused(string project, string path) => Assert.Null(Check(project, path));
+    public void AnythingElse_IsRefused(string project, string path) => Assert.Null(Check(Here(project), path));
 
     [Fact]
     public void ADriveRootAndAFolderAboveTheProfile_AreNotProjects()
     {
-        _disk.Folder(@"C:\.git").File(@"C:\a.md").Folder(@"C:\Users\.git").File(@"C:\Users\a.md");
-        Assert.Null(Check(@"C:\", "a.md"));
-        Assert.Null(Check(@"C:\Users", "a.md"));
+        _disk.Folder(Here(@"C:\.git")).File(Here(@"C:\a.md")).Folder(Here(@"C:\Users\.git")).File(Here(@"C:\Users\a.md"));
+        Assert.Null(Check(Here(@"C:\"), "a.md"));
+        Assert.Null(Check(Here(@"C:\Users"), "a.md"));
     }
 
     [Fact]
     public void AWorktreesGitFile_AndABeadsFolder_MarkAProject()
     {
-        _disk.File(@"C:\Dev\Tree\.git").File(@"C:\Dev\Tree\a.md").Folder(@"C:\Dev\Notes\.beads").File(@"C:\Dev\Notes\a.md");
-        Assert.NotNull(Check(@"C:\Dev\Tree", "a.md"));
-        Assert.NotNull(Check(@"C:\Dev\Notes", "a.md"));
+        _disk.File(Here(@"C:\Work\Tree\.git")).File(Here(@"C:\Work\Tree\a.md")).Folder(Here(@"C:\Work\Notes\.beads")).File(Here(@"C:\Work\Notes\a.md"));
+        Assert.NotNull(Check(Here(@"C:\Work\Tree"), "a.md"));
+        Assert.NotNull(Check(Here(@"C:\Work\Notes"), "a.md"));
     }
 
     [Theory]
-    [InlineData(@"C:\Dev\Other\secret.md")]
+    [InlineData(@"C:\Work\Other\secret.md")]
     [InlineData(@"..\Other\secret.md")]
     [InlineData(@"\\server\share\a.md")]
     [InlineData(@"\\?\UNC\server\share\a.md")]
@@ -71,32 +72,32 @@ public sealed class ProjectFileCheckTests
     [InlineData("link.md")] // itself
     public void ALinkThatLeadsAway_IsRefused_WithoutLookingThere(string target)
     {
-        _disk.Link(@"C:\Dev\Folio\link.md", target, isFolder: false);
-        Assert.Null(Check(@"C:\Dev\Folio", "link.md"));
+        _disk.Link(Here(@"C:\Work\Folio\link.md"), Here(target), isFolder: false);
+        Assert.Null(Check(Here(@"C:\Work\Folio"), "link.md"));
     }
 
     [Fact]
     public void AFolderLinkOutOfTheProject_IsRefused_AndOneInsideIsFollowed()
     {
-        _disk.Link(@"C:\Dev\Folio\out", @"C:\Dev\Other", isFolder: true).Link(@"C:\Dev\Folio\in", "docs", isFolder: true);
-        Assert.Null(Check(@"C:\Dev\Folio", "out/secret.md"));
-        Assert.Equal(@"C:\Dev\Folio\docs\Guide.md", Check(@"C:\Dev\Folio", "in/Guide.md")?.Path);
+        _disk.Link(Here(@"C:\Work\Folio\out"), Here(@"C:\Work\Other"), isFolder: true).Link(Here(@"C:\Work\Folio\in"), "docs", isFolder: true);
+        Assert.Null(Check(Here(@"C:\Work\Folio"), "out/secret.md"));
+        Assert.Equal(Here(@"C:\Work\Folio\docs\Guide.md"), Check(Here(@"C:\Work\Folio"), "in/Guide.md")?.Path);
     }
 
     [Fact]
     public void ASecretFilesName_IsRefused_EvenAsALinkToOneThatIs()
     {
-        _disk.Link(@"C:\Dev\Folio\.env", "README.md", isFolder: false);
-        Assert.Null(Check(@"C:\Dev\Folio", ".env"));
+        _disk.Link(Here(@"C:\Work\Folio\.env"), "README.md", isFolder: false);
+        Assert.Null(Check(Here(@"C:\Work\Folio"), ".env"));
     }
 
     [Fact]
     public void AProjectReachedThroughALink_IsTheFolderTheLinkLeadsTo()
     {
-        _disk.Link(@"C:\Links\F", @"C:\Dev\Folio", isFolder: true);
-        Assert.Equal(new ProjectFile(@"C:\Dev\Folio", @"C:\Dev\Folio\README.md"), Check(@"C:\Links\F", "README.md"));
-        _disk.Link(@"C:\Links\Home", @"C:\Users\me", isFolder: true);
-        Assert.Null(Check(@"C:\Links\Home", "notes.md"));
+        _disk.Link(Here(@"C:\Links\F"), Here(@"C:\Work\Folio"), isFolder: true);
+        Assert.Equal(new ProjectFile(Here(@"C:\Work\Folio"), Here(@"C:\Work\Folio\README.md")), Check(Here(@"C:\Links\F"), "README.md"));
+        _disk.Link(Here(@"C:\Links\Home"), Here(@"C:\Users\me"), isFolder: true);
+        Assert.Null(Check(Here(@"C:\Links\Home"), "notes.md"));
     }
 
     [Fact]
@@ -152,13 +153,13 @@ public sealed class ProjectFileCheckTests
     {
         private readonly Dictionary<string, FolderEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
 
-        public string? UserProfile => @"C:\Users\me";
+        public string? UserProfile => Here(@"C:\Users\me");
 
-        public bool IsLocalDrive(string root) => string.Equals(root, @"C:\", StringComparison.OrdinalIgnoreCase);
+        public bool IsLocalDrive(string root) => string.Equals(root, Here(@"C:\"), StringComparison.OrdinalIgnoreCase);
 
         public FolderEntry? Find(string folder, string name)
         {
-            Assert.StartsWith(@"C:\", folder, StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith(Here(@"C:\"), folder, StringComparison.OrdinalIgnoreCase);
             Assert.False(_entries.TryGetValue(folder, out FolderEntry? parent) && parent.LinkTarget is not null, "Looked through a link.");
             return _entries.GetValueOrDefault(Path.Join(folder, name));
         }
@@ -171,7 +172,7 @@ public sealed class ProjectFileCheckTests
 
         private FakeDisk Add(string path, bool isFolder, string? target)
         {
-            for (string? parent = Path.GetDirectoryName(path); parent is { Length: > 3 }; parent = Path.GetDirectoryName(parent))
+            for (string? parent = Path.GetDirectoryName(path); parent is not null && parent != Path.GetPathRoot(parent); parent = Path.GetDirectoryName(parent))
             {
                 _entries.TryAdd(parent, new FolderEntry(Path.GetFileName(parent), true, null));
             }

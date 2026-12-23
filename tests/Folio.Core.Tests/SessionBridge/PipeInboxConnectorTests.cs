@@ -7,6 +7,7 @@ using Folio.Core.Tests.Ipc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using static Folio.Core.Tests.Ipc.IpcTestSupport;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.SessionBridge;
 
@@ -18,7 +19,7 @@ namespace Folio.Core.Tests.SessionBridge;
 /// </summary>
 public sealed class PipeInboxConnectorTests
 {
-    private static readonly SessionHello Hello = new("s-1", "Work", @"C:\src", "test/1");
+    private static readonly SessionHello Hello = new("s-1", "Work", Here(@"C:\src"), "test/1");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -107,7 +108,7 @@ public sealed class PipeInboxConnectorTests
         var unsupported = new SessionError(SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol, "speaks 1 to 2");
         var invalid = new SessionError(SessionBridgeProtocol.ErrorCodes.Invalid, "The field 'root' is not allowed in 'hello'.");
         SessionHello v2 = Hello with { Protocol = 2 };
-        SessionHello v3 = Hello with { Protocol = 3, Root = @"C:\src" };
+        SessionHello v3 = Hello with { Protocol = 3, Root = Here(@"C:\src") };
         static SessionHello Newest(SessionHello h) => h with { Protocol = SessionBridgeProtocol.Version };
 
         // A session without a root: its own hello, as before root existed.
@@ -129,7 +130,7 @@ public sealed class PipeInboxConnectorTests
     public void AQuietStart_IsAskedFor_WhenFolioIsStartedForABridge()
     {
         // What the shell's start function passes to the background primary (BackgroundPrimaryProcess.Start(options)).
-        LaunchOptions options = CommandLineParser.Parse(["bridge"], @"C:\work").Options!;
+        LaunchOptions options = CommandLineParser.Parse(["bridge"], Here(@"C:\work")).Options!;
 
         Assert.Equal([CommandLineParser.BackgroundPrimaryOption, CommandLineParser.QuietStartOption], BackgroundPrimaryLaunch.Arguments(options));
     }

@@ -265,7 +265,7 @@ public sealed class SettingsStoreTests
         using var store = new SettingsStore(dir.Paths);
 
         SettingsUpdateResult result;
-        using (new FileStream(dir.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (HeldFile.AgainstReplacing(dir.SettingsFile, FileShare.Read))
         {
             result = store.Update(s => s with { Theme = ThemeMode.Dark });
         }

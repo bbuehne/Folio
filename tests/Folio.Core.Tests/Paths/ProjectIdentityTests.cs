@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Folio.Core.Paths;
+using Folio.Core.Tests.Git;
 using Xunit;
 
 namespace Folio.Core.Tests.Paths;
@@ -18,7 +19,7 @@ public sealed class ProjectIdentityTests : IDisposable
 
     public ProjectIdentityTests()
     {
-        _temp = Directory.CreateTempSubdirectory("folio-root-").FullName;
+        _temp = Directory.CreateDirectory(Path.Join(TempGit.RealTempPath, "folio-root-" + Guid.NewGuid().ToString("N"))).FullName;
         _base = ProjectIdentity.WithDiskCase(ProjectIdentity.Normalize(Path.Join(_temp, "Tree")));
         Directory.CreateDirectory(_base);
     }

@@ -265,6 +265,8 @@ public sealed class LatexBuildFolderPrunerTests : IDisposable
     [Fact]
     public void A_file_locked_by_another_program_leaves_it_and_the_rest_is_still_pruned()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         string stuck = MakeBuildFolder(OldName);
         string other = MakeBuildFolder(RecentName);
         string viewerOpen = Path.Combine(stuck, "out", "doc.pdf");

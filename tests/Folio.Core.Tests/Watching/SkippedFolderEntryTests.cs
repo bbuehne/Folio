@@ -1,5 +1,6 @@
 using Folio.Core.Watching;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -10,7 +11,7 @@ namespace Folio.Core.Tests.Watching;
 /// </summary>
 public sealed class SkippedFolderEntryTests
 {
-    private const string Root = @"C:\work\ws";
+    private static readonly string Root = Here(@"C:\work\ws");
 
     private static string R(params string[] parts) => Path.Combine([Root, .. parts]);
 

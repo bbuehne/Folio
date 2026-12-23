@@ -1,12 +1,13 @@
 using Folio.Core.Watching;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
 /// <summary>Folder watching for the workspace tree (M5 uses it): tree events, coalescing, renames, rescans, polling.</summary>
 public sealed class FolderWatchTests
 {
-    private const string Root = @"C:\work\ws";
+    private static readonly string Root = Here(@"C:\work\ws");
 
     private static EngineHarness Watched(Func<string, bool>? exclude = null)
     {

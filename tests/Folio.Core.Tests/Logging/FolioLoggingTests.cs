@@ -247,6 +247,8 @@ public sealed class FolioLoggingTests : IDisposable
     [Fact]
     public async Task A_file_held_open_by_another_writer_is_not_deleted_and_does_not_break_logging()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         Directory.CreateDirectory(LogsDir);
         string busy = Path.Combine(LogsDir, "folio-20200101-000000-p1-0.log");
         using var held = new FileStream(busy, FileMode.CreateNew, FileAccess.Write, FileShare.Read);

@@ -2,6 +2,7 @@ using Folio.Core.Documents;
 using Folio.Core.Session;
 using Folio.Core.Tests.Documents;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Session;
 
@@ -90,7 +91,7 @@ public sealed class HotExitBufferFormatTests
     [InlineData(TextEncodingKind.Windows1252, false)]
     public void EveryEncoding_AndDiskState_RoundTrip(TextEncodingKind kind, bool bom)
     {
-        var disk = new DiskState(@"C:\docs\file.md", new string('a', 64), 1234, new DateTime(2026, 5, 6, 7, 8, 9, 123, DateTimeKind.Utc).AddTicks(4567));
+        var disk = new DiskState(Here(@"C:\docs\file.md"), new string('a', 64), 1234, new DateTime(2026, 5, 6, 7, 8, 9, 123, DateTimeKind.Utc).AddTicks(4567));
         TextDocument document = TextDocument.Create("caf\u00e9 \u20ac\r\nline\n", new DocumentEncoding(kind, bom), LineEnding.CrLf, disk);
         byte[] bytes = HotExitBufferFormat.Serialize(document, "t");
         Assert.True(HotExitBufferFormat.TryDeserialize(bytes, out _, out TextDocument? restored, out string error), error);

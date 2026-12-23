@@ -2,6 +2,7 @@ using Folio.Core.Tests.Documents;
 using Folio.Core.Text;
 using Folio.Core.Watching;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -106,6 +107,8 @@ public sealed class PhysicalFileSystemAccessTests
     [Fact]
     public void ALinkToAShare_IsRecognized_AndAnEntryStatDoesNotFollowIt()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+
         // The share does not exist; the loopback name keeps this on the machine even if something did follow the link.
         const string Share = @"\\localhost\folio-no-such-share$";
         using var temp = new TempDirectory();

@@ -3,6 +3,7 @@ using Folio.Core.Text;
 using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -125,12 +126,12 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
         lock (_gate)
         {
             _files.Remove(path);
-            foreach (string key in _files.Keys.Where(k => k.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (string key in _files.Keys.Where(k => k.StartsWith(path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _files.Remove(key);
             }
 
-            foreach (string dir in _directories.Where(d => d.Equals(path, StringComparison.OrdinalIgnoreCase) || d.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (string dir in _directories.Where(d => d.Equals(path, StringComparison.OrdinalIgnoreCase) || d.StartsWith(path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _directories.Remove(dir);
             }
@@ -148,13 +149,13 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
                 return;
             }
 
-            foreach (string key in _files.Keys.Where(k => k.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (string key in _files.Keys.Where(k => k.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _files.Remove(key, out FakeFile? child);
                 _files[to + key[from.Length..]] = child!;
             }
 
-            foreach (string dir in _directories.Where(d => d.Equals(from, StringComparison.OrdinalIgnoreCase) || d.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (string dir in _directories.Where(d => d.Equals(from, StringComparison.OrdinalIgnoreCase) || d.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _directories.Remove(dir);
                 _directories.Add(to + dir[from.Length..]);
@@ -436,7 +437,7 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
         }
     }
 
-    private static bool Under(string path, string folder) => path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+    private static bool Under(string path, string folder) => path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     public bool IsPollOnly(string path)
     {
@@ -625,7 +626,7 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
         {
             string? parent = Path.GetDirectoryName(path);
             return Recursive
-                ? path.StartsWith(Directory + "\\", StringComparison.OrdinalIgnoreCase)
+                ? path.StartsWith(Directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 : string.Equals(parent, Directory, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -639,7 +640,7 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
 /// </summary>
 internal sealed class EngineHarness : IDirectoryWatcherSink, IDisposable
 {
-    public const string Dir = @"C:\work";
+    public static readonly string Dir = Here(@"C:\work");
 
     private readonly Queue<Action> _queued = new();
 
@@ -669,7 +670,7 @@ internal sealed class EngineHarness : IDirectoryWatcherSink, IDisposable
 
     public IEnumerable<FileChange> FileChanges => Events.OfType<FileChange>();
 
-    public static string P(string name) => Path.Combine(Dir, name);
+    public static string P(string name) => Path.Combine(Dir, Here(name));
 
     public static string Hash(string text) => ContentHash.Compute(Encoding.UTF8.GetBytes(text));
 

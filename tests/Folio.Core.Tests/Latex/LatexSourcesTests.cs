@@ -149,9 +149,10 @@ public class LatexSourcesTests
         string project = Path.Combine(LatexTestData.CopyFixtures(temp), "project");
         string outDir = Path.Combine(temp.Path, "build", "staging");
         string o = outDir.Replace('\\', '/');
+        char s = Path.DirectorySeparatorChar;
         string root = Path.Combine(project, "main.tex").Replace('\\', '/');
         // The shape Tectonic 0.17.0 writes (captured from a real run): inputs other than the root carry the output folder.
-        string rules = $"{o}\\main.pdf {o}\\main.log : {root} \\\n  {outDir}\\refs.bib \\\n  {outDir}\\chapters/results.tex \\\n  {outDir}\\chapters/intro.tex\n";
+        string rules = $"{o}\\main.pdf {o}\\main.log : {root} \\\n  {outDir}{s}refs.bib \\\n  {outDir}{s}chapters/results.tex \\\n  {outDir}{s}chapters/intro.tex\n";
 
         IReadOnlyList<string> deps = LatexSources.ParseMakefileDependencies(rules, Path.Combine(project, "main.tex"), outDir);
 

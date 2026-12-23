@@ -90,9 +90,9 @@ public sealed class HtmlExportFileTests : IDisposable
     {
         string path = Path.Combine(_root, "locked.html");
         File.WriteAllText(path, "old");
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (HeldFile.AgainstReplacing(path))
         {
-            Assert.ThrowsAny<IOException>(() => HtmlExportFile.Write(path, "new", null));
+            Assert.True(Record.Exception(() => HtmlExportFile.Write(path, "new", null)) is IOException or UnauthorizedAccessException);
         }
 
         Assert.Equal("old", File.ReadAllText(path));
@@ -107,6 +107,8 @@ public sealed class HtmlExportFileTests : IDisposable
     [Fact]
     public void A_momentary_lock_on_the_existing_file_is_waited_out()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         string path = Path.Combine(_root, "out.html");
         File.WriteAllText(path, "old");
         var scanner = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // no FileShare.Delete
@@ -133,6 +135,8 @@ public sealed class HtmlExportFileTests : IDisposable
     [Fact]
     public void A_lock_that_outlasts_the_retries_fails_and_leaves_the_file_unchanged()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         string path = Path.Combine(_root, "out.html");
         File.WriteAllText(path, "old");
         var pauses = new List<TimeSpan>();

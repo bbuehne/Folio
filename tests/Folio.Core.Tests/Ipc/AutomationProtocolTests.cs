@@ -5,6 +5,7 @@ using Folio.Core.Ipc;
 using Folio.Core.Paths;
 using Xunit;
 using static Folio.Core.Tests.Ipc.IpcTestSupport;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Ipc;
 
@@ -550,7 +551,7 @@ public sealed class AutomationPolicyTests
     public void LaunchPolicy_AllowsAutomationWithCliOrEnvironmentOverride()
     {
         Assert.Null(AutomationLaunchPolicy.Validate(Options(automation: true), PathsFor(NewDataDir())));
-        AppPaths fromEnv = AppPaths.Resolve(null, name => name == AppPaths.DataDirEnvironmentVariable ? @"C:\snap\data" : null, _ => throw new InvalidOperationException());
+        AppPaths fromEnv = AppPaths.Resolve(null, name => name == AppPaths.DataDirEnvironmentVariable ? Here(@"C:\snap\data") : null, _ => throw new InvalidOperationException());
         Assert.Null(AutomationLaunchPolicy.Validate(Options(automation: true), fromEnv));
     }
 
@@ -585,9 +586,9 @@ public sealed class AutomationPolicyTests
     [Fact]
     public void CapturesDirectory_IsUnderTheLocalRoot()
     {
-        AppPaths paths = PathsFor(@"C:\snap\data");
+        AppPaths paths = PathsFor(Here(@"C:\snap\data"));
 
-        Assert.Equal(@"C:\snap\data\local\Automation\Captures", paths.AutomationCapturesDirectory);
+        Assert.Equal(Here(@"C:\snap\data\local\Automation\Captures"), paths.AutomationCapturesDirectory);
     }
 
     private sealed class NoAutomation : IAutomationHandler

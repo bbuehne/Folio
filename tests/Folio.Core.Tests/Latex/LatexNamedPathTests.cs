@@ -2,16 +2,20 @@ using Folio.Core.Latex;
 using Folio.Core.Tests.Documents;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Latex;
 
 /// <summary>
 /// Paths named inside a LaTeX document stay on local drives or on the document's own share (folio-yzu.5, ADR 0202 addendum). The
-/// <c>//?/</c> form of a local file stands in for a network place: it exists, so a test sees whether the file system was asked.
+/// <c>//?/</c> form of a local file stands in for a network place: it exists, so a test sees whether the file system was asked. On a
+/// Mac the <c>/.nofollow/</c> form does the same, and <c>/net</c> is where the names of other computers are.
 /// </summary>
 public sealed class LatexNamedPathTests
 {
-    private static string Device(string path) => "//?/" + path.Replace('\\', '/');
+    private static readonly string Share = OperatingSystem.IsWindows() ? "//server/share" : "/net/server/share";
+
+    private static string Device(string path) => OperatingSystem.IsWindows() ? "//?/" + path.Replace('\\', '/') : "/.nofollow" + path;
 
     [Theory]
     [InlineData("//server/share/x.tex", @"C:\docs")]
@@ -29,6 +33,8 @@ public sealed class LatexNamedPathTests
     [InlineData("//server/share/x.tex", @"N:\docs")]
     public void A_network_or_device_path_is_refused(string name, string folder)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), WindowsForms);
+
         Assert.Null(LatexNamedPath.Resolve(name, folder, out bool refused, root => root.StartsWith('N')));
         Assert.True(refused);
     }
@@ -45,7 +51,7 @@ public sealed class LatexNamedPathTests
     [InlineData("C:/x.tex", @"\\server\share\docs", @"C:\x.tex")]
     public void A_local_path_and_the_documents_own_share_are_allowed(string name, string folder, string expected)
     {
-        Assert.Equal(expected, LatexNamedPath.Resolve(name, folder, out bool refused, root => root.StartsWith('N')));
+        Assert.Equal(Here(expected), LatexNamedPath.Resolve(Here(name), Here(folder), out bool refused, root => root.StartsWith('N')));
         Assert.False(refused);
     }
 
@@ -66,7 +72,7 @@ public sealed class LatexNamedPathTests
 
     [Fact]
     public void A_name_that_is_no_path_is_neither() =>
-        Assert.True(LatexNamedPath.Resolve("a\0b", @"C:\docs", out bool refused) is null && !refused);
+        Assert.True(LatexNamedPath.Resolve("a\0b", Here(@"C:\docs"), out bool refused) is null && !refused);
 
     [Fact]
     public void A_root_comment_that_names_a_network_place_is_not_followed_and_says_so()
@@ -91,12 +97,12 @@ public sealed class LatexNamedPathTests
         File.WriteAllText(temp.File("b.bib"), "b");
         string a = Device(temp.File("a.tex"));
         string b = Device(temp.File("b.bib"));
-        File.WriteAllText(temp.File("part.tex"), "\\includegraphics[width=1cm]{//server/share/p.png}\n");
+        File.WriteAllText(temp.File("part.tex"), $"\\includegraphics[width=1cm]{{{Share}/p.png}}\n");
         File.WriteAllText(temp.File("main.tex"),
-            $"\\documentclass{{article}}\n\\input{{{a}}}\n\\addbibresource{{{b}}}\n\\input{{part}}\n\\input //server/share/bare.tex\n% \\input{{//server/share/comment}}\n\\url{{//example.com/x}}\n");
+            $"\\documentclass{{article}}\n\\input{{{a}}}\n\\addbibresource{{{b}}}\n\\input{{part}}\n\\input {Share}/bare.tex\n% \\input{{{Share}/comment}}\n\\url{{//example.com/x}}\n");
 
         Assert.Equal([temp.File("main.tex"), temp.File("part.tex")], LatexSources.FindDependencies(temp.File("main.tex")));
-        Assert.Equal([a, b, "//server/share/bare.tex", "//server/share/p.png"], LatexSources.FindNetworkInputs(temp.File("main.tex")));
+        Assert.Equal([a, b, $"{Share}/bare.tex", $"{Share}/p.png"], LatexSources.FindNetworkInputs(temp.File("main.tex")));
     }
 
     [Fact]
@@ -104,7 +110,7 @@ public sealed class LatexNamedPathTests
     {
         using var temp = new TempDirectory();
         File.WriteAllText(temp.File("main.tex"),
-            $"\\input{{//server/share/new}}\\include{{{Device(temp.File("new.tex"))}}}\\bibliography{{//server/share/refs}}\\input{{here}}\n");
+            $"\\input{{{Share}/new}}\\include{{{Device(temp.File("new.tex"))}}}\\bibliography{{{Share}/refs}}\\input{{here}}\n");
 
         Assert.Equal([temp.File("here.tex")], LatexSources.FindInputs(temp.File("main.tex")).Missing);
     }
@@ -126,14 +132,14 @@ public sealed class LatexNamedPathTests
     public async Task A_document_that_reads_from_a_network_place_is_not_compiled_and_the_message_says_why()
     {
         using var temp = new TempDirectory();
-        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n\\bibliography{//server/share/refs}\n");
+        File.WriteAllText(temp.File("main.tex"), $"\\documentclass{{article}}\n\\bibliography{{{Share}/refs}}\n");
         var runner = new TectonicCompilerTests.FakeRunner((_, _, _) => Task.FromResult(new ExternalProcessExit(0, false)));
         var compiler = new TectonicCompiler(new TectonicCompilerTests.FakeEngine(), new TectonicLayout(temp.File("cache")), runner);
 
         LatexCompileResult result = await compiler.CompileAsync(temp.File("main.tex"), null, TestContext.Current.CancellationToken);
 
         Assert.Equal(LatexCompileStatus.Failed, result.Status);
-        Assert.Contains("//server/share/refs", result.Message, StringComparison.Ordinal);
+        Assert.Contains($"{Share}/refs", result.Message, StringComparison.Ordinal);
         Assert.Contains("network", result.Message, StringComparison.Ordinal);
         Assert.Empty(runner.Starts);
         Assert.Equal([temp.File("main.tex")], result.Dependencies);

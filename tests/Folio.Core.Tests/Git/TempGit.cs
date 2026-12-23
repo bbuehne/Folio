@@ -14,12 +14,16 @@ internal sealed class TempGit : IDisposable
 {
     public TempGit()
     {
-        Root = Path.Join(Path.GetTempPath(), "folio-git-tests-" + Guid.NewGuid().ToString("N"));
+        Root = Path.Join(RealTempPath, "folio-git-tests-" + Guid.NewGuid().ToString("N"));
         Repo = Path.Join(Root, "repo");
         Home = Path.Join(Root, "home");
         Directory.CreateDirectory(Repo);
         Directory.CreateDirectory(Home);
     }
+
+    /// <summary>The temporary folder as git names it: on a Mac <c>/var</c> is a link to <c>/private/var</c>.</summary>
+    public static string RealTempPath { get; } =
+        OperatingSystem.IsMacOS() && Path.GetTempPath().StartsWith("/var/", StringComparison.Ordinal) ? "/private" + Path.GetTempPath() : Path.GetTempPath();
 
     public string Root { get; }
 

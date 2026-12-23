@@ -18,6 +18,8 @@ public sealed class ShellRecycleBinTests
     [Fact]
     public async Task RecycleAsync_File_MovesItIntoTheRecycleBin()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The recycle bin of the Windows shell.");
+
         using var temp = new TempDirectory();
         string path = Path.Combine(temp.Path, $"folio-recycle-test-{Guid.NewGuid():N}.md");
         await File.WriteAllTextAsync(path, "recycle me", Ct);
@@ -39,6 +41,8 @@ public sealed class ShellRecycleBinTests
     [Fact]
     public async Task RecycleAsync_Folder_MovesItWithItsContentIntoTheRecycleBin()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The recycle bin of the Windows shell.");
+
         using var temp = new TempDirectory();
         string folder = Path.Combine(temp.Path, $"folio-recycle-folder-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(folder, "inner"));

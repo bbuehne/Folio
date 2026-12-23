@@ -2,6 +2,7 @@ using Xunit;
 using System.Diagnostics;
 using System.Text;
 using Folio.Core.Git;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Git;
 
@@ -153,8 +154,8 @@ public sealed class GitSafetyTests : IDisposable
     [Fact]
     public void A_drive_letter_that_stands_for_a_server_is_not_followed()
     {
-        Assert.False(GitRepository.IsOnThisComputer(@"Z:\repo", path => path.StartsWith("Z:", StringComparison.Ordinal)));
-        Assert.True(GitRepository.IsOnThisComputer(@"C:\repo", path => path.StartsWith("Z:", StringComparison.Ordinal)));
+        Assert.False(GitRepository.IsOnThisComputer(Here(@"Z:\repo"), path => path.StartsWith(Here(@"Z:\"), StringComparison.Ordinal)));
+        Assert.True(GitRepository.IsOnThisComputer(Here(@"C:\repo"), path => path.StartsWith(Here(@"Z:\"), StringComparison.Ordinal)));
     }
 
     [Theory]

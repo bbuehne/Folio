@@ -19,6 +19,7 @@ public sealed class WindowsRegistryAccessTests : IDisposable
 
     public WindowsRegistryAccessTests()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The Windows registry.");
         _registry = WindowsRegistryAccess.ForTests(_name);
     }
 

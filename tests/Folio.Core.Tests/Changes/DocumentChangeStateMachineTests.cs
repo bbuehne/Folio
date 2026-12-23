@@ -4,13 +4,14 @@ using Folio.Core.Documents;
 using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Changes;
 
 /// <summary>A document's buffer and its state machine on a fake clock, with a host that records effects.</summary>
 internal sealed class MachineHarness
 {
-    public const string Path = @"C:\work\a.md";
+    public static readonly string Path = Here(@"C:\work\a.md");
 
     public MachineHarness(string initial, WatchMode mode = WatchMode.Live, DocumentChangeOptions? options = null, bool diverged = false)
     {
@@ -522,11 +523,11 @@ public sealed class DocumentChangeStateMachineTests
     public void RenamedAway_IsHandledLikeDeleted_AndNamesTheNewFile()
     {
         var h = new MachineHarness("one\n");
-        h.Deleted(renamedTo: @"C:\work\b.md");
+        h.Deleted(renamedTo: Here(@"C:\work\b.md"));
         h.RunMs(3000);
         ExternalChangeNotice notice = h.Machine.Notice!;
         Assert.Equal(ExternalChangeKind.Deleted, notice.Kind);
-        Assert.Equal(@"C:\work\b.md", notice.RenamedTo);
+        Assert.Equal(Here(@"C:\work\b.md"), notice.RenamedTo);
         Assert.Contains("renamed to \"b.md\"", notice.Detail, StringComparison.Ordinal);
     }
 

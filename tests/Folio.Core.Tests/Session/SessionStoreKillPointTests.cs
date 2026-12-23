@@ -409,14 +409,14 @@ public sealed class SessionStoreKillPointTests
         TextDocument a = await dir.CreateDocumentAsync("a.md", "base\n");
         TextDocument v1 = Edit(a, "one ");
         string? held = null;
-        FileStream? blocker = null;
+        HeldFile? blocker = null;
         using SessionStore store = dir.CreateStore(TempSessionDir.Options(hook: step =>
         {
             if (step == SessionWriteStep.SessionCommitted && blocker is null)
             {
                 // Something (an antivirus scan, say) holds the pending file open without delete sharing: the rename fails.
                 held = Path.Combine(dir.BufferDirectory, Assert.Single(dir.BufferFiles(), f => f.EndsWith(".pending", StringComparison.Ordinal)));
-                blocker = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read);
+                blocker = HeldFile.AgainstReplacing(held, FileShare.Read);
             }
         }));
 

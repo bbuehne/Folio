@@ -8,14 +8,15 @@ using Folio.Core.OpenRequests;
 using Folio.Core.Tests.Ipc;
 using Xunit;
 using static Folio.Core.Tests.Ipc.IpcTestSupport;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.OpenRequests;
 
 /// <summary><c>folio --ask-open</c> over the real instance pipe (ADR 0881 sections 1 and 2).</summary>
 public sealed class AskOpenCommandTests
 {
-    private const string Line = """{"type":"file.askOpen","protocol":1,"client":"Minuit","project":"C:\\Dev\\Folio","path":"docs/a.md","line":7}""";
-    private static readonly ProjectFileRequest Sent = new("Minuit", @"C:\Dev\Folio", "docs/a.md", 7);
+    private const string Line = """{"type":"file.askOpen","protocol":1,"client":"Minuit","project":"C:\\Work\\Folio","path":"docs/a.md","line":7}""";
+    private static readonly ProjectFileRequest Sent = new("Minuit", Here(@"C:\Work\Folio"), "docs/a.md", 7);
 
     private readonly InstanceIdentity _identity = NewIdentity();
     private readonly FakeHost _host = new();
@@ -28,7 +29,7 @@ public sealed class AskOpenCommandTests
     private async Task<(int ExitCode, string Output)> RunAsync(string input)
     {
         using var output = new MemoryStream();
-        int exitCode = await AskOpenCommand.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(input)), output, _identity.PipeName, Ct).WaitAsync(Guard, Ct);
+        int exitCode = await AskOpenCommand.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(HereInJson(input))), output, _identity.PipeName, Ct).WaitAsync(Guard, Ct);
         return (exitCode, Encoding.UTF8.GetString(output.ToArray()));
     }
 
@@ -105,7 +106,7 @@ public sealed class AskOpenCommandTests
     {
         await using InstanceServer server = Start(new OpenRequestEndpoint(_host));
         await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity);
-        await SendJsonAsync(pipe, """{"v":1,"type":"fileAskOpen","payload":{"client":"X","project":"C:\\Dev","path":"../a.md"}}""");
+        await SendJsonAsync(pipe, HereInJson("""{"v":1,"type":"fileAskOpen","payload":{"client":"X","project":"C:\\Work","path":"../a.md"}}"""));
 
         (string type, System.Text.Json.JsonElement payload) = (await ReceiveAsync(pipe))!.Value;
         Assert.Equal(OpenRequestProtocol.Answered, type);

@@ -6,6 +6,7 @@ using Folio.Core.Tests.Documents;
 using Folio.Core.Text;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.History;
 
@@ -55,12 +56,16 @@ public sealed class HistoryStoreTests : IDisposable
     [Fact]
     public void File_key_ignores_case_separators_and_dot_segments_and_refuses_relative_paths()
     {
-        string key = HistoryStore.FileKey(@"C:\Work\Notes\a.md")!;
+        string key = HistoryStore.FileKey(Here(@"C:\Work\Notes\a.md"))!;
         Assert.Matches("^[0-9a-f]{64}$", key);
-        Assert.Equal(key, HistoryStore.FileKey("c:/work/notes/A.MD"));
-        Assert.Equal(key, HistoryStore.FileKey(@"C:\Work\Other\..\Notes\.\a.md"));
-        Assert.Equal(key, HistoryStore.FileKey(@"\\?\C:\Work\Notes\a.md"));
-        Assert.NotEqual(key, HistoryStore.FileKey(@"C:\Work\Notes\b.md"));
+        Assert.Equal(key, HistoryStore.FileKey(Here("c:/work/notes/A.MD")));
+        Assert.Equal(key, HistoryStore.FileKey(Here(@"C:\Work\Other\..\Notes\.\a.md")));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(key, HistoryStore.FileKey(@"\\?\C:\Work\Notes\a.md"));
+        }
+
+        Assert.NotEqual(key, HistoryStore.FileKey(Here(@"C:\Work\Notes\b.md")));
         Assert.Null(HistoryStore.FileKey(@"notes\a.md"));
         Assert.Null(HistoryStore.FileKey(""));
         Assert.Null(HistoryStore.FileKey(null));
@@ -801,7 +806,7 @@ public sealed class HistoryStoreTests : IDisposable
         await Record(store, _docA, "new", time: Start.AddSeconds(1));
 
         HistoryMaintenanceResult held;
-        using (new FileStream(BlobOf(old), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (HeldFile.AgainstReplacing(BlobOf(old), FileShare.ReadWrite))
         {
             held = await store.MaintainAsync(Ct);
         }

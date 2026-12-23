@@ -76,9 +76,9 @@ public sealed class AtomicFileTests
         string path = temp.File("a.json");
         File.WriteAllText(path, "old");
 
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (HeldFile.AgainstReplacing(path, FileShare.ReadWrite))
         {
-            Assert.ThrowsAny<IOException>(() => AtomicFile.WriteAllBytes(path, Bytes("new")));
+            Assert.True(Record.Exception(() => AtomicFile.WriteAllBytes(path, Bytes("new"))) is IOException or UnauthorizedAccessException);
         }
 
         Assert.Equal("old", File.ReadAllText(path));
@@ -88,6 +88,8 @@ public sealed class AtomicFileTests
     [Fact]
     public void WriteAllBytes_MomentaryHold_IsRetried_AndReplaces()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), HeldFile.OnlyOnWindows);
+
         // folio-2jq: a scanner-like reader without FileShare.Delete during the first attempt only.
         using var temp = new TempDirectory();
         string path = temp.File("a.json");
@@ -201,7 +203,7 @@ public sealed class AtomicFileTests
         string path = temp.File("held");
         File.WriteAllText(path, "x");
         var leftovers = new List<string>();
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (HeldFile.AgainstReplacing(path, FileShare.Read))
         {
             Assert.False(AtomicFile.TryDelete(path, leftovers));
         }

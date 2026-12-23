@@ -21,6 +21,10 @@ internal static class IpcTestSupport
     public static string NewDataDir() =>
         Path.Combine(Path.GetTempPath(), "folio-ipc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Why a test about the pipe rules of Windows is skipped elsewhere.</summary>
+    public const string WindowsPipeSecurity =
+        "Access control lists, tokens, impersonation and integrity levels are Windows features. MacInstanceTests covers the socket of a Mac.";
+
     /// <summary>On Windows <paramref name="text"/> itself. Elsewhere every Windows path in it (also in JSON, with doubled
     /// backslashes) becomes a full path there: <c>C:\work\a.md</c> is <c>/C/work/a.md</c>. The protocol only takes full paths.</summary>
     public static string Native(string text) => OperatingSystem.IsWindows()

@@ -174,7 +174,7 @@ the panel or its element went away: after Resolve or Delete to the next comment,
 Rendered view changes to Split, as decided above.
 
 **Announcements.** An agent's reply is one polite message in the status bar (ADR 0860), with the agent's name as a claim; several at once are one
-message with a count. It stays until the person acts on a comment. The first load and the person's own replies are not announced.
+message with a count. It stays until the person opens the panel or acts on a comment. The first load and the person's own replies are not announced.
 A comment that an agent resolved without a reply is not announced: `folio mcp` cannot do that.
 
 **Deleting all** is in Settings > Files, a group of its own after Local history (there is no page "Data"). It asks, and says that open

@@ -539,6 +539,24 @@ public sealed class CommentsPanelViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tab_that_starts_with_unsaved_text_does_not_store_places_from_it()
+    {
+        // A tab restored with unsaved changes (hot exit) has text that is not the file's when the comments are attached.
+        string path = _t.Temp.Write("a.md", Text);
+        await SeedAsync(path, "brown fox", "one");
+        (DocumentTabViewModel tab, _) = await OpenAsync();
+        CommentHub hub = tab.CommentHub!;
+        tab.CommentHub = null;
+        SetText(tab, "New\n" + Text);
+
+        tab.CommentHub = hub;
+        await tab.Comments.WhenIdleAsync();
+
+        Assert.Equal("Line 4", tab.Comments.Open[0].StateText);
+        Assert.Equal(3, (await _store.ListAsync(path, Ct)).Comments[0].Anchor.StartLine);
+    }
+
+    [Fact]
     public async Task Save_as_leaves_the_comments_with_the_old_file_and_keeps_what_is_being_written()
     {
         string path = _t.Temp.Write("a.md", Text);

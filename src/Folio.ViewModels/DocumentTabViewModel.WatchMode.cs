@@ -65,7 +65,25 @@ public sealed partial class DocumentTabViewModel
     /// </summary>
     /// <remarks>When the file cannot be watched it says that instead (<see cref="ExternalChangeViewModel.WatchProblem"/>, folio-yzu.4).</remarks>
     public string WatchModeDescription =>
-        ExternalChange.WatchProblem is { } problem ? $"{LabelFor(_watchMode)}, but not watching: {problem}" : DescribeWatchMode(_watchMode, _isOnHold);
+        ExternalChange.WatchProblem is { } problem ? $"{LabelFor(_watchMode)}, but not watching: {problem}"
+        : _waitingChartData is { } data ? $"{DescribeWatchMode(_watchMode, _isOnHold)}. Chart data changed on disk: {data}. {(_isOnHold ? "Resume updates" : "Live")} shows it"
+        : DescribeWatchMode(_watchMode, _isOnHold);
+
+    private string? _waitingChartData;
+
+    /// <summary>
+    /// What a chart of the document reads and what is newer on disk while the tab does not take changes by itself (ADR 0310 addendum):
+    /// a file name or "2 data files"; null for nothing. Part of <see cref="WatchModeDescription"/>.
+    /// </summary>
+    internal void NoteWaitingChartData(string? what)
+    {
+        if (!string.Equals(_waitingChartData, what, StringComparison.Ordinal))
+        {
+            _waitingChartData = what;
+            OnPropertyChanged(nameof(WatchModeDescription));
+            OnPropertyChanged(nameof(TabAccessibleDescription));
+        }
+    }
 
     /// <summary>
     /// The tab's accessible description (UI Automation HelpText): the full path or "Unsaved document", then the watch mode in words

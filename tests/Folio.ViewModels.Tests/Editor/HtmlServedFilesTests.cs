@@ -52,7 +52,7 @@ public sealed class HtmlServedFilesTests : IDisposable
         var context = new EditorHostContext(
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, new CommandRegistry(), "en-US")
         {
-            HtmlServedFiles = withWatcher ? _watcher : null,
+            ServedFiles = withWatcher ? _watcher : null,
         };
         _session = new HtmlPreviewSession(tab, context, _dispatcher, NullLogger.Instance, (options ?? new HtmlPreviewSessionOptions()) with { TimeProvider = _time });
         _session.StateChanged += (_, s) => _states.Add(s);
@@ -270,42 +270,5 @@ public sealed class HtmlServedFilesTests : IDisposable
         Serve(Css);
         Session.Dispose();
         Assert.Empty(_watcher.Active);
-    }
-
-    private sealed class FakeFolderWatcher : IFolderEntryWatcher
-    {
-        private readonly List<(string Folder, Action<string> Callback)> _all = [];
-
-        public List<(string Folder, Action<string> Callback)> Active { get; } = [];
-
-        public IDisposable WatchChildren(string folder, Action<string> onChanged)
-        {
-            var entry = (PathPolicy.Normalize(folder), onChanged);
-            Active.Add(entry);
-            _all.Add(entry);
-            return new Handle(() => Active.Remove(entry));
-        }
-
-        public void Raise(string path)
-        {
-            string folder = Path.GetDirectoryName(PathPolicy.Normalize(path))!;
-            foreach ((_, Action<string> callback) in Active.Where(a => string.Equals(a.Folder, folder, StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                callback(path);
-            }
-        }
-
-        public void RaiseOnAll(string path)
-        {
-            foreach ((_, Action<string> callback) in _all.ToList())
-            {
-                callback(path);
-            }
-        }
-
-        private sealed class Handle(Action dispose) : IDisposable
-        {
-            public void Dispose() => dispose();
-        }
     }
 }

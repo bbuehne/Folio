@@ -1,6 +1,6 @@
 # 0881. A connector may ask Folio to open a project file
 
-- **Status:** Proposed (Minuit checked the message format on 2026-12-23 and its two corrections are in; it becomes Accepted (revisit) when folio-15c4 is built)
+- **Status:** Accepted (revisit). Minuit checked the message format on 2026-12-23 and its two corrections are in; Folio's side is built (folio-15c4)
 - **Date:** 2026-12-23
 
 ## Context
@@ -62,17 +62,18 @@ No is not reported either; later requests get `busy` for a while, for every fold
 ### 3. What Folio does with it, in this order
 
 1. **Form:** the rules of section 1, without touching the disk; `folio --ask-open` checks them, and Folio checks them again.
-2. **Switch:** `connections.openRequests`, off by default, in Settings > Connections: "Programs may ask to open a project file". The Inbox's switch does not include it.
+2. **Switch:** `connections.openRequests`, off by default, in Settings > Connections: "Programs may ask to open files". The Inbox's switch does not include it.
 3. **Rate:** at most one request a second is taken, one question is open at a time in the whole app, and for 30 seconds after a No none is taken. Nothing is queued. Then the answer is sent.
 4. **Folder:** links in the folder's own path are followed first, and everything below uses the folder they lead to: it is on a fixed or removable drive of this computer (not a mapped network drive), holds a `.git` or `.beads` entry itself, and is not a drive's root, the user's
    profile folder or a folder above that. No program such as `git` is started to find out.
 5. **File:** an ordinary file, still inside that folder after every link on the way is followed. A link is read, not followed blindly: one that leads to another computer or
    out of the folder ends the request without contacting that place. Anything under `.git` or `.beads` is refused.
-6. **Kind:** Folio shows it (Markdown, HTML, LaTeX, plain text and the other text kinds), and it is not one of the files that usually hold secrets
-   (`HistoryExclusions`, with the person's own patterns).
+6. **Secrets:** it is not one of the files that usually hold secrets (`HistoryExclusions`, with the person's own patterns), by the name asked for and by the name a link leads to.
+   There is no list of file kinds: a name says little about what is in a file. Folio's loader refuses a binary or too large file at step 9, and then the notice below appears instead of the usual dialog.
 7. **Permission:** the folder is on the list of allowed folders, or the person is asked now (section 4).
 8. **Checks 5 and 6 again** after an answer, because time has passed.
-9. **Open:** the tab opens, or is selected if the file is open. `line` is revealed in a new or unchanged tab.
+9. **Open:** the tab opens, or is selected if the file is open. `line` is shown, except in a tab with unsaved changes, whose caret stays where it is.
+   While the person works in Folio and was not asked (the folder is allowed already), the tab they are in stays in front and a notice says what was opened.
 
 A request that ends at step 4, 5 or 6 opens nothing and asks nothing. Folio's window shows a short notice, at most one at a time: "*Minuit* asked for a file that Folio does not open this way."
 
@@ -87,8 +88,9 @@ A request that ends at step 4, 5 or 6 opens nothing and asks nothing. Folio's wi
 - No is the default and what Escape does. The other two work only 0.7 seconds after the question appears and have no access key, as in ADR 0857.
 - It is a bar in Folio's window, not a dialog, so nothing comes forward and nothing takes the keyboard (ADR 0714). The taskbar button may flash. It is
   announced to screen readers. Unanswered, it goes away after 2 minutes, which counts as a No.
-- "Allow for this folder" stores the folder **and** the program's name in `connections.openRequestFolders` (at most 100). Settings shows, removes and resets them.
-  The name is only a label: another program of the same user could use it, and could open files anyway.
+- "Allow for this folder" stores the folder in `connections.openRequestFolders` (at most 100). Settings shows, adds, removes and resets them. The permission holds for **every**
+  program that asks this way, and the program's name is not stored: another program of the same user could use any name, so a stored name would promise a limit that does not exist.
+- Switching the feature off takes back an open question. It counts as a No.
 
 ### 5. How the file is shown
 
@@ -118,7 +120,7 @@ These rules cannot be checked by Folio; a connector that has a web page must kee
   off by default on the connector's side too (Minuit plans both).
 - A linked git worktree is named by its main repository (ADR 0847), so a file that exists only in the worktree is not found.
 - **Left over:** a program of the same user could swap a file between the check and the opening. It gains nothing it could not do itself.
-- Work: folio-15c4 (Folio); Minuit builds its side after it has checked this format.
+- Work: folio-15c4 (Folio, built); Minuit builds its own side in its repository.
 
 ## Platforms
 

@@ -31,15 +31,14 @@ public sealed record ProjectFile(string Folder, string Path);
 /// and never followed by the system, so a link to another computer ends the check without contacting it.
 /// </summary>
 /// <param name="disk">The disk questions.</param>
-/// <param name="isShownKind">Whether Folio shows a file of this name.</param>
 /// <param name="isSecret">Whether a file of this name usually holds secrets.</param>
-public sealed class ProjectFileCheck(IProjectDisk disk, Func<string, bool> isShownKind, Func<string, bool> isSecret)
+public sealed class ProjectFileCheck(IProjectDisk disk, Func<string, bool> isSecret)
 {
     private const int MaxLinks = 32;
     private static readonly string[] ProjectMarks = [".git", ".beads"];
 
     /// <summary>The folder and file with links followed, or null when the request is not for a file that opens this way.</summary>
-    public ProjectFile? Check(OpenFileRequest request)
+    public ProjectFile? Check(ProjectFileRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (Follow(request.ProjectPath) is not { IsFolder: true } project || !IsProjectFolder(project.Path))
@@ -61,13 +60,11 @@ public sealed class ProjectFileCheck(IProjectDisk disk, Func<string, bool> isSho
 
         // Both names count: the one asked for, and the one a link leads to.
         string asked = request.RelativePath[(request.RelativePath.LastIndexOf('/') + 1)..];
-        return IsOpenable(names[^1]) && IsOpenable(asked) ? new ProjectFile(project.Path, file.Path) : null;
+        return !isSecret(names[^1]) && !isSecret(asked) ? new ProjectFile(project.Path, file.Path) : null;
     }
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-
-    private bool IsOpenable(string name) => isShownKind(name) && !isSecret(name);
 
     private bool IsProjectFolder(string folder)
     {

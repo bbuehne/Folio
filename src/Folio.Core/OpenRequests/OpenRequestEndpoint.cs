@@ -43,11 +43,11 @@ public interface IOpenRequestHost
 {
     /// <summary>Takes the request, or says why not. Decides from the switch and the time only: it must not look at the disk, or the answer
     /// and its delay would tell the caller about files.</summary>
-    OpenFileRefusal? Admit(OpenFileRequest request);
+    OpenFileRefusal? Admit(ProjectFileRequest request);
 
     /// <summary>Handles a request that <see cref="Admit"/> took. Called once for each, after the answer went out (also when the caller was
     /// gone by then). Returns at once; must not throw.</summary>
-    void Handle(OpenFileRequest request);
+    void Handle(ProjectFileRequest request);
 }
 
 /// <summary>Answers open requests on the instance pipe: pass it as <see cref="InstanceServerOptions.OpenRequests"/>.</summary>
@@ -59,7 +59,7 @@ public sealed class OpenRequestEndpoint(IOpenRequestHost host)
     internal async Task HandleAsync(IpcChannel channel, IpcMessage message)
     {
         OpenRequestPayload payload = IpcChannel.ParsePayload(message, IpcJsonContext.Default.OpenRequestPayload);
-        OpenFileRequest? request = OpenFileRequestFormat.TryCreate(payload.Client, payload.Project, payload.Path, payload.Line);
+        ProjectFileRequest? request = OpenFileRequestFormat.TryCreate(payload.Client, payload.Project, payload.Path, payload.Line);
         OpenFileRefusal? refusal = request is null ? OpenFileRefusal.Invalid : _host.Admit(request);
         try
         {

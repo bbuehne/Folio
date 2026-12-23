@@ -121,6 +121,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         InitializeHistoryExclusions();
         InitializeExcludedFolders();
         InitializeLinkSites();
+        InitializeOpenRequests();
         InitializeConnections();
         InitializeShortcuts();
         InitializeNavigation();
@@ -730,6 +731,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         ExcludedFolders?.NotifyCanEditChanged();
         LinkSites?.Sync();
         LinkSites?.NotifyCanEditChanged();
+        OpenRequestFolderList?.Sync();
+        OpenRequestFolderList?.NotifyCanEditChanged();
         Shortcuts?.Sync();
         RefreshRows();
         OnPropertyChanged(string.Empty);

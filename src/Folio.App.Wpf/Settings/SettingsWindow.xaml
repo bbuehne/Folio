@@ -685,6 +685,18 @@
                                           AutomationProperties.HelpText="{Binding Rows[connections.inboxToasts].HelpText}" />
                             </s:SettingCard>
                         </StackPanel>
+                        <!-- Programs that ask to open a project file (ADR 0881). -->
+                        <StackPanel Visibility="{Binding Groups[connections.openRequests].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[connections.openRequests].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[connections.openRequests]}" DescriptionAutomationId="Setting_OpenRequestsHint">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding OpenRequests, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="Setting_OpenRequests" AutomationProperties.Name="{Binding Rows[connections.openRequests].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[connections.openRequests].HelpText}" />
+                            </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[connections.openRequestFolders]}" IsStacked="True">
+                                <s:StringListEditorView DataContext="{Binding OpenRequestFolderList}" IdPrefix="Settings_OpenRequestFolders" />
+                            </s:SettingCard>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- ================= Keyboard (folio-cb6, ADR 0866) ================= -->

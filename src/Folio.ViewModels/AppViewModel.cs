@@ -1254,6 +1254,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _settingsViewModel?.Dispose();
         DisposeInbox();
         DisposeScreenshotConsent();
+        DisposeOpenRequests();
         DefaultApp?.Dispose();
         _autosave?.Dispose();
         if (_externalChanges is { } changes)

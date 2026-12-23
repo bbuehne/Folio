@@ -24,7 +24,7 @@ public static class AskOpenCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         byte[]? line = await ReadLineAsync(input, cancellationToken).ConfigureAwait(false);
-        OpenFileRequest? request = line is null ? null : OpenFileRequestFormat.TryParse(line);
+        ProjectFileRequest? request = line is null ? null : OpenFileRequestFormat.TryParse(line);
         OpenFileRefusal? refusal = request is null
             ? OpenFileRefusal.Invalid
             : await AskAsync(request, pipeName, cancellationToken).ConfigureAwait(false);
@@ -41,7 +41,7 @@ public static class AskOpenCommand
         };
     }
 
-    private static async Task<OpenFileRefusal?> AskAsync(OpenFileRequest request, string pipeName, CancellationToken cancellationToken)
+    private static async Task<OpenFileRefusal?> AskAsync(ProjectFileRequest request, string pipeName, CancellationToken cancellationToken)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(AnswerTimeout);

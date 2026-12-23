@@ -76,6 +76,7 @@ Rules every test here follows:
 | Settings window: controls, live theme, invalid file, external edit, validation (5.10) | `SettingsWindowTests` (all five tests) |
 | Theme follows the settings file, light and dark painted (5.9, 5.10) | `ShellTests.The_theme_setting_switches_between_light_and_dark_live` |
 | Command palette: list, filter, run, disabled, no match (5.10) | `CommandPaletteTests` (all three tests) |
+| A program asks to open a project file (ADR 0881) | `OpenRequestUiTests` (written for CI) |
 | Folio.Snap screenshots against the real app | `SnapIntegrationTests` |
 
 ## Not covered here

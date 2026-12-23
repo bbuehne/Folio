@@ -4250,3 +4250,11 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - **Tested:** unit tests for the word rule on both sides, damaged and hostile lists, limits, the service and the bridge; Playwright for pointing, the keyboard, zoom, a rewrite, export and Select All; axe in the four themes and in forced colours. Looked at in light, dark and light high contrast. A UI test (`IssueIdsUiTests`) runs on CI only.
 - **Not built:** the second source the owner asked for, Eponine's list (folio-7f1.2): its format, key and privacy text are not settled. Settings does not show it. Marks in the source view.
 - **Not verified:** a real screen reader.
+
+### M9: another program asks to open a project file (folio-15c4, ADR 0881)
+
+- **Built:** `folio --ask-open`, the pipe capability `openRequests`, the file and link checks, the question bar, the switch and the list of allowed folders in Settings > Connections. Off by default. Minuit's side is built in its own repository.
+- **Changed while building:** the permission is stored for the folder only, not with the program's name, which proves nothing. No list of file kinds: the loader refuses binary and too large files. While the person works in Folio, a file of an allowed folder opens behind their tab.
+- **Tested:** Core and ViewModels tests for each rule. `Folio.exe --ask-open` was run here with no Folio running and with a malformed line: right answer, no window. The whole path with a running window is `OpenRequestUiTests`, written for CI and not run here.
+- **Not verified:** a real connector; the look of the bar in light, dark and high contrast; a screen reader.
+- **Known:** on macOS the paths are refused until folio-kgc.16 is done.

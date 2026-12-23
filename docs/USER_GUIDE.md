@@ -447,7 +447,7 @@ There are ten pages. This is the Appearance page:
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
 | **Windows integration** | Offer Folio for Markdown, HTML, LaTeX, and text and config files in Open with, make Folio the default for Markdown, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
-| **Connections** | Claude Code sessions, and notifications from the Inbox. |
+| **Connections** | Claude Code sessions, notifications from the Inbox, and whether other programs may ask to open files (off by default). |
 | **Keyboard** | Every command with its shortcut (see below). |
 | **Updates and about** | The version, Check for updates now, What's new in this version (the release notes in a read-only tab), check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
 
@@ -494,6 +494,20 @@ Email links are asked about every time. The question names the recipients and sa
 **Answer Claude's questions in the Inbox.** With the folio-link mod, questions and tasks that Claude Code sessions queue in CC-Docket appear in Folio's Inbox, and your answers go back to the session. The mod is installed from a copy of Folio's repository, and Settings > Connections > Claude sessions lets it connect without asking each time. How to set it up: [connectors/folio-link](../connectors/folio-link/README.md).
 
 **Open links and copy text from the Inbox.** Under an item's text the Inbox lists the web addresses that the text names, and the text that Claude put in backticks or in a code block to be pasted. An address is shown whole; click it, or press Enter or Space on it, to open it in your browser. Folio opens nothing until you do, and it does not ask first, because you can already read the whole address. **Copy** next to an address or a piece of text puts exactly what is shown on the clipboard and says "Copied". An address that looks wrong is left as plain text: one with a name before an `@` (`https://a.example@evil.example`), one that was cut short, one with letters that only look alike, and one that is longer than 2,048 characters. Text that holds characters you cannot see gets no Copy button. If an item has more than 20, the item says so and you can select the text above to copy the rest. Links and Copy also work for an item of an ended session or one Claude went ahead on, and never change your answer.
+
+## Let another program open project files
+
+A program you use, such as a project tracker, can ask Folio to open a file of a project. This is off by default. Turn it on in Settings > Connections > **Programs may ask to open files**. The program must support it.
+
+The first time a program asks, a bar under the menu shows the name the program gives itself, the folder and the file. Folio cannot check that name. Look at the folder and the file, and choose:
+
+- **No** (also Escape) opens nothing. Folio takes no further request for 30 seconds. No answer within 2 minutes counts as No.
+- **Open only this file** opens it this time. The next request asks again.
+- **Allow for this folder** opens it, and later files of that folder open without a question, whichever program asks. The folder is then on the list **Allowed folders** in Settings > Connections, where you can remove it.
+
+The two opening buttons work a moment after the bar appears, so that a click meant for something else does not answer it. Folio does not come to the front; its taskbar button may flash. If you are working in Folio, the new tab opens behind the one you are in, and a line under the menu names it.
+
+Only files of a project on this computer open this way: the folder must hold a `.git` or `.beads` entry. Files that usually hold secrets, such as `.env`, do not open. If a request is for something else, Folio says so in the bar. The program is never told what you chose or whether a file exists. An HTML document opened this way starts with its scripts off.
 
 ## File Explorer preview pane
 

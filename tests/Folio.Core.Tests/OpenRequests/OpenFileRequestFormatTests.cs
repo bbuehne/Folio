@@ -9,15 +9,15 @@ public sealed class OpenFileRequestFormatTests
 {
     private const string Good = """{"type":"file.askOpen","protocol":1,"client":"Minuit","project":"C:\\Dev\\Folio","path":"docs/ARCHITECTURE.md","line":120}""";
 
-    private static OpenFileRequest? Parse(string line) => OpenFileRequestFormat.TryParse(Encoding.UTF8.GetBytes(line));
+    private static ProjectFileRequest? Parse(string line) => OpenFileRequestFormat.TryParse(Encoding.UTF8.GetBytes(line));
 
     [Fact]
     public void AGoodLine_IsRead() =>
-        Assert.Equal(new OpenFileRequest("Minuit", @"C:\Dev\Folio", "docs/ARCHITECTURE.md", 120), Parse(Good));
+        Assert.Equal(new ProjectFileRequest("Minuit", @"C:\Dev\Folio", "docs/ARCHITECTURE.md", 120), Parse(Good));
 
     [Fact]
     public void TheLineNumber_IsOptional() =>
-        Assert.Equal(new OpenFileRequest("Minuit", @"C:\Dev\Folio", "docs/ARCHITECTURE.md", null), Parse(Good.Replace(",\"line\":120", string.Empty, StringComparison.Ordinal)));
+        Assert.Equal(new ProjectFileRequest("Minuit", @"C:\Dev\Folio", "docs/ARCHITECTURE.md", null), Parse(Good.Replace(",\"line\":120", string.Empty, StringComparison.Ordinal)));
 
     [Theory]
     [InlineData("")]

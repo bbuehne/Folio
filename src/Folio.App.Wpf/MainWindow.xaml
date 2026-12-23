@@ -202,6 +202,9 @@
         <!-- "A Claude session asks to see screenshots" (ADR 0715 amendment, folio-2wu): the same rules as the bar above. -->
         <controls:ScreenshotPermissionBar x:Name="ScreenshotPermissionNotice" DockPanel.Dock="Top" DataContext="{Binding App.ScreenshotPermission}" />
 
+        <!-- "A program asks to open a file" (ADR 0881): the same rules as the bars above. -->
+        <controls:OpenRequestBar x:Name="OpenRequestNotice" DockPanel.Dock="Top" DataContext="{Binding App.OpenRequests}" />
+
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
         <controls:DefaultAppBanner x:Name="DefaultAppNotice" DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 

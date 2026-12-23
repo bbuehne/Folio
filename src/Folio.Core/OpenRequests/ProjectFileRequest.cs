@@ -13,7 +13,7 @@ namespace Folio.Core.OpenRequests;
 /// <param name="ProjectPath">The project's folder: a full local path, normalized by <see cref="DisplayPaths"/>.</param>
 /// <param name="RelativePath">The file inside it, with <c>/</c> between names; no empty name, <c>.</c> or <c>..</c>.</param>
 /// <param name="Line">The 1-based line to show, or null.</param>
-public sealed record OpenFileRequest(string Client, string ProjectPath, string RelativePath, int? Line);
+public sealed record ProjectFileRequest(string Client, string ProjectPath, string RelativePath, int? Line);
 
 /// <summary>Why Folio did not take a request (ADR 0881 section 2). Never says anything about files.</summary>
 public enum OpenFileRefusal
@@ -49,7 +49,7 @@ public static class OpenFileRequestFormat
     public const int MaxPathLength = 1024;
 
     /// <summary>Reads one request line. Null when it breaks a rule.</summary>
-    public static OpenFileRequest? TryParse(ReadOnlyMemory<byte> line)
+    public static ProjectFileRequest? TryParse(ReadOnlyMemory<byte> line)
     {
         if (line.Length > MaxLineBytes)
         {
@@ -72,7 +72,7 @@ public static class OpenFileRequestFormat
     /// The request with these values, or null when one breaks a rule. Folio checks again what arrives on its pipe with the same method,
     /// because any program of the user can write there.
     /// </summary>
-    public static OpenFileRequest? TryCreate(string? client, string? project, string? path, int? line)
+    public static ProjectFileRequest? TryCreate(string? client, string? project, string? path, int? line)
     {
         if (!IsPlainText(client, MaxClientLength) || !IsPlainText(project, MaxPathLength) || !IsPlainText(path, MaxPathLength)
             || line is < 1 or > DisplayProtocol.MaxLine)
@@ -87,7 +87,7 @@ public static class OpenFileRequestFormat
 
         // The joined path must pass the same rule: reserved device names, wildcards and the like.
         string joined = Path.Join(projectPath, path!.Replace('/', Path.DirectorySeparatorChar));
-        return DisplayPaths.TryNormalize(joined, out _, out _) ? new OpenFileRequest(client!, projectPath!, path, line) : null;
+        return DisplayPaths.TryNormalize(joined, out _, out _) ? new ProjectFileRequest(client!, projectPath!, path, line) : null;
     }
 
     /// <summary>The answer line, without its line break. A null <paramref name="refusal"/> is <c>file.asked</c>.</summary>
@@ -130,7 +130,7 @@ public static class OpenFileRequestFormat
         _ => null,
     };
 
-    private static OpenFileRequest? Read(JsonElement root)
+    private static ProjectFileRequest? Read(JsonElement root)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? type = null, client = null, project = null, path = null;

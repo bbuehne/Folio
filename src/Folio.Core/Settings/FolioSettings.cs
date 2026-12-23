@@ -468,4 +468,16 @@ public sealed record ConnectionSettings
     /// Folio makes no toast call at all.
     /// </summary>
     public bool InboxToasts { get; init; }
+
+    /// <summary>
+    /// Default false (<c>connections.openRequests</c>, ADR 0881): programs may ask, through <c>folio --ask-open</c>, to open a file of a
+    /// project. Folio asks the person for each project folder that is not in <see cref="OpenRequestFolders"/>. Off: every request is refused.
+    /// </summary>
+    public bool OpenRequests { get; init; }
+
+    /// <summary>
+    /// The project folders whose files such programs open without a question (<c>connections.openRequestFolders</c>, ADR 0881). Filled by
+    /// the question's "Allow for this folder" or in Settings; without effect while <see cref="OpenRequests"/> is off.
+    /// </summary>
+    public StringListSetting OpenRequestFolders { get; init; } = StringListSetting.Empty;
 }

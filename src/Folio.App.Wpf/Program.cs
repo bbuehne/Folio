@@ -149,6 +149,8 @@ internal static class Program
         // The inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): always offered by a primary; while connections.claudeSessions
         // is off a hello waits while Folio asks the person (ADR 0844 amendment); the gate follows the setting live.
         var inbox = new SessionBridge.InboxHostBridge();
+        // Connectors that ask to open a project file (ADR 0881): always offered; refused as "off" while connections.openRequests is off.
+        var openRequests = new OpenRequests.OpenRequestHostBridge();
 
         InstanceLaunch launch;
         try
@@ -164,6 +166,7 @@ internal static class Program
                         Automation = automation?.Endpoint,
                         Display = display.Endpoint,
                         Inbox = inbox.Endpoint,
+                        OpenRequests = openRequests.Endpoint,
                     },
                 },
                 CancellationToken.None).GetAwaiter().GetResult();
@@ -229,7 +232,7 @@ internal static class Program
             Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestFirstRunVariable),
             options.BackgroundPrimary);
         log.LogInformation("Velopack first run {FirstRun}; install described {Described}, first-run notice at start {Shown}", VelopackStartup.IsFirstRun, install is not null, firstRun);
-        int exitCode = shell.Run(launch, options, updates, automation, display, install, firstRun, inbox);
+        int exitCode = shell.Run(launch, options, updates, automation, display, install, firstRun, inbox, openRequests);
         shell.CompleteCleanExit(); // every store is written: this run ended cleanly (ADR 0800)
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
         velopack?.ApplyScheduledUpdate();

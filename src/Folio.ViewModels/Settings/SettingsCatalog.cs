@@ -191,6 +191,7 @@ public static class SettingsCatalog
         new("integration.commandLine", "Command line"),
         new("integration.explorer", "File Explorer"),
         new("connections.connectors", "Connections"),
+        new("connections.openRequests", "Opening files"),
         new("keyboard.shortcuts", "Keyboard shortcuts"),
         new("about.updates", "Updates"),
         new("about.file", "Settings file"),
@@ -415,6 +416,13 @@ public static class SettingsCatalog
             "Show a Windows notification for urgent Inbox items (installed copies only).",
             "toast notification windows urgent high priority inbox alert popup action center", s => s.Connections.InboxToasts)
             with { Glyph = "\uEA8F", InstalledOnly = true },
+        Switch("connections.openRequests", "connections", "connections.openRequests", "Programs may ask to open files",
+            "For programs that show your projects, such as Minuit. Folio asks you the first time for each project folder, opens only files inside it, never files that usually hold secrets, and shows HTML documents with their scripts off. The program does not learn what opened.",
+            "minuit connector program ask open file project folder permission allow", s => s.Connections.OpenRequests) with { Glyph = "\uE8A7" },
+        Value("connections.openRequestFolders", "connections", "connections.openRequests", "Allowed folders",
+            "Files of these project folders open without a question while the switch above is on.",
+            "project folder allow permission program connector minuit open without asking",
+            s => s.Connections.OpenRequestFolders.Count == 0 ? "None" : Quantity(s.Connections.OpenRequestFolders.Count, "folder", "folders")),
 
         // ---- Keyboard (ADR 0866) ----
         Value("keyboard.shortcuts", "keyboard", "keyboard.shortcuts", "Shortcut of each command",

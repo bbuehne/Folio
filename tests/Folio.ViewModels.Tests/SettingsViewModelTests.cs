@@ -306,6 +306,34 @@ public sealed class SettingsViewModelTests
         Assert.Empty(vm.LinkSites.Rows);
     }
 
+    // ---- project folders whose files programs may open without a question (connections.openRequestFolders, ADR 0881) ----
+
+    [Fact]
+    public void Folders_that_programs_may_open_files_of_are_listed_added_in_one_form_and_removed()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        Assert.False(vm.OpenRequests);
+        vm.OpenRequests = true;
+        Assert.True(h.Store.Current.Connections.OpenRequests);
+        Assert.Equal("connections", vm.Rows["connections.openRequestFolders"].Info.PageId);
+        Assert.Empty(vm.OpenRequestFolderList.Rows);
+
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        vm.OpenRequestFolderList.NewText = folder + Path.DirectorySeparatorChar;
+        vm.OpenRequestFolderList.AddCommand.Execute(null);
+        Assert.Equal(folder, Assert.Single(h.Store.Current.Connections.OpenRequestFolders), ignoreCase: true);
+
+        vm.OpenRequestFolderList.NewText = Path.GetPathRoot(folder)!;
+        vm.OpenRequestFolderList.AddCommand.Execute(null);
+        Assert.NotEqual(string.Empty, vm.OpenRequestFolderList.NewError);
+        Assert.Single(h.Store.Current.Connections.OpenRequestFolders);
+
+        // Allowed in the bar meanwhile: the open settings window follows.
+        Assert.True(h.Store.Update(s => s with { Connections = s.Connections with { OpenRequestFolders = [] } }).Success);
+        Assert.Empty(vm.OpenRequestFolderList.Rows);
+    }
+
     // ---- the user's excluded names (history.exclude, folio-a0n.4) ----
 
     private static string[] StoredExclusions(SettingsHarness h) => [.. h.Store.Current.History.Exclude];

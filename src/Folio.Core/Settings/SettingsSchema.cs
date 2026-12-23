@@ -111,6 +111,8 @@ internal static class SettingsSchema
 
         list.Add(new SettingDescriptor<bool>("connections.claudeSessions", s => s.Connections.ClaudeSessions, (s, v) => s with { Connections = s.Connections with { ClaudeSessions = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("connections.inboxToasts", s => s.Connections.InboxToasts, (s, v) => s with { Connections = s.Connections with { InboxToasts = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("connections.openRequests", s => s.Connections.OpenRequests, (s, v) => s with { Connections = s.Connections with { OpenRequests = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<StringListSetting>("connections.openRequestFolders", s => s.Connections.OpenRequestFolders, (s, v) => s with { Connections = s.Connections with { OpenRequestFolders = v } }, Parsers.StringList(Folio.Core.OpenRequests.OpenRequestFolders.MaxCount, Folio.Core.OpenRequests.OpenFileRequestFormat.MaxPathLength, Folio.Core.OpenRequests.OpenRequestFolders.Validate, Folio.Core.OpenRequests.OpenRequestFolders.Comparer), Writers.StringList));
 
         // One value for all commands: command ids contain dots, so they are names inside this object and never parts of the path (ADR 0866).
         list.Add(new SettingDescriptor<ShortcutOverrides>("keyboard.shortcuts", s => s.Keyboard.Shortcuts, (s, v) => s with { Keyboard = s.Keyboard with { Shortcuts = v } }, ShortcutOverrides.TryParse, ShortcutOverrides.ToJson));

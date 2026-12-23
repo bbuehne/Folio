@@ -37,7 +37,7 @@ public partial class MainWindow
     private void OnAppPropertyChangedForPrompt(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(Folio.ViewModels.AppViewModel.MostRecentWindow) or nameof(Folio.ViewModels.AppViewModel.SessionPermission)
-            or nameof(Folio.ViewModels.AppViewModel.ScreenshotPermission))
+            or nameof(Folio.ViewModels.AppViewModel.ScreenshotPermission) or nameof(Folio.ViewModels.AppViewModel.OpenRequests))
         {
             UpdateSessionPermissionTarget();
         }
@@ -50,6 +50,7 @@ public partial class MainWindow
         bool target = ReferenceEquals(Model.App.MostRecentWindow, Model.Window);
         SessionPermissionNotice.IsTargetWindow = target;
         ScreenshotPermissionNotice.IsTargetWindow = target;
+        OpenRequestNotice.IsTargetWindow = target;
     }
 
     private void UnwireInbox()

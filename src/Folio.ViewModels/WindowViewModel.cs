@@ -591,8 +591,49 @@ public sealed partial class WindowViewModel : ObservableObject
         return result.Tab;
     }
 
+    /// <summary>
+    /// Opens a file that a connector asked for (ADR 0881). Nothing is brought forward and no dialog appears; an HTML document that is not
+    /// open yet opens with its scripts off. A file already open anywhere keeps its state. <paramref name="select"/>: whether its tab is
+    /// selected. <paramref name="line"/> is shown unless the tab has unsaved changes. Returns the tab, or null when the file does not open.
+    /// </summary>
+    internal async Task<DocumentTabViewModel?> OpenForConnectorAsync(string path, int? line, bool select)
+    {
+        if (_isClosed || IdentityOf(path) is not { } fullPath || Directory.Exists(fullPath))
+        {
+            return null;
+        }
+
+        DocumentTabViewModel? tab = _app.FindOpenTab(fullPath);
+        if (tab is null)
+        {
+            await _app.OpenOnceAsync(
+                fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward: false, quiet: true, CancellationToken.None, scriptsOff: true), bringForward: false)
+                .ConfigureAwait(true);
+            tab = _app.FindOpenTab(fullPath);
+        }
+
+        if (tab is null)
+        {
+            return null;
+        }
+
+        _app.RecordRecent(fullPath);
+        if (select)
+        {
+            _app.ActivateExisting(fullPath, null, bringForward: false);
+        }
+
+        if (line is { } wanted && !tab.IsDirty)
+        {
+            tab.ShowEditorForReveal();
+            tab.RequestReveal(wanted);
+        }
+
+        return tab;
+    }
+
     private async Task<OpenDocumentResult> LoadIntoNewTabAsync(
-        string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken, bool keepSelection = false)
+        string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken, bool keepSelection = false, bool scriptsOff = false)
     {
         DocumentLoadResult load;
         try
@@ -648,6 +689,11 @@ public sealed partial class WindowViewModel : ObservableObject
         ViewMode viewMode = OpenViewMode.ForOpenedFile(
             FormatInfo.Of(load.Document!, fullPath), settings.View.DefaultMode, load.Document!.Text, settings.LargeFile.PreviewThresholdBytes);
         var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs, viewMode: viewMode);
+        if (scriptsOff && tab.Format.Kind == FormatKind.Html)
+        {
+            tab.HtmlScriptsOverride = false; // before the tab is in a window, so its view never loads with scripts
+        }
+
         // Read before the tab is shown, so a read-only file never appears editable first (ADR 0180).
         if (await Task.Run(() => DocumentTabViewModel.ReadsAsReadOnly(fullPath)).ConfigureAwait(true) is true)
         {

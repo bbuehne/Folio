@@ -16,14 +16,13 @@ public sealed class ProjectFileCheckTests
         .File(@"C:\Dev\Folio\README.md")
         .File(@"C:\Dev\Folio\docs\Guide.md")
         .File(@"C:\Dev\Folio\docs\.env")
-        .File(@"C:\Dev\Folio\docs\tool.exe")
         .File(@"C:\Dev\Other\secret.md")
         .Folder(@"C:\Users\me\.git")
         .File(@"C:\Users\me\notes.md");
 
     private ProjectFile? Check(string project, string path)
     {
-        var check = new ProjectFileCheck(_disk, name => !name.EndsWith(".exe", StringComparison.Ordinal), name => name.StartsWith(".env", StringComparison.Ordinal));
+        var check = new ProjectFileCheck(_disk, name => name.StartsWith(".env", StringComparison.Ordinal));
         return check.Check(OpenFileRequestFormat.TryCreate("Minuit", project, path, null) ?? throw new InvalidOperationException("The test's request is malformed."));
     }
 
@@ -37,7 +36,6 @@ public sealed class ProjectFileCheckTests
     [InlineData(@"C:\Dev\Folio", "README.md/more.md")]
     [InlineData(@"C:\Dev\Folio", ".git/config.md")]
     [InlineData(@"C:\Dev\Folio", "docs/.env")]
-    [InlineData(@"C:\Dev\Folio", "docs/tool.exe")]
     [InlineData(@"C:\Dev\Other", "secret.md")] // no project
     [InlineData(@"C:\Dev\Folio\docs", "Guide.md")] // inside a project, but not its folder
     [InlineData(@"C:\Dev\Missing", "a.md")]
@@ -86,7 +84,7 @@ public sealed class ProjectFileCheckTests
     }
 
     [Fact]
-    public void ANameThatIsNotOpenable_IsRefused_EvenAsALinkToOneThatIs()
+    public void ASecretFilesName_IsRefused_EvenAsALinkToOneThatIs()
     {
         _disk.Link(@"C:\Dev\Folio\.env", "README.md", isFolder: false);
         Assert.Null(Check(@"C:\Dev\Folio", ".env"));
@@ -118,7 +116,7 @@ public sealed class ProjectFileCheckTests
             File.WriteAllText(Path.Combine(root, "Other", "secret.md"), "secret");
             CreateJunction(Path.Combine(project, "out"), Path.Combine(root, "Other"));
             CreateJunction(Path.Combine(root, "Way"), project);
-            var check = new ProjectFileCheck(new WindowsProjectDisk(), _ => true, _ => false);
+            var check = new ProjectFileCheck(new WindowsProjectDisk(), _ => false);
             ProjectFile? Ask(string folder, string path) => check.Check(OpenFileRequestFormat.TryCreate("Test", folder, path, null)!);
 
             string guide = Path.Combine(project, "docs", "Guide.md");

@@ -15,7 +15,7 @@ namespace Folio.Core.Tests.OpenRequests;
 public sealed class AskOpenCommandTests
 {
     private const string Line = """{"type":"file.askOpen","protocol":1,"client":"Minuit","project":"C:\\Dev\\Folio","path":"docs/a.md","line":7}""";
-    private static readonly OpenFileRequest Sent = new("Minuit", @"C:\Dev\Folio", "docs/a.md", 7);
+    private static readonly ProjectFileRequest Sent = new("Minuit", @"C:\Dev\Folio", "docs/a.md", 7);
 
     private readonly InstanceIdentity _identity = NewIdentity();
     private readonly FakeHost _host = new();
@@ -119,15 +119,15 @@ public sealed class AskOpenCommandTests
 
         public ConcurrentQueue<string> Calls { get; } = new();
 
-        public TaskCompletionSource<OpenFileRequest> Handled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<ProjectFileRequest> Handled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public OpenFileRefusal? Admit(OpenFileRequest request)
+        public OpenFileRefusal? Admit(ProjectFileRequest request)
         {
             Calls.Enqueue("admit");
             return Refusal;
         }
 
-        public void Handle(OpenFileRequest request)
+        public void Handle(ProjectFileRequest request)
         {
             Calls.Enqueue("handle");
             Handled.TrySetResult(request);

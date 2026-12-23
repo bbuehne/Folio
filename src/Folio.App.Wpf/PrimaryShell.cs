@@ -134,7 +134,8 @@ internal sealed class PrimaryShell
         Display.DisplayHost? display = null,
         Folio.Core.Integration.WelcomeInstallInfo? install = null,
         bool firstRun = false,
-        SessionBridge.InboxHostBridge? inbox = null)
+        SessionBridge.InboxHostBridge? inbox = null,
+        OpenRequests.OpenRequestHostBridge? openRequests = null)
     {
         _firstRunInstall = firstRun ? install : null;
         _automation = automation;
@@ -446,6 +447,9 @@ internal sealed class PrimaryShell
             appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, sharedAttention.CreateOwner(), isFolioForeground: IsFolioForeground);
             inbox.Attach(inboxModel);
         }
+
+        openRequests?.Attach(appViewModel.AttachOpenRequests(
+            new Folio.Core.OpenRequests.WindowsProjectDisk(), sharedAttention.CreateOwner(), IsFolioForeground));
 
         try
         {

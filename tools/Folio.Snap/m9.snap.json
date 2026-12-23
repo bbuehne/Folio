@@ -199,6 +199,20 @@
         { "step": "waitElement", "id": "ActivityItem", "nameContains": "alerts.md", "timeoutSeconds": 30 },
         { "step": "waitRendered" }
       ]
+    },
+    {
+      // Hold updates (folio-d64.4, ADR 0872): a Live tab on hold after an outside write. The old text stays, the bar below the page says
+      // a newer version waits and offers Resume updates, the tab has the pause icon and the dot, the status bar says "On hold".
+      "name": "hold-updates",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.holdUpdates" },
+        { "step": "waitElement", "id": "Tab_WatchModeIcon", "nameContains": "on hold", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Advises about risks or negative outcomes of certain actions.", "replaceWith": "Advises about risks, rewritten by the agent." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "at least once", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
     }
   ]
 }

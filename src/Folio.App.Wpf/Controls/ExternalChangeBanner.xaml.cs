@@ -9,8 +9,8 @@ namespace Folio.App.Wpf.Controls;
 
 /// <summary>
 /// The "changed on disk" info bar (SPEC 5.4, ADR 0360). DataContext: the shown tab's <see cref="ExternalChangeViewModel"/>.
-/// Shown while it has a notice; a new notice is announced to screen readers through a UI Automation live region; the bar never
-/// moves keyboard focus.
+/// Shown while it has a notice or the tab is on hold (ADR 0872). What is new is announced to screen readers through a UI Automation
+/// live region, when the view model says so (<see cref="ExternalChangeViewModel.AnnouncementDue"/>); the bar never moves keyboard focus.
 /// </summary>
 public partial class ExternalChangeBanner : UserControl
 {
@@ -29,7 +29,7 @@ public partial class ExternalChangeBanner : UserControl
     public ExternalChangeBanner()
     {
         InitializeComponent();
-        SetBinding(VisibilityProperty, new Binding(nameof(ExternalChangeViewModel.HasNotice)) { Converter = new VisibleWhenConverter() });
+        SetBinding(VisibilityProperty, new Binding(nameof(ExternalChangeViewModel.ShowsBar)) { Converter = new VisibleWhenConverter() });
         DataContextChanged += OnDataContextChanged;
     }
 
@@ -39,18 +39,18 @@ public partial class ExternalChangeBanner : UserControl
     {
         if (e.OldValue is ExternalChangeViewModel old)
         {
-            old.NoticeChanged -= OnNoticeChanged;
+            old.AnnouncementDue -= OnAnnouncementDue;
         }
 
         if (e.NewValue is ExternalChangeViewModel current)
         {
-            current.NoticeChanged += OnNoticeChanged;
+            current.AnnouncementDue += OnAnnouncementDue;
         }
     }
 
-    private void OnNoticeChanged(object? sender, EventArgs e)
+    private void OnAnnouncementDue(object? sender, EventArgs e)
     {
-        if (DataContext is not ExternalChangeViewModel { HasNotice: true } || !AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+        if (DataContext is not ExternalChangeViewModel { ShowsBar: true } || !AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
         {
             return;
         }

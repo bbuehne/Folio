@@ -132,6 +132,9 @@
                     <MenuItem Header="_Static" Tag="view.watchStatic"
                               IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" />
                 </MenuItem>
+                <!-- Keep the shown text while the file changes (folio-d64.4, ADR 0872); enabled in a Live tab. -->
+                <MenuItem Header="_Hold Updates" Tag="view.holdUpdates" AutomationProperties.AutomationId="Menu_Changes_HoldUpdates"
+                          IsChecked="{Binding Window.ActiveTab.IsOnHold, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <!-- Follow mode of the window (ADR 0835): show the file an outside write changed. -->
                 <MenuItem Header="_Follow Changes" Tag="view.followChanges"
@@ -413,14 +416,31 @@
                                 <DataTrigger Binding="{Binding WatchMode}" Value="Live">
                                     <Setter TargetName="WatchModeIcon" Property="Text" Value="&#xE895;" />
                                 </DataTrigger>
+                                <!-- On hold (ADR 0872): a pause glyph, also when Live is the default. Last, so it wins over the sync glyph. -->
+                                <DataTrigger Binding="{Binding IsOnHold}" Value="True">
+                                    <Setter TargetName="WatchModeIcon" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="WatchModeIcon" Property="Text" Value="&#xE769;" />
+                                </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </TabControl.ItemTemplate>
                     <TabControl.ContentTemplate>
                         <DataTemplate>
                             <DockPanel>
-                                <!-- The file changed on disk (SPEC 5.4, ADR 0360): shown for the shown tab while it has a notice. -->
-                                <controls:ExternalChangeBanner DockPanel.Dock="Top" DataContext="{Binding ExternalChange}" />
+                                <!-- The file changed on disk (SPEC 5.4, ADR 0360): shown for the shown tab while it has a notice, or updates are
+                                     on hold. Then it is below the page, so nothing above moves when its text grows (ADR 0872). -->
+                                <controls:ExternalChangeBanner DataContext="{Binding ExternalChange}">
+                                    <controls:ExternalChangeBanner.Style>
+                                        <Style TargetType="controls:ExternalChangeBanner">
+                                            <Setter Property="DockPanel.Dock" Value="Top" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsOnHold}" Value="True">
+                                                    <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:ExternalChangeBanner.Style>
+                                </controls:ExternalChangeBanner>
                                 <controls:Region DockPanel.Dock="Top"
                                         AutomationProperties.AutomationId="ReadOnlyBanner"
                                         Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"

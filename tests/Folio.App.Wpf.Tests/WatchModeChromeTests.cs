@@ -90,6 +90,32 @@ public sealed class WatchModeChromeTests
     }
 
     [Fact]
+    public void Hold_Updates_is_a_checked_item_of_the_Changes_menu_and_a_held_tab_shows_the_pause_icon_and_its_bar_below_the_page()
+    {
+        Sta.Run(() =>
+        {
+            using var t = new TestAppViewModel();
+            XElement item = Find("Menu_Changes_HoldUpdates");
+            Assert.Equal(CommandIds.ViewHoldUpdates, (string?)item.Attribute("Tag"));
+            Assert.True(t.App.Commands.TryGet(CommandIds.ViewHoldUpdates, out _));
+            Assert.Contains("Window.ActiveTab.IsOnHold", (string)item.Attribute("IsChecked")!, StringComparison.Ordinal);
+
+            XDocument window = XDocument.Load(MainWindowPath());
+            XElement[] triggers = [.. window.Descendants(Wpf + "DataTrigger").Where(d => (string?)d.Attribute("Binding") == "{Binding IsOnHold}")];
+            XElement icon = Assert.Single(triggers, d => d.Elements().Any(s => (string?)s.Attribute("TargetName") == "WatchModeIcon"));
+            Assert.Empty(icon.ElementsAfterSelf(Wpf + "DataTrigger")); // the last one: it wins over the sync glyph of Live
+            Assert.Contains(icon.Elements(), s => (string?)s.Attribute("Property") == "Visibility" && (string?)s.Attribute("Value") == "Visible");
+
+            // The bar's place comes from its style: a value set on the element itself would win over the trigger.
+            XElement banner = window.Descendants().Single(e => e.Name.LocalName == "ExternalChangeBanner");
+            Assert.Null(banner.Attribute("DockPanel.Dock"));
+            XElement dock = Assert.Single(triggers, d => d.Elements().Any(s => (string?)s.Attribute("Property") == "DockPanel.Dock"));
+            Assert.Equal("Bottom", (string?)dock.Elements().Single().Attribute("Value"));
+            Assert.Contains(banner, dock.Ancestors());
+        });
+    }
+
+    [Fact]
     public void The_status_bar_item_has_a_name_with_the_value_and_a_description()
     {
         XElement item = Find("StatusBar_WatchMode");

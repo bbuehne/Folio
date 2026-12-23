@@ -127,6 +127,49 @@ public class WatchModeUiTests
         Assert.Equal("one two three four\n", await File.ReadAllTextAsync(file, Ct)); // Folio never rewrote it
     }
 
+    /// <summary>
+    /// Hold updates (folio-d64.4, ADR 0872): turned on through the Changes menu, two outside writes leave the text and are counted in
+    /// the bar; Resume updates loads the newest text and the bar goes.
+    /// </summary>
+    [Fact]
+    public async Task On_hold_the_text_stays_while_the_file_is_written_and_Resume_updates_shows_the_newest()
+    {
+        using var workspace = new TestWorkspace();
+        string file = Path.Combine(workspace.Root, "notes.md");
+        await File.WriteAllTextAsync(file, "one two three\n", new UTF8Encoding(false), Ct);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "notes.md");
+        FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name == "Word count: 3 words");
+
+        MenuItem changes = FolioApp.TopMenu(window, "Menu_Changes");
+        changes.Expand();
+        Find(changes, "Menu_Changes_HoldUpdates").AsMenuItem().Invoke();
+        FolioApp.WaitForStatus(window, "StatusBar_WatchMode", e => e.Name == "Watch mode: Live, on hold");
+        ExternalChangeBannerTests.WaitUntil(() => FolioApp.HasVisibleChild(Tab(window), "Tab_WatchModeIcon"), "a tab on hold must show the mode icon");
+
+        await File.WriteAllTextAsync(file, "one two three four\n", new UTF8Encoding(false), Ct);
+        WaitForBar(window, "changed on disk at least once");
+        await File.WriteAllTextAsync(file, "one two three four five\n", new UTF8Encoding(false), Ct);
+        AutomationElement bar = WaitForBar(window, "changed on disk at least 2 times");
+        Assert.Equal("Word count: 3 words", FolioApp.WaitForStatus(window, "StatusWordCount").Name);
+
+        FolioApp.FindChild(bar, "ExternalChange_Resume").AsButton().Invoke();
+        FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name == "Word count: 5 words");
+        FolioApp.WaitForStatus(window, "StatusBar_WatchMode", e => e.Name == "Watch mode: Live");
+        ExternalChangeBannerTests.WaitUntil(() => ExternalChangeBannerTests.VisibleBanner(Tab(window)) is null, "the bar must go when the hold ends");
+        Assert.Equal("one two three four five\n", await File.ReadAllTextAsync(file, Ct)); // Folio never rewrote it
+    }
+
+    private static AutomationElement WaitForBar(Window window, string words)
+    {
+        AutomationElement? bar = null;
+        ExternalChangeBannerTests.WaitUntil(
+            () => (bar = ExternalChangeBannerTests.VisibleBanner(Tab(window)))?.Name.Contains(words, StringComparison.Ordinal) == true,
+            $"the bar must say \"{words}\"");
+        return bar!;
+    }
+
     private static AutomationElement Tab(Window window) => FolioApp.WaitForTabs(window, "notes.md")[0];
 
     /// <summary>Changes > Watch This File > the item for <paramref name="commandId"/>, by UI Automation invoke (View > Watch for Changes before folio-tdo).</summary>

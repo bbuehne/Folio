@@ -1,5 +1,9 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Folio.App.Wpf.Controls;
 using Folio.App.Wpf.Services;
 using Folio.App.Wpf.Tests.Infrastructure;
 using Folio.Core.Paths;
@@ -105,6 +109,66 @@ public sealed class PanelLayoutTests(WpfUiThread ui) : IDisposable
 
         await Task.CompletedTask;
     });
+
+    /// <summary>Hold updates (folio-d64.4, ADR 0872): the bar comes below the page, so the page's top edge stays where it is.</summary>
+    [Fact]
+    public Task Holding_updates_shows_the_bar_below_the_page_and_does_not_move_its_top() => ui.RunAsync(async () =>
+    {
+        using AppViewModel app = NewApp(out RecentStore recent);
+        using (recent)
+        {
+            string file = Path.Combine(_dir, "notes.md");
+            await File.WriteAllTextAsync(file, "one\n", TestContext.Current.CancellationToken);
+            using var monitor = new Folio.Core.Watching.FileChangeMonitor();
+            app.AttachChangeMonitor(monitor, NullLogger.Instance); // the bar follows a tab whose file is watched, as in the app
+            WindowViewModel model = app.NewWindow();
+            DocumentTabViewModel tab = (await model.OpenDocumentAsync(file, TestContext.Current.CancellationToken)).Tab!;
+            MainWindow window = Show(app, model, 1000);
+            try
+            {
+                await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                FrameworkElement page = Descendants(window).First(e => AutomationProperties.GetAutomationId(e) == "EditorHost");
+                ExternalChangeBanner bar = Descendants(window).OfType<ExternalChangeBanner>().Single();
+                double top = page.TranslatePoint(default, window).Y;
+                double height = page.ActualHeight;
+                Assert.False(bar.IsVisible);
+
+                tab.SetHold(true);
+                await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+
+                Assert.True(bar.IsVisible);
+                Assert.Equal(top, page.TranslatePoint(default, window).Y, 1.0);
+                Assert.Equal(top + page.ActualHeight, bar.TranslatePoint(default, window).Y, 1.0);
+                Assert.True(page.ActualHeight < height);
+
+                tab.SetHold(false);
+                await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                Assert.False(bar.IsVisible);
+                Assert.Equal(height, page.ActualHeight, 1.0);
+            }
+            finally
+            {
+                window.CloseFromViewModel();
+            }
+        }
+    });
+
+    private static IEnumerable<FrameworkElement> Descendants(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is FrameworkElement element)
+            {
+                yield return element;
+            }
+
+            foreach (FrameworkElement nested in Descendants(child))
+            {
+                yield return nested;
+            }
+        }
+    }
 
     [Fact]
     public Task The_panel_opened_longest_ago_closes_and_widening_the_window_brings_nothing_back_but_the_widths() => ui.RunAsync(async () =>

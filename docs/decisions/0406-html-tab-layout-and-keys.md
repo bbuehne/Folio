@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-7kw.6
+- **Update (2026-12-23):** Split has a divider the user can move: ADR 0877.
 
 ## Context
 

@@ -131,6 +131,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private string? _filePath;
     private FormatInfo _format;
     private ViewMode _viewMode;
+    private double _splitShare = Layout.SplitShare.Default;
     private bool _isDirty;
     private bool _isExternallyChanged;
     private bool _isBusy;
@@ -607,6 +608,16 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
             SetProperty(ref _viewMode, value);
         }
+    }
+
+    /// <summary>
+    /// The editor's share of the width in Split, for a tab whose two sides the shell lays out (HTML, LaTeX; ADR 0877). It stays
+    /// with the tab when the tab changes its view or its window, and is not saved.
+    /// </summary>
+    public double SplitShare
+    {
+        get => _splitShare;
+        set => SetProperty(ref _splitShare, Layout.SplitShare.Clamp(value));
     }
 
     /// <summary>Encoding for the status bar, for example "UTF-8 with BOM".</summary>

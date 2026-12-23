@@ -8,6 +8,7 @@ using Folio.App.Wpf.Controls;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Focus;
+using Folio.ViewModels.Layout;
 using Folio.ViewModels.Search;
 
 namespace Folio.App.Wpf.WebHost;
@@ -78,6 +79,8 @@ internal sealed class WindowEditorHost : IDisposable
 
         EditorHostPanel? old = _panel;
         _panel = panel;
+        if (old is not null) old.ShareMoved -= OnShareMoved;
+        panel.ShareMoved += OnShareMoved;
         foreach (TabEditor editor in _editors)
         {
             old?.Children.Remove(editor.View);
@@ -295,7 +298,7 @@ internal sealed class WindowEditorHost : IDisposable
             return;
         }
 
-        Grid.SetColumn(created, 1);
+        Grid.SetColumn(created, EditorHostPanel.SideViewColumn);
         created.Visibility = Visibility.Collapsed;
         created.ShellKeysSource = () => Keyboard.Map;
         created.ShellKeyRequested += OnHtmlShellKey;
@@ -319,7 +322,7 @@ internal sealed class WindowEditorHost : IDisposable
             return;
         }
 
-        Grid.SetColumn(created, 1);
+        Grid.SetColumn(created, EditorHostPanel.SideViewColumn);
         created.Visibility = Visibility.Collapsed;
         created.ShellKeysSource = () => Keyboard.Map;
         created.ShellKeyRequested += OnPdfShellKey;
@@ -410,8 +413,8 @@ internal sealed class WindowEditorHost : IDisposable
     }
 
     /// <summary>
-    /// Splits the panel between the editor page (column 0) and the HTML view (column 1) for the active tab: Raw editor only,
-    /// Rendered the HTML view only (the page stays alive at zero width, so it keeps its undo and the bridge), Split half each.
+    /// Splits the panel between the editor page and the view beside it for the active tab: Raw editor only, Rendered the
+    /// other view only (the page stays alive at zero width, so it keeps its undo and the bridge), Split both, by the tab's share.
     /// Every non-HTML tab uses column 0 alone; its page lays out its own preview.
     /// </summary>
     private void ApplyLayout(TabEditor? editor)
@@ -427,7 +430,13 @@ internal sealed class WindowEditorHost : IDisposable
             showEditor = true;
         }
 
-        _panel.SetColumns(showEditor, showHtml);
+        _panel.SetColumns(showEditor, showHtml, editor?.Tab.SplitShare ?? SplitShare.Default);
+    }
+
+    /// <summary>The user moved the divider: the tab keeps its place (ADR 0877).</summary>
+    private void OnShareMoved(double share)
+    {
+        if (_model.ActiveTab is { } active) active.SplitShare = share;
     }
 
     private void OnEditorLayoutChanged(TabEditor editor)
@@ -540,6 +549,7 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         _disposed = true;
+        if (_panel is not null) _panel.ShareMoved -= OnShareMoved;
         Keyboard.CommandRequested -= OnPageKeyCommand;
         Keyboard.Dispose();
         _model.PropertyChanged -= OnModelPropertyChanged;

@@ -4223,3 +4223,9 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Measured (folio-4y5): the largest map the limits allow stops the page for 76 ms with 100 areas and 366 ms with 19,000. No worker: most of the longer pause is the browser adding the shapes.
 - Dropped with reason (folio-ltg.12): Settings > Connections cannot show "blocked by your organisation's policy". A policy stops the very program through which the mod would report it; the mod says it in the Claude session instead (ADR 0844, update).
 - Known: a track that reaches exactly 180 and goes on at exactly -180 is still drawn across the map.
+
+### M9: a movable divider for HTML and LaTeX in Split (folio-7kw.10, ADR 0877)
+
+- Built: `SplitDivider` between the editor and the HTML or PDF view, with the limits and keys of the page's divider; the place stays with the tab (`DocumentTabViewModel.SplitShare`).
+- Tests: `SplitShareTests` (ViewModels), `SplitDividerTests` (layout, keys, UI Automation value, without a window), and a UI test in `HtmlPreviewUiTests` (written for CI, not run here).
+- Not verified: dragging with a real mouse over the two WebView2 controls, the look in light, dark and high contrast, a screen reader.

@@ -33,7 +33,8 @@ Each tab has three views. Switch with the three icon buttons at the right end of
 
 - **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
 - **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; logs as rows you can filter; Jupyter notebooks as cells; images as pictures; LaTeX as its compiled PDF (see LaTeX below).
-- **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
+- **Split** shows both. Scrolling in one follows the other. The preview updates as you type. Drag the divider to give one side more
+  room, or press Tab until it has the focus and use the arrow keys; Enter puts it back in the middle.
 
 If a Markdown document takes far too long to show (half a minute for a small one, longer for a big one), Folio stops the preview and says so. Your text is not affected: switch to Raw to read and edit it. The preview tries again after the text changes. If that keeps failing, Folio waits longer between tries; switch to Raw and back to try at once.
 

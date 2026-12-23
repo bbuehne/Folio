@@ -45,6 +45,36 @@ public class HtmlPreviewUiTests
         Assert.Equal(before, File.ReadAllBytes(file));
     }
 
+    /// <summary>The divider between the source and the page in Split (folio-7kw.10, ADR 0877), moved through its UIA value: no mouse, no keys.</summary>
+    [Fact]
+    public void In_split_the_divider_shares_the_width_and_keeps_its_place_while_the_tab_shows_another_view()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("html", "scripted.html");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "scripted.html");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.split");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
+
+        AutomationElement divider = WaitForHtmlPart(window, "SplitDivider");
+        AutomationElement page = WaitForHtmlPart(window, "HtmlPreview");
+        Assert.Equal("Resize editor and preview", divider.Name);
+        Assert.Equal(50, divider.Patterns.RangeValue.Pattern.Value.Value);
+        int before = page.BoundingRectangle.Width;
+
+        divider.Patterns.RangeValue.Pattern.SetValue(25);
+        Assert.True(
+            Retry.WhileFalse(() => page.BoundingRectangle.Width > before * 1.4, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            $"the page was {before} px wide and is {page.BoundingRectangle.Width} px");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.split");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
+        Assert.Equal(25, WaitForHtmlPart(window, "SplitDivider").Patterns.RangeValue.Pattern.Value.Value);
+    }
+
     /// <summary>
     /// A link to a web site shows the link prompt with its site and address (ADR 0857). The test only ever cancels it, so no browser
     /// opens. The link and the buttons are invoked through UIA patterns; the prompt takes no focus in no-activate mode.

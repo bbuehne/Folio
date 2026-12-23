@@ -65,6 +65,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('content.policy', (payload) => {
     options.onContentPolicy?.(payload.docId, payload.policy);
   });
+  client.on('content.dataChanged', (payload) => {
+    options.onDataChanged?.(payload.docId, payload.urls);
+  });
   client.handle('doc.getText', ({ docId }) => session.getText(docId));
   client.handle('doc.flush', ({ docId }) => session.flush(docId));
   client.handle('doc.applyEdits', (payload) => session.applyEdits(payload));
@@ -200,6 +203,8 @@ export interface PageHostOptions {
   onSettings?: (settings: EditorSettings) => void;
   /** Receives a document's content policy from `doc.open` (before the session opens it) and `content.policy` (ADR 0233, 0234). */
   onContentPolicy?: (docId: string, policy: ContentPolicy | undefined) => void;
+  /** Receives the data files that changed on disk (`content.dataChanged`, folio-dw5, ADR 0310 addendum). */
+  onDataChanged?: (docId: string, urls: readonly string[]) => void;
   /** Receives the user's preview stylesheet from `bridge.hello` (empty when none) and every `theme.customCss` (ADR 0271). */
   onCustomCss?: (css: string) => void;
 }

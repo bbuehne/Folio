@@ -1251,6 +1251,36 @@ public sealed record ContentReadDataResult
 }
 
 /// <summary>
+/// <c>content.dataChanged</c> (H-&gt;W event, M9, folio-dw5, ADR 0310 addendum): data files the host served to this page through <c>content.readData</c> changed on disk (also: were created or deleted). The page draws the blocks that used them again, and only those. Sent in Live only, joined while a file is being written.
+/// </summary>
+public sealed record ContentDataChangedPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The files, each as the page spelled it in <c>content.readData</c>.
+    /// </summary>
+    [JsonPropertyName("urls")]
+    public required IReadOnlyList<string> Urls { get; init; }
+}
+
+/// <summary>
+/// <c>content.dataFiles</c> (W-&gt;H event, M9, folio-dw5, ADR 0310 addendum): the data files the shown preview uses. The host stops watching the others. It only narrows what the host watches: a name the host did not serve is ignored.
+/// </summary>
+public sealed record ContentDataFilesPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// Each as the page spelled it in <c>content.readData</c>; remote URLs are left out.
+    /// </summary>
+    [JsonPropertyName("urls")]
+    public required IReadOnlyList<string> Urls { get; init; }
+}
+
+/// <summary>
 /// <c>export.html</c> (H-&gt;W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme (or the <c>theme</c> asked for), and returns one self-contained HTML file: styles inlined, KaTeX fonts as <c>data:</c> URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's <c>src</c> is a token (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>) that the host replaces with a <c>data:</c> URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large <c>html</c> is chunked like <c>doc.getText</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page), <c>forbidden</c> (not a Markdown document, or larger than the preview threshold), <c>internal</c> (the render failed).
 /// </summary>
 public sealed record ExportHtmlPayload

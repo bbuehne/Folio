@@ -1677,6 +1677,46 @@
       ],
       "description": "`content.readData` result."
     },
+    "ContentDataChangedPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files, each as the page spelled it in `content.readData`."
+        }
+      },
+      "required": [
+        "docId",
+        "urls"
+      ],
+      "description": "`content.dataChanged` (H->W event, M9, folio-dw5, ADR 0310 addendum): data files the host served to this page through `content.readData` changed on disk (also: were created or deleted). The page draws the blocks that used them again, and only those. Sent in Live only, joined while a file is being written."
+    },
+    "ContentDataFilesPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each as the page spelled it in `content.readData`; remote URLs are left out."
+        }
+      },
+      "required": [
+        "docId",
+        "urls"
+      ],
+      "description": "`content.dataFiles` (W->H event, M9, folio-dw5, ADR 0310 addendum): the data files the shown preview uses. The host stops watching the others. It only narrows what the host watches: a name the host did not serve is ignored."
+    },
     "ExportHtmlPayload": {
       "type": "object",
       "properties": {
@@ -3201,6 +3241,58 @@
             "payload"
           ]
         },
+        "content.dataChanged": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ContentDataChangedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "content.dataFiles": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ContentDataFilesPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "comments.passage": {
           "type": "object",
           "properties": {
@@ -3588,6 +3680,8 @@
         "history.openDiff",
         "history.openVersion",
         "history.close",
+        "content.dataChanged",
+        "content.dataFiles",
         "comments.passage",
         "comments.marks",
         "comments.activated",

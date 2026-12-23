@@ -64,6 +64,8 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'history.close': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'history.state': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'comments.passage': { kind: 'request', direction: 'hostToPage', milestone: 'M9', timeoutMs: 10000 },
+  'content.dataChanged': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
+  'content.dataFiles': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'comments.marks': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'comments.activated': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'changeMarks.count': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },

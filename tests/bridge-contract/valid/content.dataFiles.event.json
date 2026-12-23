@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-62",
+  "kind": "event",
+  "type": "content.dataFiles",
+  "payload": { "docId": "d-7f3a", "urls": ["data/my%20cars.csv"] }
+}

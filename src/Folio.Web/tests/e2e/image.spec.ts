@@ -180,8 +180,8 @@ test.describe('SVG document', () => {
     await edit(broken, text.replace('width="300"', 'width="120"'));
     await expect(page.locator(NOTE)).toBeHidden();
     expect(await size(page)).toMatchObject({ natural: 120 });
-    // The source is coloured as XML.
-    expect(await page.locator('.view-line span span').evaluateAll((s) => new Set(s.map((e) => getComputedStyle(e).color)).size)).toBeGreaterThan(1);
+    // The source is coloured as XML. The editor colours a little after it shows the text, so this waits for it.
+    await expect.poll(() => page.locator('.view-line span span').evaluateAll((s) => new Set(s.map((e) => getComputedStyle(e).color)).size)).toBeGreaterThan(1);
   });
 
   test('runs no script and asks for nothing', async ({ page }) => {

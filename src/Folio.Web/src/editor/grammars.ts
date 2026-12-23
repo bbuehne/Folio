@@ -212,4 +212,5 @@ export const FOLIO_GRAMMARS: readonly FolioGrammar[] = [
   { id: 'tsv', aliases: ['TSV', 'tsv'], extensions: ['.tsv'], conf: {} },
   { id: 'log', aliases: ['Log', 'log'], extensions: ['.log'], conf: {} },
   { id: 'jsonl', aliases: ['JSON Lines', 'jsonl', 'ndjson'], extensions: ['.jsonl', '.ndjson'], conf: jsonConf, language: jsonLanguage },
+  { id: 'ipynb', aliases: ['Jupyter Notebook', 'ipynb'], extensions: ['.ipynb'], conf: jsonConf, language: jsonLanguage },
 ];

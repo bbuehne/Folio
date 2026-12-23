@@ -1146,6 +1146,63 @@ public sealed record CommentsActivatedPayload
 }
 
 /// <summary>
+/// <c>image.show</c> (H-&gt;W event, M9, ADR 0875): the image file of the open document as it is on disk now. A document of an image file has no text (<c>doc.open</c> carries an empty one, language <c>image</c>); this says what to show. Sent after the document opened and whenever the file, its path or the content policy changed.
+/// </summary>
+public sealed record ImageShowPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The file name, for the picture's text alternative.
+    /// </summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>
+    /// Under the content policy's <c>resourceBase</c>, with a query that is another one for other content. Absent when <c>problem</c> is set.
+    /// </summary>
+    [JsonPropertyName("url")]
+    public string? Url { get; init; }
+
+    /// <summary>
+    /// What the content is, whatever the extension says: PNG, JPEG, GIF or WebP.
+    /// </summary>
+    [JsonPropertyName("format")]
+    public string? Format { get; init; }
+
+    /// <summary>
+    /// Pixels as the file's header says.
+    /// </summary>
+    [JsonPropertyName("width")]
+    public long? Width { get; init; }
+
+    [JsonPropertyName("height")]
+    public long? Height { get; init; }
+
+    /// <summary>
+    /// The size of the file.
+    /// </summary>
+    [JsonPropertyName("bytes")]
+    public required long Bytes { get; init; }
+
+    /// <summary>
+    /// The largest file Folio shows.
+    /// </summary>
+    [JsonPropertyName("maxBytes")]
+    public required long MaxBytes { get; init; }
+
+    /// <summary>
+    /// False when the end of the file is missing, most often because it is being written.
+    /// </summary>
+    [JsonPropertyName("complete")]
+    public required bool Complete { get; init; }
+
+    [JsonPropertyName("problem")]
+    public ImageProblem? Problem { get; init; }
+}
+
+/// <summary>
 /// <c>changeMarks.count</c> (W-&gt;H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none). Sent when the count changes, so the status bar can show it while marks are shown.
 /// </summary>
 public sealed record ChangeMarksCountPayload

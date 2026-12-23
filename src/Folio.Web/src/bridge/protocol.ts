@@ -773,6 +773,38 @@ export interface CommentsActivatedPayload {
 }
 
 /**
+ * Why an image file has no address to show it from (ADR 0875). `unreadable`: its first bytes are none of the formats Folio shows;
+ * `tooManyPixels`, `tooLarge`: above Folio's limits; `notServed`: its folder cannot be served to the page.
+ * @fallback "unreadable"
+ */
+export type ImageProblem = 'unreadable' | 'tooManyPixels' | 'tooLarge' | 'notServed';
+
+/**
+ * `image.show` (H->W event, M9, ADR 0875): the image file of the open document as it is on disk now. A document of an image file has no text
+ * (`doc.open` carries an empty one, language `image`); this says what to show. Sent after the document opened and whenever the
+ * file, its path or the content policy changed.
+ */
+export interface ImageShowPayload {
+  docId: string;
+  /** The file name, for the picture's text alternative. */
+  name: string;
+  /** Under the content policy's `resourceBase`, with a query that is another one for other content. Absent when `problem` is set. */
+  url?: string;
+  /** What the content is, whatever the extension says: PNG, JPEG, GIF or WebP. */
+  format?: string;
+  /** Pixels as the file's header says. */
+  width?: Int;
+  height?: Int;
+  /** The size of the file. */
+  bytes: Int;
+  /** The largest file Folio shows. */
+  maxBytes: Int;
+  /** False when the end of the file is missing, most often because it is being written. */
+  complete: boolean;
+  problem?: ImageProblem;
+}
+
+/**
  * `changeMarks.count` (W->H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none).
  * Sent when the count changes, so the status bar can show it while marks are shown.
  */
@@ -1403,6 +1435,12 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M9';
     payload: CommentsMarksPayload;
+  };
+  'image.show': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: ImageShowPayload;
   };
   'comments.activated': {
     kind: 'event';

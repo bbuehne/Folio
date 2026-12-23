@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+  <title>Review loop</title>
+  <rect x="20" y="70" width="110" height="60" rx="8" fill="#0969da"/>
+  <rect x="190" y="70" width="110" height="60" rx="8" fill="#1a7f37"/>
+  <path d="M135 100h45m-10-8 12 8-12 8" fill="none" stroke="#000" stroke-width="3"/>
+  <g fill="#fff" font-family="sans-serif" font-size="18" text-anchor="middle">
+    <text x="75" y="106">Agent</text>
+    <text x="245" y="106">Folio</text>
+  </g>
+</svg>

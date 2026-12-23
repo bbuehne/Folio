@@ -1127,6 +1127,67 @@ public sealed class CommentMarkKindJsonConverter : JsonConverter<CommentMarkKind
 }
 
 /// <summary>
+/// Why an image file has no address to show it from (ADR 0875). <c>unreadable</c>: its first bytes are none of the formats Folio shows; <c>tooManyPixels</c>, <c>tooLarge</c>: above Folio's limits; <c>notServed</c>: its folder cannot be served to the page.
+/// </summary>
+[JsonConverter(typeof(ImageProblemJsonConverter))]
+public enum ImageProblem
+{
+    /// <summary>Wire value <c>unreadable</c>.</summary>
+    Unreadable,
+    /// <summary>Wire value <c>tooManyPixels</c>.</summary>
+    TooManyPixels,
+    /// <summary>Wire value <c>tooLarge</c>.</summary>
+    TooLarge,
+    /// <summary>Wire value <c>notServed</c>.</summary>
+    NotServed,
+}
+
+/// <summary>Wire names of <see cref="ImageProblem"/>.</summary>
+public static class ImageProblemWire
+{
+    public static string ToWire(this ImageProblem value) => value switch
+    {
+        ImageProblem.Unreadable => "unreadable",
+        ImageProblem.TooManyPixels => "tooManyPixels",
+        ImageProblem.TooLarge => "tooLarge",
+        ImageProblem.NotServed => "notServed",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out ImageProblem value)
+    {
+        switch (wire)
+        {
+            case "unreadable": value = ImageProblem.Unreadable; return true;
+            case "tooManyPixels": value = ImageProblem.TooManyPixels; return true;
+            case "tooLarge": value = ImageProblem.TooLarge; return true;
+            case "notServed": value = ImageProblem.NotServed; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="ImageProblem"/> as its wire string. Unknown values read as <c>unreadable</c>.</summary>
+public sealed class ImageProblemJsonConverter : JsonConverter<ImageProblem>
+{
+    public override ImageProblem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("ImageProblem must be a JSON string.");
+        }
+
+        return ImageProblemWire.TryParse(reader.GetString(), out ImageProblem value) ? value : ImageProblem.Unreadable;
+    }
+
+    public override void Write(Utf8JsonWriter writer, ImageProblem value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
 /// </summary>
 [JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]

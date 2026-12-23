@@ -40,6 +40,7 @@ public sealed class RenderReportTests : IDisposable
     [InlineData("table.tsv")]
     [InlineData("run.log")]
     [InlineData("run.jsonl")]
+    [InlineData("a.ipynb")]
     public async Task Markdown_tables_and_logs_ask_the_page(string name)
     {
         DocumentTabViewModel tab = await OpenTabAsync(name, "a,b\n");

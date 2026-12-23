@@ -66,10 +66,10 @@ public sealed partial class DocumentTabViewModel
     /// True when "Save with Encoding" can run: no I/O running and the file does not have the read-only attribute. A document
     /// whose bytes could not be read as text qualifies: converting it is the explicit way out of read-only (ADR 0016, 0220).
     /// </summary>
-    public bool CanChangeEncoding => !_fileReadOnly && !_isBusy;
+    public bool CanChangeEncoding => IsText && !_fileReadOnly && !_isBusy;
 
-    /// <summary>True when "Reopen with Encoding" can run: the tab has a file to re-decode and no I/O is running.</summary>
-    public bool CanReopenWithEncoding => _filePath is not null && !_isBusy;
+    /// <summary>True when "Reopen with Encoding" can run: the tab has a text file to re-decode and no I/O is running.</summary>
+    public bool CanReopenWithEncoding => IsText && _filePath is not null && !_isBusy;
 
     internal void SetRenderState(TabRenderState state)
     {
@@ -395,6 +395,13 @@ public sealed partial class DocumentTabViewModel
         _wordCountCts?.Cancel();
         _wordCountCts?.Dispose();
         _wordCountCts = null;
+        if (!IsText)
+        {
+            SetWordCount(null);
+            _wordCountTask = Task.CompletedTask;
+            return;
+        }
+
         string text = _document.Text;
         if (text.Length <= SyncWordCountChars)
         {
@@ -429,7 +436,7 @@ public sealed partial class DocumentTabViewModel
         }
     }
 
-    private void SetWordCount(int count)
+    private void SetWordCount(int? count)
     {
         if (_wordCount != count)
         {

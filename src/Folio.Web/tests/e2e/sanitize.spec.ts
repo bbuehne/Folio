@@ -8,12 +8,23 @@
 import { expect, test } from '@playwright/test';
 import type { ContentPolicy, DocOpenPayload } from '../../src/bridge/protocol';
 import { XSS_CORPUS } from '../unit/render/xssCorpus';
+import { isOwnAttribute, NOTEBOOK_XSS_CORPUS } from '../unit/render/xssCorpusNotebook';
 import { violations, type CheckedElement } from '../unit/render/xssChecks';
 import { openEditorPage, waitRendered } from './harness';
 
 const POLICY: ContentPolicy = { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: false };
 
-test('no case of the XSS corpus runs, navigates, loads or survives in the shown DOM', async ({ page, context }) => {
+interface Case {
+  readonly name: string;
+  readonly content: string;
+}
+
+const CORPORA: readonly (readonly [string, string, readonly Case[]])[] = [
+  ['XSS corpus', 'markdown', XSS_CORPUS.map((c) => ({ name: c.name, content: c.markdown }))],
+  ['corpus of hostile notebooks', 'ipynb', NOTEBOOK_XSS_CORPUS.map((c) => ({ name: c.name, content: c.notebook }))], // ADR 0875
+];
+
+for (const [title, languageId, cases] of CORPORA) test(`no case of the ${title} runs, navigates, loads or survives in the shown DOM`, async ({ page, context }) => {
   test.setTimeout(180_000);
   const env = await openEditorPage(page, { answers: { 'link.open': { result: { opened: false, outcome: 'refused' } } } });
   const url = page.url();
@@ -22,10 +33,10 @@ test('no case of the XSS corpus runs, navigates, loads or survives in the shown 
   const failures: string[] = [];
 
   let seq = 0;
-  for (const c of XSS_CORPUS) {
+  for (const c of cases) {
     seq++;
     const payload: DocOpenPayload = {
-      docId: `d${String(seq)}`, displayName: 'xss.md', languageId: 'markdown', newLineEol: 'lf', content: c.markdown, version: 1, readOnly: false, contentPolicy: POLICY,
+      docId: `d${String(seq)}`, displayName: 'xss', languageId, newLineEol: 'lf', content: c.content, version: 1, readOnly: false, contentPolicy: POLICY,
     };
     await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
     await page.evaluate((d) => window.__folioHost.emit('view.setMode', { docId: d, mode: 'rendered' }), payload.docId);
@@ -60,7 +71,8 @@ test('no case of the XSS corpus runs, navigates, loads or survives in the shown 
       return [...content.children].map(convert);
     });
 
-    for (const v of violations(shown, POLICY)) failures.push(`${c.name}: ${v}`);
+    const own = (el: CheckedElement): CheckedElement => ({ ...el, attrs: el.attrs.filter(([n, v]) => !isOwnAttribute(n, v)), children: el.children.map(own) });
+    for (const v of violations(languageId === 'ipynb' ? shown.map(own) : shown, POLICY)) failures.push(`${c.name}: ${v}`);
   }
 
   // Let any timer or late handler fire before the verdict (a turn of the event loop, then a frame).

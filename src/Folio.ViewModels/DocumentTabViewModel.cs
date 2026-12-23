@@ -182,7 +182,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         _baselineUnknown = document.Disk is not null && baselineUnknown;
         _untitledNumber = document.Disk is null ? untitledNumber : null;
         _filePath = document.Disk?.Path;
-        _format = _filePath is null ? FormatInfo.Untitled : FormatInfo.FromPath(_filePath);
+        _format = _filePath is null ? FormatInfo.Untitled : FormatInfo.Of(document, _filePath);
         if (!_format.AvailableViewModes.Contains(viewMode))
         {
             throw new ArgumentException($"View mode {viewMode} is not available for {_format.DisplayName}.", nameof(viewMode));
@@ -210,7 +210,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// dirty until it is saved or reverted, because nothing shows the buffer equals the file
     /// (<see cref="IsBaselineUnknown"/>).</item>
     /// </list>
-    /// A view mode the format does not offer falls back to <see cref="ViewMode.Raw"/>.
+    /// A view mode the format does not offer falls back to <see cref="FormatInfo.NearestViewMode"/>.
     /// </summary>
     /// <param name="document">The restored buffer.</param>
     /// <param name="diskBaseline">The file as currently on disk; ignored for untitled documents.</param>
@@ -227,12 +227,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         ViewMode viewMode)
     {
         ArgumentNullException.ThrowIfNull(document);
-        FormatInfo format = document.Disk is null ? FormatInfo.Untitled : FormatInfo.FromPath(document.Disk.Path);
-        ViewMode mode = format.AvailableViewModes.Contains(viewMode) ? viewMode : ViewMode.Raw;
+        FormatInfo format = document.Disk is null ? FormatInfo.Untitled : FormatInfo.Of(document, document.Disk.Path);
+        ViewMode mode = format.NearestViewMode(viewMode);
         return new DocumentTabViewModel(document, diskBaseline, baselineUnknown: diskBaseline is null, dialogs, untitledNumber, mode, id);
     }
 
-    /// <summary>Recreates a clean file tab from session restore with its saved id and view mode (unavailable modes fall back to Raw).</summary>
+    /// <summary>Recreates a clean file tab from session restore with its saved id and view mode (unavailable modes fall back to <see cref="FormatInfo.NearestViewMode"/>).</summary>
     public static DocumentTabViewModel CreateRestoredClean(TextDocument loaded, IDialogService dialogs, Guid? id, ViewMode viewMode)
     {
         ArgumentNullException.ThrowIfNull(loaded);
@@ -241,7 +241,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             throw new ArgumentException("A clean restored tab needs a document loaded from a file.", nameof(loaded));
         }
 
-        ViewMode mode = FormatInfo.FromPath(loaded.Disk.Path).AvailableViewModes.Contains(viewMode) ? viewMode : ViewMode.Raw;
+        ViewMode mode = FormatInfo.Of(loaded, loaded.Disk.Path).NearestViewMode(viewMode);
         return new DocumentTabViewModel(loaded, loaded, baselineUnknown: false, dialogs, untitledNumber: null, mode, id);
     }
 
@@ -352,6 +352,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     public ReadOnlyReason ReadOnlyReason => _readOnlyReason;
 
     /// <summary>
+    /// False for a picture (ADR 0875). Such a tab has nothing to edit, save, search, compare, comment on or encode: every command that
+    /// works on text is off. Raised together with <see cref="Format"/>.
+    /// </summary>
+    public bool IsText => _document.IsText;
+
+    /// <summary>
     /// True when the file on disk has the read-only attribute (ADR 0180). Unlike <see cref="ReadOnlyReason"/> this is a
     /// property of the file, not of the text, so Save As stays available and the state follows the file
     /// (<see cref="RefreshFileAttributesAsync"/>).
@@ -384,6 +390,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         ReadOnlyReason.None => _fileReadOnly
             ? _appOwnedReadOnlyMessage ?? "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy."
             : null,
+        ReadOnlyReason.NotText => null, // nobody expects to type into a picture
         ReadOnlyReason.InvalidEncodedData => "This file contains bytes Folio cannot read as text; editing is disabled so they are not changed.",
         ReadOnlyReason.NotRoundTrippable => "This file contains bytes Folio cannot preserve; editing is disabled.",
         _ => "This file is read-only.",
@@ -838,6 +845,15 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 return false;
             }
 
+            // Text under a picture's name would open as a broken picture from then on (ADR 0875).
+            if (RasterImage.IsRasterPath(target))
+            {
+                await _dialogs.ShowErrorAsync(
+                    $"Could not save \"{_title}\"",
+                    $"\"{Path.GetFileName(target)}\" is the name of an image file, and this document is text. Save it under another name. Nothing was written.").ConfigureAwait(true);
+                return false;
+            }
+
             // Two tabs must never show one file (ADR 0063 amendment): refuse and show the tab that has it.
             if (OtherTabLocator is { } locate
                 && WindowViewModel.IdentityOf(target) is { } identity
@@ -993,12 +1009,8 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         if (cause == DocumentChangeCause.SavedAs && saved.Disk is not null)
         {
             _filePath = saved.Disk.Path;
-            _format = FormatInfo.FromPath(_filePath);
-            if (!_format.AvailableViewModes.Contains(_viewMode))
-            {
-                _viewMode = ViewMode.Raw; // The new format has no rendered view.
-            }
-
+            _format = FormatInfo.Of(saved, _filePath);
+            _viewMode = _format.NearestViewMode(_viewMode);
             _title = ComputeTitle();
             OnPropertyChanged(nameof(FilePath));
             OnPropertyChanged(nameof(TabToolTip));
@@ -1039,6 +1051,23 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         ClearWhatChangedText();
         TextDocument previous = _document;
         _document = next;
+        if (previous.IsText != next.IsText)
+        {
+            // The file was renamed to or from an image's name, and is now read as what the name says (ADR 0875).
+            _format = _filePath is null ? _format : FormatInfo.Of(next, _filePath);
+            _viewMode = _format.NearestViewMode(_viewMode);
+            foreach (string property in new[]
+            {
+                nameof(IsText), nameof(Format), nameof(AvailableViewModes), nameof(ViewMode), nameof(CanFind),
+                nameof(CanChangeEncoding), nameof(CanReopenWithEncoding),
+            })
+            {
+                OnPropertyChanged(property);
+            }
+
+            ScheduleWordCount();
+        }
+
         RefreshDerived();
         if (!ReferenceEquals(previous.Text, next.Text))
         {
@@ -1081,8 +1110,8 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             OnPropertyChanged(nameof(ReplaceUnavailableReason));
         }
 
-        SetProperty(ref _encodingDisplay, _document.Encoding.DisplayName, nameof(EncodingDisplay));
-        SetProperty(ref _lineEndingDisplay, DescribeLineEndings(_document), nameof(LineEndingDisplay));
+        SetProperty(ref _encodingDisplay, IsText ? _document.Encoding.DisplayName : string.Empty, nameof(EncodingDisplay));
+        SetProperty(ref _lineEndingDisplay, IsText ? DescribeLineEndings(_document) : string.Empty, nameof(LineEndingDisplay));
     }
 
     private void SetBusy(bool busy)

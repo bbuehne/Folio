@@ -290,6 +290,31 @@
       "name": "log-split",
       "files": [ { "path": "../../fixtures/data/sample.jsonl" } ],
       "viewMode": "split"
+    },
+    {
+      // The notebook view (folio-d64.9, ADR 0875): Markdown, code with its count, and the outputs, with what was left out in words.
+      "name": "notebook-rendered",
+      "files": [ { "path": "../../fixtures/data/sample.ipynb" } ],
+      "viewMode": "rendered",
+      "height": 1000
+    },
+    {
+      // Split: the JSON beside the cells.
+      "name": "notebook-split",
+      "files": [ { "path": "../../fixtures/data/sample.ipynb" } ],
+      "viewMode": "split"
+    },
+    {
+      // An image file (ADR 0875): sizes, Fit and zoom, and the squares behind the transparent parts. No encoding or line ending in the status bar.
+      "name": "image-png",
+      "files": [ { "path": "../../fixtures/images/picture.png" } ],
+      "viewMode": "rendered"
+    },
+    {
+      // An SVG document: the source beside the drawing.
+      "name": "image-svg-split",
+      "files": [ { "path": "../../fixtures/images/drawing.svg" } ],
+      "viewMode": "split"
     }
   ]
 }

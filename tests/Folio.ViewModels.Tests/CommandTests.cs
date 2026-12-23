@@ -547,6 +547,7 @@ public sealed class CommandTests
         Assert.Equal((FormatKind.Log, "log", ".log"), Log("run.LOG"));
         Assert.Equal((FormatKind.Log, "jsonl", ".jsonl"), Log("run.jsonl"));
         Assert.Equal((FormatKind.Log, "jsonl", ".jsonl"), Log("run.ndjson"));
+        Assert.Equal((FormatKind.Notebook, "ipynb", ".ipynb"), Log("Analysis.IPYNB"));
         Assert.Equal(FormatKind.Text, FormatInfo.FromPath("a.weird").Kind);
         Assert.Equal(FormatKind.Text, FormatInfo.FromPath(null).Kind);
         Assert.Equal(".md", FormatInfo.Untitled.DefaultExtension);

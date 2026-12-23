@@ -54,8 +54,8 @@ export function singleStatus(kind: 'rendered' | 'text', languageId: string): str
   return 'Read-only text';
 }
 
-/** Formats that have a rendered view in the page (the preview's own: Markdown, the CSV/TSV table and the log view). */
+/** Formats that have a rendered view in the page (the preview's own: Markdown, notebooks, the CSV/TSV table and the log view). */
 export function hasPageRenderedView(languageId: string): boolean {
   const language = languageId.trim().toLowerCase();
-  return language === 'markdown' || language === 'csv' || language === 'tsv' || logKindOf(language) !== undefined;
+  return language === 'markdown' || language === 'csv' || language === 'tsv' || language === 'ipynb' || logKindOf(language) !== undefined;
 }

@@ -123,7 +123,7 @@ public sealed class HistoryCapture : IDisposable
     {
         try
         {
-            if (load is not { Status: DocumentLoadStatus.Loaded, Disk: { } disk, Bytes: { } bytes })
+            if (load is not { Status: DocumentLoadStatus.Loaded, Document.IsText: true, Disk: { } disk, Bytes: { } bytes })
             {
                 return false;
             }
@@ -242,6 +242,11 @@ public sealed class HistoryCapture : IDisposable
     /// </summary>
     public bool External(FileChange change, bool appendOnly)
     {
+        if (change is { Path: { } file } && RasterImage.IsRasterPath(file))
+        {
+            return false; // a picture has no versions to read or compare, and would fill the store (ADR 0875)
+        }
+
         if (change is null || (!appendOnly && !HasAppendState()))
         {
             return RecordExternal(change!); // the usual case; RecordExternal never throws, also not for null

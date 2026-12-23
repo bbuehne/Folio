@@ -9,6 +9,7 @@ import { buildNode } from '../../../src/render/patch';
 import { MarkdownRenderer } from '../../../src/render/renderer';
 import { fromDom, violations } from './xssChecks';
 import { XSS_CORPUS } from './xssCorpus';
+import { isOwnAttribute, NOTEBOOK_XSS_CORPUS } from './xssCorpusNotebook';
 
 const BASE = 'https://doc-0123456789abcdef.folio.invalid/';
 const el = (tag: string, attrs: [string, string][], children: LightNode[] = []): LightNode => ({ t: 'e', tag, attrs, children });
@@ -111,6 +112,18 @@ describe('XSS corpus through the whole pipeline (worker + page)', () => {
         const root = mount(r.blocks.flatMap((b) => (b.node === undefined ? [] : [b.node])), policy);
         expect(violations(fromDom(root), policy), c.name).toEqual([]);
         expect(root.querySelector('script, iframe, svg, math, form, object, embed, base, meta, link, style'), c.name).toBeNull(); // no corpus formula draws SVG
+      }
+    });
+
+    it(`leaves nothing executable of a notebook (${policy.remoteAllowed ? 'remote allowed' : 'nothing allowed'})`, async () => {
+      const renderer = new MarkdownRenderer();
+      for (const c of NOTEBOOK_XSS_CORPUS) {
+        const r = await renderer.renderAsync({ id: 1, text: c.notebook, format: 'notebook', baseId: null, policy });
+        const root = mount(r.blocks.flatMap((b) => (b.node === undefined ? [] : [b.node])), policy);
+        expect(root.childElementCount, c.name).toBeGreaterThan(0);
+        for (const e of root.querySelectorAll('*')) for (const n of e.getAttributeNames()) if (isOwnAttribute(n, e.getAttribute(n) ?? '')) e.removeAttribute(n);
+        expect(violations(fromDom(root), policy), c.name).toEqual([]);
+        expect(root.querySelector('script, iframe, svg, math, form, object, embed, base, meta, link, style'), c.name).toBeNull();
       }
     });
   }

@@ -576,6 +576,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _sentLanguageId = _tab.Format.LanguageId;
         _documentOpen = false;
         _pageDocument = document;
+        _sentImage = null;
         _commentMarksSent = false; // the page drops the marks with the document it replaces (ADR 0869)
         _opensSinceHello++;
         SignalRender();
@@ -677,6 +678,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
                 {
                     _log.LogDebug("Could not send content.policy to the editor of {Title}: {Message}", _tab.Title, e.Message);
                 }
+
+                SendImage(); // the file has another address in another folder
             }
         }
     }
@@ -906,6 +909,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             Send(BridgeMessages.ContentPolicy, new ContentPolicyPayload { DocId = DocId, Policy = policy.ToWire() });
         }
+
+        SendImage();
     }
 
     // ---- Page -> Core -----------------------------------------------------------------------------
@@ -1008,6 +1013,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _pageZoom = Folio.Core.Settings.ZoomLevels.Normalize(payload.State.Zoom);
         bool follows = Folio.Core.Settings.ZoomLevels.Same(_pageZoom, _tab.DefaultZoom);
         var next = EditorViewStates.WithContentZoom(EditorViewStates.ToTabViewState(payload.State, _tab.ViewState), follows ? null : _pageZoom);
+        if (!_tab.IsText)
+        {
+            next = next with { CaretLine = null, CaretColumn = null }; // a picture has no caret for the status bar to show
+        }
+
         if (!EditorViewStates.SameEditorState(next, _tab.ViewState))
         {
             _tab.ViewState = next;
@@ -1416,6 +1426,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             SendSaved(e);
         }
+        else if (e.Previous.IsText != e.Current.IsText)
+        {
+            SendFormatChanged(); // read again under a name that says it is a picture, or no longer one (ADR 0875)
+        }
         else if (e.Cause == DocumentChangeCause.Moved)
         {
             // Renamed in the workspace tree (ADR 0524): nothing was saved, but the extension, and so the language and the
@@ -1442,6 +1456,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         // Change Line Endings (and a revert or reopen that finds another dominant ending): the lines are the page's lines
         // already, only the model's EOL follows (ADR 0221).
         SendEolIfChanged(pageHad, e.Current);
+        SendImage();
     }
 
     private void SendSaved(DocumentChangedEventArgs e)

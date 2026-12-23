@@ -194,19 +194,20 @@ public sealed class WorkspaceViewModelTests : IDisposable
     {
         Write("notes.md");
         Write(".env");
-        Write("photo.png");
+        Write("photo.png"); // supported since ADR 0875
+        Write("setup.exe");
 
         WorkspaceViewModel workspace = await OpenAsync();
-        Assert.Equal(["notes.md", "photo.png"], Names(workspace.Items));
+        Assert.Equal(["notes.md", "photo.png", "setup.exe"], Names(workspace.Items));
 
         workspace.ShowHidden = true;
         await workspace.WhenIdleAsync(Ct);
-        Assert.Equal([".env", "notes.md", "photo.png"], Names(workspace.Items));
+        Assert.Equal([".env", "notes.md", "photo.png", "setup.exe"], Names(workspace.Items));
         Assert.True(workspace.Items[0].IsHidden);
 
         workspace.ShowSupportedOnly = true;
         await workspace.WhenIdleAsync(Ct);
-        Assert.Equal(["notes.md"], Names(workspace.Items));
+        Assert.Equal(["notes.md", "photo.png"], Names(workspace.Items));
     }
 
     [Fact]

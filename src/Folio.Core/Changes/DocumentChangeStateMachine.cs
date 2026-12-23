@@ -376,7 +376,7 @@ public sealed class DocumentChangeStateMachine
             SetNotice(
                 new ExternalChangeNotice(
                     ExternalChangeKind.Deleted,
-                    ExternalChangeActions.KeepOpenAsUnsaved | ExternalChangeActions.Close,
+                    (buffer.Document.IsText ? ExternalChangeActions.KeepOpenAsUnsaved : 0) | ExternalChangeActions.Close, // a picture cannot be saved (ADR 0875)
                     null,
                     _renamedTo is { } to ? $"\"{name}\" was renamed to \"{System.IO.Path.GetFileName(to)}\"." : $"\"{name}\" was deleted.",
                     _renamedTo,
@@ -574,7 +574,7 @@ public sealed class DocumentChangeStateMachine
 
         return new ExternalChangeNotice(
             clean ? ExternalChangeKind.ChangedOnDisk : ExternalChangeKind.Diverged,
-            ExternalChangeActions.Reload | ExternalChangeActions.ShowChanges | ExternalChangeActions.KeepMine,
+            ExternalChangeActions.Reload | ExternalChangeActions.KeepMine | (disk.IsText && buffer.Document.IsText ? ExternalChangeActions.ShowChanges : 0),
             content,
             detail,
             null,

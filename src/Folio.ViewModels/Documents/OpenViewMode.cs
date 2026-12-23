@@ -21,7 +21,8 @@ public static class OpenViewMode
     /// The view for a newly opened file:
     /// <list type="bullet">
     /// <item>a format without a rendered view (plain text, code, LaTeX) is raw, whatever the setting says;</item>
-    /// <item>a Markdown, CSV/TSV or log document larger than the preview limit (<c>largeFile.previewThresholdBytes</c>, SPEC 5.10) is raw:
+    /// <item>a raster image is rendered: it has no other view (ADR 0875);</item>
+    /// <item>a Markdown, CSV/TSV, log, notebook or SVG document larger than the preview limit (<c>largeFile.previewThresholdBytes</c>, SPEC 5.10) is raw:
     /// its preview pane would only say the preview is off, so Rendered would show nothing and Split half a notice;</item>
     /// <item>an HTML page larger than the same limit is raw too (folio-8gx.1, ADR 0804): its isolated view has no limit of
     /// its own, but a 50 MB page took 21 s and about 4 GB in the WebView2 processes to draw. Choosing Rendered still
@@ -38,17 +39,12 @@ public static class OpenViewMode
         ArgumentNullException.ThrowIfNull(format);
         ArgumentNullException.ThrowIfNull(text);
         ViewMode mode = From(preferred);
-        if (mode == ViewMode.Raw || !format.AvailableViewModes.Contains(mode))
+        if (mode != ViewMode.Raw && ExceedsPreviewLimit(text, previewThresholdBytes))
         {
-            return ViewMode.Raw;
+            mode = ViewMode.Raw;
         }
 
-        if (ExceedsPreviewLimit(text, previewThresholdBytes))
-        {
-            return ViewMode.Raw;
-        }
-
-        return mode;
+        return format.NearestViewMode(mode);
     }
 
     /// <summary>True when the UTF-8 size of <paramref name="text"/> is above <paramref name="thresholdBytes"/> (the page's rule, ADR 0215).</summary>

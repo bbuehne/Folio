@@ -7,6 +7,8 @@
 import type { Root as HastRoot } from 'hast';
 import type { ContentPolicy } from '../bridge/protocol';
 import { parse, toHast } from '../markdown';
+import { readNotebook } from '../notebook/model';
+import { renderNotebook } from '../notebook/render';
 import { type AsyncBlockCounts, AsyncBlockStage } from './asyncBlocks';
 import { type Block, toBlocks } from './blocks';
 import { sanitizePreviewTree, type SanitizeCounts } from './sanitize';
@@ -17,6 +19,8 @@ export interface RenderRequest {
   /** Render id, increasing per page. The worker answers each id once, in order. */
   readonly id: number;
   readonly text: string;
+  /** What `text` is (ADR 0875). Absent: Markdown. */
+  readonly format?: 'notebook';
   /**
    * The id of the result the page shows now, or null. When the worker still knows that result's
    * block keys, blocks with those keys are sent without their node (the page reuses its own).
@@ -47,6 +51,8 @@ export interface RenderResponse {
    */
   readonly blockErrors?: number;
   readonly asyncBlocks?: AsyncBlockCounts;
+  /** The text cannot be read as a notebook now, and why (ADR 0875); `blocks` is then empty. */
+  readonly unreadable?: string;
   /** Set when rendering failed; `blocks` is then empty. */
   readonly error?: string;
 }
@@ -76,6 +82,9 @@ interface Built {
   readonly hastMs: number;
   readonly remoteBlocked: number;
 }
+
+/** A notebook that cannot be read: an answer, not a failure. */
+class UnreadableError extends Error {}
 
 export class MarkdownRenderer {
   readonly #history = new Map<number, ReadonlySet<string>>();
@@ -122,10 +131,20 @@ export class MarkdownRenderer {
 
   #build(request: RenderRequest, t0: number): Built {
     const lineCount = countLines(request.text);
+    if (request.format === 'notebook') return this.#buildNotebook(request, lineCount, t0);
     const { tree } = parse(request.text);
     const t1 = this.#now();
     const counts: SanitizeCounts = { remoteBlocked: 0, remoteLoaded: 0 };
     const hast = sanitizePreviewTree(toHast(tree, { rawHtml: 'keep', sourcePositions: false }), request.text, request.policy ?? NO_CONTENT, counts);
+    return { hast, lineCount, t0, parseMs: t1 - t0, hastMs: this.#now() - t1, remoteBlocked: counts.remoteBlocked };
+  }
+
+  #buildNotebook(request: RenderRequest, lineCount: number, t0: number): Built {
+    const notebook = readNotebook(request.text);
+    const t1 = this.#now();
+    if ('reason' in notebook) throw new UnreadableError(notebook.reason);
+    const counts: SanitizeCounts = { remoteBlocked: 0, remoteLoaded: 0 };
+    const hast = renderNotebook(notebook, request.policy ?? NO_CONTENT, counts);
     return { hast, lineCount, t0, parseMs: t1 - t0, hastMs: this.#now() - t1, remoteBlocked: counts.remoteBlocked };
   }
 
@@ -162,7 +181,7 @@ export class MarkdownRenderer {
       hastMs: 0,
       blocksMs: 0,
       remoteBlocked: 0,
-      error: e instanceof Error ? e.message : String(e),
+      ...(e instanceof UnreadableError ? { unreadable: e.message } : { error: e instanceof Error ? e.message : String(e) }),
     };
   }
 

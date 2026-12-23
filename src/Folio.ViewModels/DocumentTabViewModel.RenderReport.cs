@@ -32,7 +32,7 @@ public sealed partial class DocumentTabViewModel
     {
         FormatKind.Html => Task.FromResult(RenderReports.Isolated()),
         FormatKind.LaTeX => Task.FromResult(RenderReports.IsolatedLatex()),
-        FormatKind.Markdown or FormatKind.DelimitedText or FormatKind.Log => PageLink is { } page
+        FormatKind.Markdown or FormatKind.DelimitedText or FormatKind.Log or FormatKind.Notebook or FormatKind.Image or FormatKind.Svg => PageLink is { } page
             ? page.RenderReportAsync(cancellationToken)
             : Task.FromResult(RenderReports.Unavailable("The editor page is not loaded yet.")),
         _ => Task.FromResult(RenderReports.None($"{_format.DisplayName} files have no rendered view in Folio.")),

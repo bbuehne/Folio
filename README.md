@@ -47,7 +47,7 @@ Most editors handle that badly. They ask "file changed, reload?" and lose your c
 
 **HTML.** HTML files render in a separate, isolated WebView2 that has no connection to Folio. Scripts run by default. You can turn them off per document or for everything.
 
-**CSV and TSV** open as a sortable table. **Logs** (`.log`, `.jsonl`) open as rows that follow the end of the file, with filters for text, level and JSON fields. **Text, code and data files** open in the editor.
+**CSV and TSV** open as a sortable table. **Logs** (`.log`, `.jsonl`) open as rows that follow the end of the file, with filters for text, level and JSON fields. **Jupyter notebooks** (`.ipynb`) open as cells with their outputs; nothing in them is run. **Images** (PNG, JPEG, GIF, WebP, SVG) open with their size and zoom, and update when the file is written again. **Text, code and data files** open in the editor.
 
 **Editing.** The Monaco editor (the one in VS Code): find and replace with regular expressions, multiple cursors, word wrap, minimap. For Markdown: Ctrl+B, Ctrl+I, Ctrl+K, paste an image from the clipboard, and a table formatter.
 

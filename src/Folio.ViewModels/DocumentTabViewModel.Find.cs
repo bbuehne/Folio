@@ -23,8 +23,8 @@ public sealed partial class DocumentTabViewModel
     /// <summary>Raised when a find command targets an HTML tab's isolated rendered view. <see cref="Editor.HtmlPreviewSession"/> handles it.</summary>
     public event EventHandler<HtmlFindEventArgs>? HtmlFindRequested;
 
-    /// <summary>True when Find, Find Next and Find Previous can run: every open document has an editor that can search.</summary>
-    public bool CanFind => true;
+    /// <summary>True when Find, Find Next and Find Previous can run: every open document but a picture has an editor that can search.</summary>
+    public bool CanFind => IsText;
 
     /// <summary>True when Replace can run: the document can be edited (not read-only, ADR 0016, 0180).</summary>
     public bool CanReplace => !IsReadOnly;

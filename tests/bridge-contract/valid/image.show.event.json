@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "h-123",
+  "kind": "event",
+  "type": "image.show",
+  "payload": {
+    "docId": "d-7f3a",
+    "name": "shot.png",
+    "url": "https://doc-0123456789abcdef.folio.invalid/shot.png?v=9f86d081884c7d65",
+    "format": "PNG",
+    "width": 1920,
+    "height": 1080,
+    "bytes": 48213,
+    "maxBytes": 67108864,
+    "complete": true
+  }
+}

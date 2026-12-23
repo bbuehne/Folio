@@ -76,6 +76,11 @@ public sealed partial class DocumentTabViewModel
     /// </summary>
     public bool CanRunEdit(EditCommand command)
     {
+        if (!IsText)
+        {
+            return false;
+        }
+
         switch (EditView)
         {
             case EditView.HtmlView:

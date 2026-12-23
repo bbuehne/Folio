@@ -29,7 +29,7 @@
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
-import type { CommentMark, CommentPassageNone, ContentPolicy, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
+import type { CommentMark, CommentPassageNone, ContentPolicy, ImageShowPayload, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
 import { intersectsLines } from '../editor/changedRegions';
 import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
 import type { DocumentObserver } from '../editor/session';
@@ -46,9 +46,11 @@ import { TableView } from '../csv/tableView';
 import { emptyResponse, type TableBackend, type TableResponse } from '../csv/table';
 import { logKindOf, type LogKind } from '../log/logIndex';
 import { LogView, type PreparedLog } from '../log/logView';
+import { type ImageSource, ImageView, type ImageZoom } from '../image/imageView';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
-import { NO_CONTENT } from './urlPolicy';
+import { NO_CONTENT, resourceBaseOf } from './urlPolicy';
+import { captureCellPlace, type CellPlace, openedParts, reopenParts, topOfPlace } from '../notebook/place';
 import { type ImageFailed, MAX_PROBLEM_TEXT, MAX_PROBLEMS, scanRenderProblems } from './renderReport';
 
 /** Core's default for `largeFile.previewThresholdBytes` (5 MiB), used until the host sends one. */
@@ -148,6 +150,10 @@ export interface PreviewOptions {
    */
   readonly reportTaskClick?: (message: string) => void;
   /**
+   * The tab's zoom, for a picture's own size (ADR 0875). Without it a picture has a zoom of its own.
+   */
+  readonly zoom?: ImageZoom;
+  /**
    * Time slicing of large patches (folio-8gx.8, ADR 0807). Defaults: {@link SLICE_BUDGET_MS} of work per slice,
    * `performance.now`, and {@link yieldToHost} (an ordinary-priority task) between slices. `false` patches in one task,
    * as before folio-8gx.8.
@@ -211,6 +217,8 @@ interface ScrollAnchor {
   readonly offsetWithin: number;
   readonly line: number;
   readonly atTop: boolean;
+  /** For a notebook: the part of the cell at the top, to find it again when the cell itself is drawn anew. */
+  readonly cell?: CellPlace;
 }
 
 /** A block whose data file changed is drawn again after these waits when that fails: the file may be half written, or being replaced. */
@@ -248,6 +256,17 @@ export function exceedsUtf8Bytes(text: string, limit: number): boolean {
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
   return `${String(Math.round(bytes / 1024))} KB`;
+}
+
+/** What the pane shows its document as. */
+type PaneKind = 'markdown' | 'table' | 'log' | 'image';
+
+/** What the blocks of the pane are drawn from: Markdown, or a notebook (ADR 0875). They are blocks of the same kind, patched the same way. */
+type BlockSource = 'markdown' | 'ipynb';
+
+function blockSourceOf(languageId: string): BlockSource | undefined {
+  const id = languageId.trim().toLowerCase();
+  return id === 'markdown' || id === 'ipynb' ? id : undefined;
 }
 
 /** The async blocks' result, held back until the images still loading have settled too (ARCHITECTURE 10.1). */
@@ -302,8 +321,13 @@ export class LivePreview {
    * is patched in (folio-6e8).
    */
   #mountedText: Shown | undefined;
-  /** What the pane shows: Markdown blocks, the CSV/TSV table or the rows of a log (ADR 0874). */
-  #kind: 'markdown' | 'table' | 'log' | undefined;
+  /** What the pane shows: Markdown (or notebook) blocks, the CSV/TSV table or the rows of a log (ADR 0874). */
+  #kind: PaneKind | undefined;
+  readonly #image: ImageView;
+  /** The image file of the open document, as the host said last (`image.show`). */
+  #imageFile: ImageShowPayload | undefined;
+  /** What the mounted blocks were drawn from; undefined while there are none. */
+  #blockSource: BlockSource | undefined;
   /**
    * Bumped by every change that alters what a render of the same text shows: the table view options, the document's
    * language, the preview threshold, a refused task toggle (folio-8gx.13). A render that started under an older epoch
@@ -440,6 +464,9 @@ export class LivePreview {
       this.#log.dispose();
     });
 
+    this.#image = new ImageView(doc, options.zoom);
+    this.#root.append(this.#image.element);
+
     const previewSurface: ScrollSurface = {
       scrollTop: () => this.#root.scrollTop,
       maxScrollTop: () => Math.max(0, this.#root.scrollHeight - this.#root.clientHeight),
@@ -493,6 +520,7 @@ export class LivePreview {
       const observer = new ResizeObserver(() => {
         this.#map = undefined;
         if (this.#kind === 'log') this.#log.relayout();
+        if (this.#kind === 'image') this.#image.layout();
         this.#commentLayer.layout(); // the pane, the zoom, a picture or a diagram changed where the blocks are
       });
       observer.observe(this.#root);
@@ -513,6 +541,11 @@ export class LivePreview {
   /** The log view, while the pane shows one: it has its own find (the filter), selection and Select All. */
   get log(): LogView | undefined {
     return this.#kind === 'log' ? this.#log : undefined;
+  }
+
+  /** The picture view, while the pane shows one: it scrolls by itself, so it takes the focus. */
+  get image(): ImageView | undefined {
+    return this.#kind === 'image' ? this.#image : undefined;
   }
 
   get lastRender(): PreviewRenderInfo | undefined {
@@ -615,7 +648,7 @@ export class LivePreview {
     const doc = this.#doc;
     if (doc === undefined || !this.#visible()) return { none: 'notSupported' };
     if (this.#applying !== undefined || !this.#isCurrent()) return { none: 'pending' };
-    if (this.#kind !== 'markdown') return { none: 'notSupported' };
+    if (this.#kind !== 'markdown' || this.#blockSource !== 'markdown') return { none: 'notSupported' };
     if (range === undefined || range.collapsed || !range.intersectsNode(this.#content)) return { none: 'noSelection' };
     return sourceLinesOf(this.#content, range) ?? { none: range.toString().trim() === '' ? 'noSelection' : 'noSource' };
   }
@@ -655,6 +688,20 @@ export class LivePreview {
     }
 
     return true;
+  }
+
+  /** `image.show`: what to show of the document's image file. A file that did not change costs nothing: its address is the same. */
+  setImage(file: ImageShowPayload): void {
+    this.#imageFile = file;
+    if (this.#doc?.docId !== file.docId) return;
+    this.#renderOptionsChanged();
+    this.#dirtySince ??= this.#now();
+    this.#refresh(0);
+  }
+
+  /** The content zoom changed. Everything else follows it by CSS. */
+  zoomChanged(): void {
+    if (this.#kind === 'image') this.#image.layout();
   }
 
   /** The document's language changed (`doc.setOptions`, Save As). */
@@ -872,9 +919,14 @@ export class LivePreview {
     const version = shown === undefined ? {} : { version: shown.version };
     if (!this.#visible()) return { state: 'hidden', ...version, ...base, problems: [], problemsOmitted: 0 };
     const pending = this.#doc?.docId !== docId || !this.#isCurrent() || this.#settling !== undefined || this.#refreshing > 0;
+    const failure = this.#renderFailure;
+    if (this.#kind === 'image' && failure !== undefined) {
+      const notice = failure.slice(0, MAX_PROBLEM_TEXT);
+      return { state: pending ? 'pending' : 'notice', ...version, ...base, notice, problems: [{ kind: 'render', message: notice }], problemsOmitted: 0 };
+    }
+
     if (!this.#notice.hidden) {
       const notice = this.#notice.textContent.slice(0, MAX_PROBLEM_TEXT);
-      const failure = this.#renderFailure;
       const problems: RenderReportProblem[] = failure === undefined ? [] : [{ kind: 'render', message: notice }];
       return { state: pending ? 'pending' : 'notice', ...version, ...base, notice, problems, problemsOmitted: 0 };
     }
@@ -909,7 +961,7 @@ export class LivePreview {
   // ---- Scheduling ------------------------------------------------------------------------------
 
   #hasContent(): boolean {
-    return this.#kind === 'table' || this.#kind === 'log' || this.#mounted.length > 0;
+    return this.#kind === 'table' || this.#kind === 'log' || this.#kind === 'image' || this.#mounted.length > 0;
   }
 
   #visible(): boolean {
@@ -974,7 +1026,7 @@ export class LivePreview {
   #retryWait(): number | undefined {
     const stalled = this.#stalled;
     const doc = this.#doc;
-    if (stalled === undefined || stalled.docId !== doc?.docId || doc.languageId.trim().toLowerCase() !== 'markdown') return undefined;
+    if (stalled === undefined || stalled.docId !== doc?.docId || blockSourceOf(doc.languageId) === undefined) return undefined;
     if (stalled.now) return 0;
     const now = this.#now();
     stalled.waitingSince ??= now;
@@ -1000,7 +1052,17 @@ export class LivePreview {
     const language = doc.languageId.trim().toLowerCase();
     const tabular = (language === 'csv' || language === 'tsv') && this.#table !== undefined && this.#tableBackend !== undefined;
     const log = logKindOf(language);
-    if (language !== 'markdown' && !tabular && log === undefined) {
+    const source = blockSourceOf(language);
+    if (language === 'image') {
+      // The host says what to show right after the document opened; until then the pane is pending.
+      // The same after the document moved to another folder: only addresses in the folder the policy names are loaded.
+      const file = this.#imageFile;
+      const base = resourceBaseOf(this.contentPolicy(doc.docId));
+      if (file?.docId === doc.docId && (file.url === undefined || (base !== undefined && file.url.startsWith(base)))) this.#startImage(doc, { docId: doc.docId, file });
+      return;
+    }
+
+    if (source === undefined && !tabular && log === undefined && language !== 'svg') {
       this.#showNotice(doc, 'There is no preview for this file type yet. Switch to Raw to see the text.');
       return;
     }
@@ -1014,9 +1076,13 @@ export class LivePreview {
       return;
     }
 
-    const policy = this.contentPolicy(doc.docId);
-    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), policy, epoch: this.#optionsEpoch };
-    this.#inFlight = request;
+    if (language === 'svg') {
+      this.#startImage(doc, { docId: doc.docId, svg: text });
+      return;
+    }
+
+    const request = this.#newRequest(doc);
+    const policy = request.policy;
     if (tabular) {
       this.#startTable(request, text, language === 'tsv' ? 'tsv' : 'csv');
       return;
@@ -1033,7 +1099,7 @@ export class LivePreview {
     }
 
     const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
-    this.#backend.render({ id: request.id, text, baseId, policy }).then(
+    this.#backend.render({ id: request.id, text, baseId, policy, ...(source === 'ipynb' ? { format: 'notebook' as const } : {}) }).then(
       (response) => {
         this.#onResult(request, response);
       },
@@ -1042,6 +1108,13 @@ export class LivePreview {
         this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, remoteBlocked: 0, error: message }, e instanceof RenderTimeoutError ? e : undefined);
       },
     );
+  }
+
+  #newRequest(doc: PreviewDocument): InFlight {
+    const policy = this.contentPolicy(doc.docId);
+    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), policy, epoch: this.#optionsEpoch };
+    this.#inFlight = request;
+    return request;
   }
 
   // ---- Applying results ------------------------------------------------------------------------
@@ -1070,14 +1143,23 @@ export class LivePreview {
     }
 
     this.#stalled = undefined;
+    if (response.unreadable !== undefined) {
+      this.#unreadable(request, response.unreadable);
+      return;
+    }
 
     this.#renderFailure = undefined;
-    if (this.#kind !== undefined && this.#kind !== 'markdown') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
+    const source = blockSourceOf(doc.languageId);
+    // CSV -> Markdown, Markdown -> notebook (a language change): start from nothing
+    if (this.#kind !== undefined && (this.#kind !== 'markdown' || (source !== undefined && this.#blockSource !== source))) this.#clearContent();
+    this.#blockSource = source ?? 'markdown';
+    let opened: ReadonlySet<string> = new Set();
     let anchor: ScrollAnchor | undefined;
     let focusedTask: string | undefined;
     const capture = (): void => {
       this.#removeSeparators(); // the patch walks the siblings of the blocks: nothing else may stand between them
       anchor = this.#captureAnchor();
+      if (this.#blockSource === 'ipynb') opened = openedParts(this.#content);
       focusedTask = this.#focusedTaskMarker();
     };
     // Read before the patch inserts anything: reading it after would force a layout of what the first slice inserted.
@@ -1105,6 +1187,7 @@ export class LivePreview {
     }
 
     if (task.result !== undefined) {
+      reopenParts(this.#content, opened);
       this.#patched(request, response, task.result, anchor, focusedTask, () => false);
       return;
     }
@@ -1130,6 +1213,7 @@ export class LivePreview {
         if (!settled() || result === undefined) return;
         // Asked only when a saved position would be restored (folio-3h5): read here unconditionally, `scrollTop` forced a
         // layout of everything the last slice inserted, inside that slice's task, for every sliced render.
+        reopenParts(this.#content, opened);
         this.#patched(request, response, result, anchor, focusedTask, () => this.#root.scrollTop !== scrollTop);
       },
       (e: unknown) => {
@@ -1137,6 +1221,21 @@ export class LivePreview {
         this.#failed(request, e instanceof Error ? e.message : String(e));
       },
     );
+  }
+
+  /** A notebook that cannot be read now, most often because it is being written (ADR 0875): the last good view stays, with a notice. */
+  #unreadable(request: InFlight, reason: string): void {
+    const kept = this.#mountedDocId === request.docId && this.#kind === 'markdown' && this.#blockSource === 'ipynb' && this.#mounted.length > 0;
+    if (!kept) {
+      this.#failed(request, reason, `${reason} Switch to Raw to see its text. The view comes back when the file can be read.`);
+      return;
+    }
+
+    this.#renderFailure = reason;
+    this.#keepingPlace(() => {
+      this.#setNotice(`${reason} Below is the last version that could be read.`, true);
+    });
+    this.#finish(request, { created: 0, reused: this.#mounted.length, cloned: 0, removed: 0, shifted: 0 }, 1);
   }
 
   /** A render that failed as a whole: a notice instead of content. */
@@ -1293,6 +1392,33 @@ export class LivePreview {
     this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, 0);
   }
 
+  // ---- Pictures (ADR 0875) ---------------------------------------------------------------------
+
+  #startImage(doc: PreviewDocument, source: ImageSource): void {
+    const request = this.#newRequest(doc);
+    void this.#image.prepare(source).then((prepared) => {
+      if (this.#inFlight?.id !== request.id || this.#disposed) return; // dropped
+      this.#inFlight = undefined;
+      if (this.#doc?.docId !== request.docId) {
+        this.#refresh(0);
+        return;
+      }
+
+      this.#renderFailure = prepared.failure;
+      if (this.#kind !== undefined && this.#kind !== 'image') this.#clearContent(); // a language change
+      this.#setRemoteBlocked(0, request.policy); // a picture loads nothing but itself
+      this.#setNotice(undefined);
+      this.#showKind('image');
+      this.#mountedDocId = request.docId;
+      this.#renderedVersion = request.version;
+      this.#map = undefined;
+      this.#image.commit(prepared);
+      this.#syncMarks();
+      this.#syncComments();
+      this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, prepared.failure === undefined ? 0 : 1);
+    });
+  }
+
   /** The table's header toggle, a header click or "Show more", or the filter of a log: render the same text again with the new options. */
   #tableOptionsChanged(): void {
     this.#renderOptionsChanged(); // sorting or paging moves rows: the marks are drawn again on the rows of the next render
@@ -1306,7 +1432,7 @@ export class LivePreview {
     this.#shown = undefined;
   }
 
-  #showKind(kind: 'markdown' | 'table' | 'log'): void {
+  #showKind(kind: PaneKind): void {
     this.#kind = kind;
     this.#content.hidden = kind !== 'markdown';
     if (this.#table !== undefined && kind !== 'table') this.#table.element.hidden = true;
@@ -1448,7 +1574,9 @@ export class LivePreview {
     );
   }
 
-  #setNotice(message: string | undefined): void {
+  /** `kept`: the notice is about content that stays below it. */
+  #setNotice(message: string | undefined, kept = false): void {
+    this.#notice.toggleAttribute('data-folio-kept', kept);
     // The same text again would be read out again (it is a status).
     if (this.#notice.textContent !== (message ?? '')) this.#notice.textContent = message ?? '';
     this.#notice.hidden = message === undefined;
@@ -1549,7 +1677,7 @@ export class LivePreview {
   /** Draws `#comments` when the DOM shows the text they belong to; an older render keeps the marks it has. */
   #syncComments(): void {
     const doc = this.#doc;
-    if (this.#comments.length === 0 || this.#kind === 'table' || this.#kind === 'log') {
+    if (this.#comments.length === 0 || this.#kind === 'table' || this.#kind === 'log' || this.#kind === 'image') {
       this.#commentLayer.clear();
     } else if (doc !== undefined && this.#kind === 'markdown' && this.#renderedVersion === doc.version && this.#mountedDocId === doc.docId) {
       this.#commentLayer.show(this.#comments);
@@ -1610,7 +1738,9 @@ export class LivePreview {
     this.#content.hidden = false;
     this.#table?.clear();
     this.#log.clear();
+    this.#image.clear();
     this.#kind = undefined;
+    this.#blockSource = undefined;
     this.#mounted = [];
     this.#mountedId = null;
     this.#mountedDocId = undefined;
@@ -1620,7 +1750,7 @@ export class LivePreview {
   }
 
   #updateSyncEnabled(): void {
-    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#hasContent() && !this.#rowsMoved();
+    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#hasContent() && this.#kind !== 'image' && !this.#rowsMoved();
   }
 
   /** The rows are not the lines of the source one after the other: a sorted table, a filtered log. */
@@ -1669,7 +1799,10 @@ export class LivePreview {
     for (const block of this.#mounted) {
       if (!(block.node instanceof Element)) continue;
       const box = block.node.getBoundingClientRect();
-      if (box.bottom - base > top) return { node: block.node, offsetWithin: top - (box.top - base), line: lineForY(this.#scrollMap(), top), atTop: false };
+      if (box.bottom - base > top) {
+        const cell = this.#blockSource === 'ipynb' ? captureCellPlace(block.node, this.#root.getBoundingClientRect().top) : undefined;
+        return { node: block.node, offsetWithin: top - (box.top - base), line: lineForY(this.#scrollMap(), top), atTop: false, ...(cell === undefined ? {} : { cell }) };
+      }
     }
 
     return { node: undefined, offsetWithin: 0, line: lineForY(this.#scrollMap(), top), atTop: false };
@@ -1706,6 +1839,9 @@ export class LivePreview {
     else if (anchor.node?.isConnected === true && anchor.node instanceof Element) {
       const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
       set(anchor.node.getBoundingClientRect().top - base + anchor.offsetWithin);
+    } else if (anchor.cell !== undefined) {
+      const top = topOfPlace(this.#content, anchor.cell);
+      set(top === undefined ? yForLine(this.#scrollMap(), anchor.line) : top - this.#root.getBoundingClientRect().top + this.#root.scrollTop);
     } else set(yForLine(this.#scrollMap(), anchor.line));
   }
 
@@ -1739,8 +1875,9 @@ export class LivePreview {
 
   #syncTasks(): void {
     const enabled = this.#tasksEnabled();
-    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-task-marker]')) {
-      box.disabled = !enabled;
+    // Boxes without a marker (raw HTML, the cells of a notebook) stay disabled, but need a name all the same.
+    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+      if (box.hasAttribute('data-task-marker')) box.disabled = !enabled;
       if (!box.hasAttribute('aria-label')) {
         const text = (box.parentElement?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
         box.setAttribute('aria-label', text === '' ? 'Task' : text);
@@ -1837,7 +1974,7 @@ export class LivePreview {
     }
 
     const doc = this.#root.ownerDocument;
-    const el = doc.getElementById(id.startsWith(this.#idPrefix) ? id : this.#idPrefix + id) ?? doc.getElementById(id);
+    const el = doc.getElementById(id.startsWith(this.#idPrefix) ? id : this.#idPrefix + id) ?? doc.getElementById(id) ?? doc.getElementById(this.#idPrefix + id.toLowerCase()); // Jupyter's own links keep the capitals of a heading
     if (el !== null && this.#content.contains(el)) {
       const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
       this.#root.scrollTop = el.getBoundingClientRect().top - base;

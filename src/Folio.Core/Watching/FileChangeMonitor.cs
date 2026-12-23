@@ -158,7 +158,7 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     /// A task that completes when the children-only watch of <paramref name="folder"/> (<see cref="WatchFolderChildren"/>) has taken
     /// its first listing, its baseline (folio-r78): a file changed after that is reported, one changed before it is part of the
     /// baseline. Completes at once when the watch is already baselined; before the watch exists it stays pending until the watch
-    /// has been added and listed. It is cancelled when the last handle of the watch is disposed before the listing, and when the
+    /// has been added and listed, and while the folder is there but cannot be listed. It is cancelled when the last handle of the watch is disposed before the listing, and when the
     /// monitor is disposed. Observation only: it adds no listing and no I/O.
     /// </summary>
     /// <param name="folder">The folder.</param>

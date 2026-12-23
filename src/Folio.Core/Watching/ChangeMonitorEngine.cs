@@ -41,7 +41,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     /// <summary>
     /// Raised on the processing loop (path of the folder watch, recursive) when a folder watch has taken its first listing, its
-    /// baseline (folio-r78). Observation only: nothing is listed or read for it.
+    /// baseline (folio-r78); a listing that failed is not one. Observation only: nothing is listed or read for it.
     /// </summary>
     internal Action<string, bool>? FolderBaselined { get; set; }
 
@@ -924,10 +924,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
             folder.Overflowed = false;
             folder.Pending.Clear();
             folder.Renames.Clear();
-            bool firstListing = !folder.Baselined;
+            bool listedBefore = folder.Baselined && !folder.NeverListed.Contains(folder.Key);
             Rescan(folder, now, emit: folder.Baselined);
             folder.Baselined = true;
-            if (firstListing)
+
+            // Not after a listing that failed: the next one is the baseline then, and says nothing about what came before it.
+            if (!listedBefore && !folder.NeverListed.Contains(folder.Key))
             {
                 FolderBaselined?.Invoke(folder.Key, folder.Recursive);
             }

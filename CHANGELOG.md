@@ -14,6 +14,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **A chart in a Markdown document follows its data file.** When a program rewrites the CSV or JSON file a chart reads, Folio draws that chart again. The rest of the page and your place in it stay as they are. A file that is only half written does not show as an error. A Monitored tab and a tab on hold keep the charts as they are; the tooltip of the watch mode in the status bar says that chart data changed. (folio-dw5, ADR 0310)
 
 ### Fixed
+- **Folio offers to load remote content when only a chart needs it.** The bar with "Load for this document" appeared only when a remote picture was left out. (folio-s58, ADR 0234)
 - **A chart that could not load its data is drawn once it may.** After Save As, or after you loaded remote content, a chart that showed an error stayed that way until you edited it or opened the document again. (folio-azv, ADR 0310)
 - **A long question in a language such as Chinese or Japanese no longer ends a session's connection to the Inbox.** Its text now reaches Folio as it is; a message that is still too long is refused on its own, and the session stays connected. (folio-0pk, ADR 0867)
 - **An answer in the Inbox that is too long says so.** It said that the answer held characters that cannot be sent. (folio-gml, ADR 0844)

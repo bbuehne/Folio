@@ -25,7 +25,7 @@
  * - Links never navigate the page; in-document `#fragment` links scroll the pane, every other link is
  *   handed to the host (`link.open`, folio-7aq.5, ADR 0232), which decides what may open.
  * - Each document has a content policy (ADR 0233, 0234): its folder for relative images, and whether
- *   remote images load. When the worker left remote images out, a bar above the content offers
+ *   remote images load. When remote images or chart data were left out, a bar above the content offers
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
@@ -266,6 +266,8 @@ export class LivePreview {
   readonly #policies = new Map<string, ContentPolicy>();
   #shownPolicy: ContentPolicy | undefined;
   #remoteBlocked = 0;
+  /** Charts of the shown render whose data was left out because remote content is blocked; known once the blocks settled. */
+  #remoteCharts = 0;
   #requesting = false;
   readonly #backend: RenderBackend;
   readonly #tableBackend: TableBackend | undefined;
@@ -788,6 +790,7 @@ export class LivePreview {
       this.#refreshing--;
       // A render patched in meanwhile waited for these blocks and counted them.
       if (this.#mountedId === render) this.#shownErrors = Math.max(0, this.#shownErrors + this.#pageErrors() - errorsBefore);
+      this.#countRemoteCharts();
       this.#update();
       this.#tellDataFiles();
     };
@@ -1284,6 +1287,7 @@ export class LivePreview {
     if (shown === undefined) return;
     this.#shownErrors = blockErrors;
     this.#dirtySince = undefined;
+    this.#countRemoteCharts();
     this.#update();
     this.#tellDataFiles();
     this.#emit({ docId: shown.docId, seq: shown.seq, version: shown.version, durationMs: Math.round(durationMs * 10) / 10, blockErrors });
@@ -1307,15 +1311,34 @@ export class LivePreview {
     this.#complete(this.#shown, this.#now() - (this.#dirtySince ?? this.#now()), failure === undefined ? 0 : 1);
   }
 
-  /** Shows the remote-content bar when the shown render left remote images out. */
+  /** The blocks settled: how many charts wait for remote data. Until then the bar keeps the last count, so typing does not make it blink. */
+  #countRemoteCharts(): void {
+    if (this.#settling !== undefined || this.#shownPolicy === undefined) return;
+    const uses = this.#kind === 'markdown' ? (this.#asyncBlocks?.dataUses(this.#content) ?? []) : [];
+    const count = uses.filter((u) => u.remoteBlocked).length;
+    if (count === this.#remoteCharts) return;
+    this.#remoteCharts = count;
+    this.#showRemoteBar(this.#shownPolicy);
+  }
+
+  /** `count`: the remote images the shown render left out. */
   #setRemoteBlocked(count: number, policy: ContentPolicy): void {
     this.#remoteBlocked = policy.remoteAllowed ? 0 : count;
-    const show = this.#remoteBlocked > 0;
+    this.#showRemoteBar(policy);
+  }
+
+  /** Shows the remote-content bar when remote images or the data of charts were left out. */
+  #showRemoteBar(policy: ContentPolicy): void {
+    const images = this.#remoteBlocked;
+    const charts = policy.remoteAllowed ? 0 : this.#remoteCharts;
+    const show = images + charts > 0;
     if (show) {
-      const what = this.#remoteBlocked === 1 ? '1 remote image' : `${String(this.#remoteBlocked)} remote images`;
-      this.#barText.textContent = `Remote content is blocked (${what}).`;
+      const what: string[] = [];
+      if (images > 0) what.push(images === 1 ? '1 remote image' : `${String(images)} remote images`);
+      if (charts > 0) what.push(charts === 1 ? 'data of 1 chart' : `data of ${String(charts)} charts`);
+      this.#barText.textContent = `Remote content is blocked (${what.join(', ')}).`;
       this.#barButton.disabled = this.#requesting;
-      this.#root.dataset['folioRemoteBlocked'] = String(this.#remoteBlocked);
+      this.#root.dataset['folioRemoteBlocked'] = String(images + charts);
     } else {
       delete this.#root.dataset['folioRemoteBlocked'];
     }
@@ -1504,6 +1527,7 @@ export class LivePreview {
     this.#mountedDocId = undefined;
     this.#mountedText = undefined;
     this.#map = undefined;
+    this.#remoteCharts = 0;
   }
 
   #updateSyncEnabled(): void {

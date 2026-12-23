@@ -327,7 +327,7 @@ describe('MermaidBlocks: the queue', () => {
 describe('charts: the worker queue', () => {
   function setup(read?: (url: string) => Promise<string>): { root: HTMLElement; host: AsyncBlockHost } {
     const root = page('vega');
-    const dataReader = read === undefined ? undefined : (): DataReader => ({ used: true, read, files: new Set(), policy: { remoteAllowed: false } });
+    const dataReader = read === undefined ? undefined : (): DataReader => ({ used: true, remoteBlocked: false, read, files: new Set(), policy: { remoteAllowed: false } });
     const blocks = new VegaBlocks({
       root,
       backend: createChartWorkerBackend(),

@@ -37,6 +37,8 @@ const GUARD_ROOT = '/__folio_root__/';
 const GUARD_BASE = `https://${GUARD_HOST}${GUARD_ROOT}`;
 const MAX_URL_CHARS = 4096;
 
+const REMOTE_BLOCKED = 'remote content is blocked for this document';
+
 function isFolioHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   return host === 'folio.invalid' || host.endsWith('.folio.invalid') || host.endsWith('.folio-user.invalid');
@@ -64,7 +66,7 @@ export function decideDataUrl(raw: string, policy: ContentPolicy): DataUrlDecisi
       return { kind: 'refused', reason: 'not a plain http or https URL' };
     }
 
-    if (!policy.remoteAllowed) return { kind: 'refused', reason: 'remote content is blocked for this document' };
+    if (!policy.remoteAllowed) return { kind: 'refused', reason: REMOTE_BLOCKED };
     return { kind: 'remote', url: parsed.href };
   }
 
@@ -101,6 +103,8 @@ export interface DataUse {
   readonly policy: ContentPolicy;
   /** The files of the document's folder it asked the host for, as `content.readData` names them; read or not. */
   readonly files: ReadonlySet<string>;
+  /** True once a URL was refused only because remote content is blocked: the user may allow it (ADR 0234). */
+  readonly remoteBlocked: boolean;
 }
 
 export function samePolicy(a: ContentPolicy, b: ContentPolicy): boolean {
@@ -133,6 +137,7 @@ export function dataError(url: string, reason: string): Error {
 export function createDataReader(policy: ContentPolicy, request: DataRequest | undefined): DataReader {
   let used = false;
   let readLocal = false;
+  let remoteBlocked = false;
   const files = new Set<string>();
   return {
     policy,
@@ -140,10 +145,17 @@ export function createDataReader(policy: ContentPolicy, request: DataRequest | u
     get used() {
       return used;
     },
+    get remoteBlocked() {
+      return remoteBlocked;
+    },
     async read(url: string): Promise<string> {
       used = true;
       const decision = decideDataUrl(url, policy);
-      if (decision.kind === 'refused') throw dataError(url, decision.reason);
+      if (decision.kind === 'refused') {
+        remoteBlocked ||= decision.reason === REMOTE_BLOCKED && !readLocal; // after a local file, allowing it would not help
+        throw dataError(url, decision.reason);
+      }
+
       if (decision.kind === 'remote' && readLocal) {
         throw dataError(url, 'a chart that reads a file next to the document cannot also load remote data');
       }

@@ -467,4 +467,41 @@ describe('LivePreview and data files', () => {
     const uses: DataUse[] = s.charts.host.dataUses(s.root);
     expect(uses.map((u) => u.policy)).toEqual([next]);
   });
+
+  it('the bar offers to load remote content when only charts wait for it, and does not blink while typing (folio-s58)', async () => {
+    const s = await setup();
+    const bar = s.root.querySelector('.folio-remote-bar') as HTMLElement;
+    expect(bar.hidden).toBe(true); // the charts of files next to the document wait for nothing
+    const url = 'https://example.com/r.csv';
+    s.charts.files[url] = 'r1';
+    await s.text(`${chart(url)}\n${chart('a.csv')}`);
+    expect(bar.hidden).toBe(false);
+    expect(bar.textContent).toContain('Remote content is blocked (data of 1 chart).');
+    expect(s.charts.reads).not.toContain(url);
+
+    const texts = new Set<string | null>();
+    const observer = new MutationObserver(() => texts.add(bar.hidden ? 'hidden' : bar.textContent));
+    observer.observe(bar, { attributes: true, childList: true, characterData: true, subtree: true });
+    await s.text(`${chart(`${url},`)}\n${chart('a.csv')}`); // another spec: the chart is a new block, drawn anew
+    observer.disconnect();
+    expect([...texts].some((t) => t === 'hidden')).toBe(false);
+
+    await s.text(`![p](https://example.com/p.png)\n\n${chart(url)}\n${chart(`${url},a.csv`)}`);
+    expect(bar.textContent).toContain('Remote content is blocked (1 remote image, data of 2 charts).');
+
+    // Allowed: the bar goes and the chart is drawn.
+    const allowed = { ...POLICY, remoteAllowed: true };
+    s.charts.policy = allowed;
+    s.preview.setContentPolicy('d', allowed);
+    await advance(500);
+    expect(bar.hidden).toBe(true);
+    expect(shown(blocks(s.root)[0])).toBe('r1 light');
+  });
+
+  it('a chart that read a local file first is not offered remote data: loading it would not help', async () => {
+    const s = await setup();
+    await s.text(chart('a.csv,https://example.com/r.csv'));
+    expect(s.root.querySelector('.folio-block-error')?.textContent).toContain('remote content is blocked');
+    expect((s.root.querySelector('.folio-remote-bar') as HTMLElement).hidden).toBe(true);
+  });
 });

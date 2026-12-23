@@ -34,6 +34,8 @@ with the settings window checkbox).
   blocks again), ViewModels `BridgeSessionContentTests` (setting, Load, policy before the answer).
 - **Known limit (closed 2026-12-10 by ADR 0407):** when remote content was allowed, loopback and private-network
   addresses were allowed too (`http://127.0.0.1/...`, `http://192.168.x.x/...`).
+- Addendum 2026-12-23 (folio-s58): the bar also appears when the data of a chart (ADR 0310) was left out only because remote
+  content is blocked, and counts it: "Remote content is blocked (1 remote image, data of 2 charts)."
 - The bar's text differs slightly from the brief ("Remote content is blocked (1 remote image)." plus
   the button "Load for this document").
 

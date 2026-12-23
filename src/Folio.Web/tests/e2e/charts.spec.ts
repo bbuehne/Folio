@@ -344,8 +344,10 @@ test.describe('Vega and Vega-Lite charts', () => {
     await page.evaluate((policy) => window.__folioHost.emit('content.policy', { docId: 'd1', policy }), FOLDER);
     await expect(charts(page).first().locator('svg text', { hasText: 'ant' })).toHaveCount(1);
     await expect(charts(page).nth(1)).toContainText('remote content is blocked for this document');
+    await expect(page.locator('.folio-remote-bar')).toContainText('data of 1 chart'); // folio-s58
     await page.evaluate((policy) => window.__folioHost.emit('content.policy', { docId: 'd1', policy: { ...policy, remoteAllowed: true } }), FOLDER);
     await expect(charts(page).nth(1).locator('svg text', { hasText: 'far' })).toHaveCount(1);
+    await expect(page.locator('.folio-remote-bar')).toBeHidden();
     await waitRendered(page, 1);
     expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 0 }));
     await expect(charts(page).nth(2).locator('> svg')).toHaveAttribute('data-test-marker', '1');

@@ -171,7 +171,8 @@ internal static partial class MacFileSystem
             }
             else
             {
-                new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 0).Dispose();
+                // CreateNew alone makes sure the name was free; other programs may use the file from the start.
+                new FileStream(target, FileMode.CreateNew, FileAccess.Write, SharedFile.Sharing, bufferSize: 0).Dispose();
             }
         }
 

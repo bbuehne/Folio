@@ -4140,3 +4140,13 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 
 - Fixed: `SessionBridgeCodec` writes messages to Folio without escaping other scripts; `SessionBridgeRelay` refuses one message that still grows past the limit (emoji) and goes on. Two relay tests, with a fake connection that serializes as the real one does.
 - Looked at and left open, not reproduced: folio-ij6, folio-n6d, folio-n9x, folio-04g (none recurred in the last 40 CI runs), folio-3h5 (no recurrence since the font warm-up change of 2026-12-22, about a day of runs).
+
+### M9: review comments, the Core part and the agent's two tools (folio-d64.6.1, ADR 0869)
+
+- Built: `Folio.Core.Comments`: `CommentStore` (one versioned file for each document in `Comments`, a lock for each document, damaged and newer files never overwritten), `CommentAnchors` (finds a passage again: found, changed or lost), `CommentText` (what a person and an agent may write). `folio mcp` has `list_comments` and `reply_to_comment`; both work without a running Folio.
+- Not in the app yet: marks in the text (folio-d64.6.2) and the panel (folio-d64.6.3). Until then nobody can write a comment, so the changelog has no entry.
+- Decisions (ADR 0869, addendum): a copy of a short passage elsewhere does not take the comment when the old surroundings still stand; a deleted passage is an empty range; an agent's text may hold joiners only where a language or an emoji needs them; a whole drive is refused as `path`.
+- Changed tests: the three tests that list the MCP tools (one is a UI test) name the two new ones.
+- Tests: `CommentAnchorsTests` (rewrites, and 3,000 generated texts with mixed line ends), `CommentStoreTests`, `CommentTextTests`, `CommentToolsTests` (real server and client over streams).
+- Known: the numbers in the anchor search (24, 32, half of the surroundings) are chosen, not measured on real agent rewrites. A reflowed paragraph is *changed*, and *lost* when the text around it was reflowed too much. If a passage is reworded and an identical copy with the same 200 characters around it exists elsewhere, the comment goes to the copy. One tool answer holds about 60,000 characters, without paging. Two people's Folio on one shared folder do not share comments.
+- Not verified: `Folio.exe mcp` itself with a store (the wiring in `McpLaunch` is compiled; the UI test `McpServerTests` calls `list_comments`, written for CI, not run here); two separate processes writing (the test uses four stores in one process, with the same file lock); a real model using the tools; macOS and Linux.

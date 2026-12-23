@@ -71,3 +71,42 @@ in the guide.
 - **Sending each comment to the session over the bridge:** works only with folio-link and a running session. It can be added on top.
 - **Positions only (line and column):** wrong after the first outside write.
 - **Nearest similar text (fuzzy search):** puts a comment on the wrong passage without saying so.
+
+## Addendum (2026-12-23, folio-d64.6.1): the Core part as built
+
+Status: **Accepted (revisit)**. `Folio.Core.Comments` (`CommentStore`, `CommentAnchors`, `CommentText`) and `FolioMcpTools.Comments.cs`.
+
+**Finding a passage.** The three rules above, made exact:
+
+- *The passage's own surroundings come before a copy elsewhere (changes rule 1).* "The passage occurs" is not enough for short passages: when
+  one of two `TODO` items is done, the comment on it would move to the other one. When an occurrence has less than all of its old surroundings,
+  the old surroundings are looked up too. If they still stand and the passage is not between them, the result is *changed*. Exception: a
+  passage of 32 characters or more that occurs once is *found* wherever it is (it was moved).
+- *A tie* is several occurrences with equally good surroundings. The nearest to the old line is used and is *uncertain*, unless exactly one
+  is still on the old line. A place whose surroundings fit less than half is also uncertain, unless rule 1's exception applies.
+- *Changed* accepts shortened surroundings: a piece of at least 24 characters (12 of them not white space) on each side, nearest to the
+  passage first, then further away. Each piece must occur exactly once in the text and the two must be in order; otherwise *lost*. At the
+  start or end of the document the surroundings are short: there they count when they still start or end the document. So a comment on the
+  whole document is never lost. The range is *uncertain* when far more stands there than the passage did.
+- *A deleted passage* is *changed* with an empty range, at the start of what follows.
+- *Only line ends are ignored.* A reflowed paragraph is *changed*, not *found*.
+- *Long passages* keep 1,000 characters of each end and also a SHA-256 of the whole, so a change in the middle is noticed.
+- *Cost* grows with the length of the text. After about 400 million compared characters for one passage (5 MB of one character) the
+  nearest occurrence is used and is uncertain. The search can be cancelled.
+
+**Store.** The format has a version. Any change to it, an added field included, needs a new version, because a Folio that meets an unknown field
+leaves the file alone. `<key>.lock` is the document's lock. On Windows it is removed with the last comment; elsewhere the empty file stays, since
+there a held lock file could be deleted. A change waits at most 10 seconds for the lock. A reader compares `Revision` (a hash of the file) to
+see a change. No comment is added once a document's comments take 8 MiB. *Delete all* also removes damaged files and those of a newer version:
+the person asked for all of them. A file whose path does not match its name is reported as unreadable and left. The user's `history.exclude`
+patterns count too; replies to comments made before a pattern was added still work.
+
+**Text.** A person's text: only control characters (other than line break and tab) and broken characters are refused. An agent's text: every
+character that shows nothing is refused with its code, so the agent can send it again, with two exceptions that real languages and emoji need:
+one zero-width joiner or non-joiner between two visible non-ASCII characters, and one variation selector after a visible character. The
+agent's name is cleaned as for screenshots (`ScreenshotConsent.CleanClientName`), not refused: the agent cannot change it.
+
+**Tools.** Shapes in [ADR 0712](0712-mcp-tool-schemas-and-error-shapes.md). A whole drive as `path` is refused, since that would be the call for "everything". A folder that
+no longer exists still lists its comments. One answer holds about 60,000 characters of comments, and of each comment the newest 20 replies at
+most; it says how much was left out. There is no paging: the way to the rest is one document at a time, or resolving what is done. Documents
+over 20 MB, not text, missing, locked, or not on a local drive are listed without places, with the reason.

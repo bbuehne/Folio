@@ -126,6 +126,18 @@ A tab shows a small icon (a pause sign for Static, an eye for Monitored) when it
 
 If Folio cannot watch for changes, the status bar says **Not watching** instead of the mode, and its tooltip says why, for example that the network drive of this file does not answer. Folio keeps trying and shows what changed once it works again. When this concerns every file, a notice under the menu says so too.
 
+### Hold updates while you read
+
+When an agent keeps rewriting the file you are reading, choose **Changes > Hold Updates** (also in the Command Palette). The tab keeps the text it shows, and a bar below the page says whether a newer version is waiting. It also says how often the file changed, for example "at least 3 times": Folio joins writes that follow each other quickly, so there may have been more.
+
+- **Resume updates** (or Hold Updates again) shows the newest version, with the usual change marks, and the tab follows the file again. If you have unsaved edits, your text stays and the bar offers the usual choices.
+- **Reload** shows the newest version once; the hold goes on.
+- **Show changes** compares the waiting version with the text you are reading.
+
+While a tab is on hold, it has a pause sign and the status bar says **On hold**. Saving works as always: if the file changed, Folio asks before it overwrites, and autosave waits. Every version that Folio sees meanwhile goes into [local history](#local-history) if history is on. A LaTeX tab keeps its PDF, and an HTML page keeps the files it loaded. While you look at a tab on hold, Follow Changes does not switch to other files.
+
+Hold Updates is for tabs in the Live mode; Monitored and Static tabs never change by themselves. Choosing a watch mode ends the hold, and it is not remembered after a restart.
+
 ### Growing log files and Follow End
 
 When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.

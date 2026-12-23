@@ -63,6 +63,8 @@ internal sealed class TempSessionDir : IDisposable
             HotExitEnabled = hotExit,
             Debounce = TimeSpan.FromHours(1),
             MaxDelay = TimeSpan.FromHours(2),
+            RetryDelay = TimeSpan.FromHours(1), // a failed write is tried again in the background too
+            MaxRetryDelay = TimeSpan.FromHours(2),
             StepHook = hook,
             RestoreWaitHook = restoreWaitHook,
             MaxBufferBytes = maxBuffer,

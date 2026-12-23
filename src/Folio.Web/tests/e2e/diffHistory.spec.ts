@@ -66,6 +66,38 @@ test.describe('comparing the buffer with an older version', () => {
     expect(env.errors).toEqual([]);
   });
 
+  test('both sides wrap long lines, also after the view was one column', async ({ page }) => {
+    const long = `start ${'word '.repeat(80)}end`;
+    const wrapping = (side: string): Promise<boolean> =>
+      page.evaluate((s) => {
+        const lines = document.querySelectorAll(`.${s}-in-monaco-diff-editor .view-line`);
+        return lines.length > 3;
+      }, side);
+    await openEditorPage(page);
+    await open(page, docOpen({ content: `${long} new\n`, languageId: 'plaintext' }));
+    await emit(page, 'doc.setOptions', { docId: 'd1', wordWrap: true });
+    await compare(page, `${long} old\n`, 1);
+    await expect.poll(() => wrapping('original')).toBe(true);
+    await expect.poll(() => wrapping('modified')).toBe(true);
+
+    // The panel is resized, not the window: Monaco stays in one column on purpose while a window is being widened.
+    const panelWidth = (width: string): Promise<void> =>
+      page.locator('#folio-diff .folio-diff-editor').evaluate((e, w) => {
+        (e as HTMLElement).style.width = w;
+      }, width);
+    await panelWidth('600px');
+    await expect(page.locator('#folio-diff .monaco-diff-editor.side-by-side')).toHaveCount(0);
+    await panelWidth('');
+    await expect(page.locator('#folio-diff .monaco-diff-editor.side-by-side')).toHaveCount(1);
+    await expect.poll(() => wrapping('original')).toBe(true);
+
+    // The read-only comparison of two versions has the same rule.
+    const version = (text: string, label: string): object => ({ text, label, languageId: 'plaintext' });
+    await request(page, 'history.openDiff', { docId: 'd1', left: version(`${long} a\n`, '14:01'), right: version(`${long} b\n`, '14:02') });
+    await expect(page.locator('#folio-diff')).toBeHidden();
+    await expect.poll(() => wrapping('original')).toBe(true);
+  });
+
   test('puts one change back and keeps the rest; one undo brings the other text back', async ({ page }) => {
     await openEditorPage(page);
     await open(page);

@@ -34,6 +34,8 @@ Fixed at the cause on the way, for all kinds of diff:
   place handed that line's own terminator to the last inserted line and gave the untouched line the document's dominant one.
 - **1000 changes or more.** From 1000 edits in one call Monaco 0.58.0 makes one edit of the whole span (`pieceTreeTextBuffer.js`,
   `_reduceOperations`), which would rewrite the terminators between the changes. Edits go in calls of at most 500, still one undo step.
+- **Word wrap on the left.** Monaco turns wrapping off on the left side while the diff has one column and does not turn it back on; the older text was
+  cut off at the middle. Both diff views restore it (`diffWrap.ts`).
 - **HTML and LaTeX tabs in Rendered mode** kept the editor page hidden, so a diff against the disk was invisible. They show it now while any diff is open.
 
 ## Consequences

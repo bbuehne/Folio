@@ -26,6 +26,7 @@ import type {
 } from '../bridge/protocol';
 import { BridgeRequestError } from '../bridge/client';
 import { hunkAtLine, hunkLine, stepHunk, type LineChange } from '../editor/diffHunks';
+import { keepLeftSideWrap } from '../editor/diffWrap';
 import type { Monaco } from '../editor/monacoSetup';
 import { exceedsUtf8Bytes } from '../render/preview';
 import type { ViewLayout } from '../views/viewLayout';
@@ -410,6 +411,7 @@ export class HistoryView {
       diffEditor.onDidUpdateDiff(() => {
         this.#onDiffUpdated();
       }),
+      keepLeftSideWrap(monaco, diffEditor.getOriginalEditor()),
       this.#keepAriaLabel(diffEditor.getOriginalEditor(), () => this.#ariaLabels.left),
       this.#keepAriaLabel(diffEditor.getModifiedEditor(), () => this.#ariaLabels.right),
       diffEditor.getModifiedEditor().onDidChangeCursorPosition((e) => {

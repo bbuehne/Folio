@@ -12,6 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ### Fixed
 - **A diff is visible in HTML and LaTeX tabs in the Rendered view.** Show changes and Show diff opened it behind the rendered page. (folio-d64.5, ADR 0868)
+- **Long lines wrap on both sides of a diff.** The left side cut them off at the middle of the view. (folio-d64.5, ADR 0868)
 - **Taking a change from a diff leaves the line endings of other lines alone.** In a file that mixes line endings, putting removed lines back could change the ending of the line above them, and Accept all or Revert all with 1,000 changes or more could change those in between. (folio-d64.5, ADR 0868)
 - **The count at the top of the Inbox is a small badge again.** It was stretched across the whole header. (folio-zsd)
 

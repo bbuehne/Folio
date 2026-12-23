@@ -123,8 +123,8 @@ internal enum OutsideWriteStatus
 /// </summary>
 internal sealed record OutsideWrite(OutsideWriteStatus Status, DateTimeOffset Time, byte[] Before, string? Error)
 {
-    /// <summary>The time of the write as shown to the user.</summary>
-    public string TimeText => Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
+    /// <summary>The time of the write as shown to the user, with its date when that is not today (as the History panel's captions).</summary>
+    public string TimeText { get; private init; } = string.Empty;
 
     /// <summary>The caption of the version before the write.</summary>
     public string BeforeLabel => "Before the outside write at " + TimeText;
@@ -144,11 +144,20 @@ internal sealed record OutsideWrite(OutsideWriteStatus Status, DateTimeOffset Ti
             if (list.Entries[i].Kind == HistoryVersionKind.External)
             {
                 byte[]? before = await ReadBeforeAsync(capture, list.Entries, i).ConfigureAwait(true);
-                return new OutsideWrite(before is null ? OutsideWriteStatus.BeforeNotKept : OutsideWriteStatus.Found, list.Entries[i].Time, before ?? [], null);
+                return new OutsideWrite(before is null ? OutsideWriteStatus.BeforeNotKept : OutsideWriteStatus.Found, list.Entries[i].Time, before ?? [], null)
+                {
+                    TimeText = Describe(list.Entries[i].Time, capture.Recorder.Clock.GetUtcNow()),
+                };
             }
         }
 
         return new OutsideWrite(OutsideWriteStatus.NoWrite, default, [], null);
+    }
+
+    private static string Describe(DateTimeOffset time, DateTimeOffset now)
+    {
+        DateTimeOffset local = time.ToLocalTime();
+        return local.ToString(local.Date == now.ToLocalTime().Date ? "HH:mm:ss" : "d MMM HH:mm:ss", CultureInfo.CurrentCulture);
     }
 
     /// <summary>The bytes before the write at <paramref name="index"/>: its previous hash, else the next older version with content.</summary>

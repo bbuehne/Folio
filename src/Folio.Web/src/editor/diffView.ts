@@ -15,6 +15,7 @@ import { BridgeRequestError } from '../bridge/client';
 import type { DiffCloseReason, DiffKind, DiffOpenPayload, DiffOpenResult, DiffStatePayload } from '../bridge/protocol';
 import type { ViewLayout } from '../views/viewLayout';
 import { editCalls, hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
+import { keepLeftSideWrap } from './diffWrap';
 import type { Monaco } from './monacoSetup';
 
 /** What the diff view needs from the page; `main.ts` wires it. */
@@ -391,6 +392,7 @@ export class DiffView {
       model.onDidChangeLanguage((e) => {
         if (this.#original !== undefined) monaco.editor.setModelLanguage(this.#original, e.newLanguage);
       }),
+      keepLeftSideWrap(monaco, diffEditor.getOriginalEditor()),
       this.#keepAriaLabel(diffEditor.getOriginalEditor(), () => this.#ariaLabels.left),
       this.#keepAriaLabel(diffEditor.getModifiedEditor(), () => this.#ariaLabels.right),
       diffEditor.getModifiedEditor().onDidChangeCursorPosition((e) => {

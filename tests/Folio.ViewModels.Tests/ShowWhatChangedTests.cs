@@ -100,6 +100,23 @@ public sealed class ShowWhatChangedTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_of_another_day_is_named_with_its_date()
+    {
+        (DocumentTabViewModel tab, ComparisonPage page) = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "two\n", before: "one\n");
+        DateTimeOffset written = _time.GetUtcNow().ToLocalTime();
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+
+        await RunAsync();
+        _time.Advance(TimeSpan.FromDays(3));
+        await RunAsync();
+
+        Assert.Equal(
+            ["Before the outside write at " + written.ToString("HH:mm:ss", culture), "Before the outside write at " + written.ToString("d MMM HH:mm:ss", culture)],
+            page.Comparisons.Select(c => c.Label));
+    }
+
+    [Fact]
     public async Task An_untitled_document_is_told_to_be_saved_first()
     {
         DocumentTabViewModel tab = _t.App.NewWindow().NewDocument();

@@ -70,7 +70,7 @@ public sealed class FolioMcpServerTests
     {
         IList<McpClientTool> tools = await WithServerAsync(new FakeDisplay(), async client => await client.ListToolsAsync(cancellationToken: Ct));
 
-        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], tools.Select(t => t.Name));
+        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot", "list_comments", "reply_to_comment"], tools.Select(t => t.Name));
         JsonElement openSchema = tools[0].ProtocolTool.InputSchema;
         Assert.Equal(["path"], openSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(["raw", "rendered", "split"], openSchema.GetProperty("properties").GetProperty("view").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));

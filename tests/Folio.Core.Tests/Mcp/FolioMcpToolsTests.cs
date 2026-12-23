@@ -62,9 +62,9 @@ public sealed class FolioMcpToolsTests
     // ---- Definitions -------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Definitions_AreTheDisplayToolsAndScreenshot_WithStrictSchemas()
+    public void Definitions_AreTheDisplayToolsScreenshotAndComments_WithStrictSchemas()
     {
-        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], FolioMcpTools.Definitions.Select(t => t.Name));
+        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot", "list_comments", "reply_to_comment"], FolioMcpTools.Definitions.Select(t => t.Name));
         foreach (Tool tool in FolioMcpTools.Definitions)
         {
             Assert.Equal("object", tool.InputSchema.GetProperty("type").GetString());

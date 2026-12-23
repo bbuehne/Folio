@@ -22,7 +22,9 @@ public static class FolioMcpServer
         "chart and image problems in a rendered Markdown file with their source lines, list_tabs to see what is open, reveal to " +
         "point at a line, close to close a tab you opened, and screenshot to see a tab as the user sees it (the user is asked once per " +
         "session). These tools only display files: to change a file, edit it on disk; " +
-        "Folio shows the change live.";
+        "Folio shows the change live. The person can comment on passages of a document in Folio: list_comments gives their open comments for a " +
+        "file or folder (also when Folio is not running), and reply_to_comment answers one and can mark it as resolved. Look for " +
+        "comments when the person mentions them or asks you to go through their remarks.";
 
     /// <summary>The server options with the Folio tools; used by <see cref="RunAsync"/> and by tests that host the server themselves.</summary>
     public static McpServerOptions CreateOptions(FolioMcpTools tools, string version)

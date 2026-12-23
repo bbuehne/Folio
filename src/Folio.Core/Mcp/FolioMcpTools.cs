@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using Folio.Core.Comments;
 using Folio.Core.Ipc;
 using ModelContextProtocol.Protocol;
 
@@ -8,7 +10,7 @@ namespace Folio.Core.Mcp;
 
 /// <summary>
 /// The tools of <c>folio mcp</c> (ADR 0710, schemas and error shapes in ADR 0712): <c>open</c>, <c>render_report</c>,
-/// <c>list_tabs</c>, <c>close</c>, <c>reveal</c> and <c>screenshot</c> (ADR 0715 amendment). Every argument is untrusted (it comes from a model's tool call): unknown
+/// <c>list_tabs</c>, <c>close</c>, <c>reveal</c>, <c>screenshot</c> (ADR 0715 amendment), <c>list_comments</c> and <c>reply_to_comment</c> (ADR 0869). Every argument is untrusted (it comes from a model's tool call): unknown
 /// properties, wrong types and out-of-range values are refused before anything reaches Folio, and paths must satisfy
 /// <see cref="DisplayPaths"/>. No tool edits, saves or discards a document, and none runs a shell or a program other than
 /// Folio itself.
@@ -16,7 +18,7 @@ namespace Folio.Core.Mcp;
 /// results with <c>isError: true</c>, text <c>"&lt;code&gt;: &lt;message&gt;"</c> and <c>structuredContent</c>
 /// <c>{"error": {"code", "message"}}</c>; the codes are the <see cref="ErrorCodes"/>.</para>
 /// </summary>
-public sealed class FolioMcpTools
+public sealed partial class FolioMcpTools
 {
     /// <summary>Default for <c>wait_for_render_ms</c>: long enough for a cold start of Folio and a page with diagrams.</summary>
     public const int DefaultRenderWaitMs = 30_000;
@@ -29,19 +31,26 @@ public sealed class FolioMcpTools
 
     private static readonly JsonWriterOptions WriterOptions = new() { Indented = false };
 
+    /// <summary>For results that are mostly people's text: other scripts stay readable instead of becoming <c>\uXXXX</c>.</summary>
+    private static readonly JsonWriterOptions ReadableOptions = new() { Indented = false, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private readonly IFolioDisplay _display;
     private readonly Func<string, bool> _fileExists;
     private readonly Func<string, bool> _directoryExists;
+    private readonly CommentStore? _comments;
     private readonly string _session = Guid.NewGuid().ToString("N");
 
     /// <param name="fileExists">Test seam (default <see cref="File.Exists"/>); only called with paths <see cref="DisplayPaths"/> accepted.</param>
     /// <param name="directoryExists">Test seam (default <see cref="Directory.Exists"/>), likewise.</param>
-    public FolioMcpTools(IFolioDisplay display, Func<string, bool>? fileExists = null, Func<string, bool>? directoryExists = null)
+    /// <param name="comments">The review comments; without it the comment tools answer <c>failed</c> (tests of the other tools).</param>
+    public FolioMcpTools(
+        IFolioDisplay display, Func<string, bool>? fileExists = null, Func<string, bool>? directoryExists = null, CommentStore? comments = null)
     {
         ArgumentNullException.ThrowIfNull(display);
         _display = display;
         _fileExists = fileExists ?? File.Exists;
         _directoryExists = directoryExists ?? Directory.Exists;
+        _comments = comments;
     }
 
     /// <summary>
@@ -89,6 +98,9 @@ public sealed class FolioMcpTools
 
         /// <summary>The person denied screenshots for this session or did not answer in time.</summary>
         public const string Refused = "refused";
+
+        /// <summary>The document or the comment cannot take more (ADR 0869).</summary>
+        public const string LimitReached = "limit_reached";
 
         /// <summary>Folio refused or failed for another reason (the message says which).</summary>
         public const string Failed = "failed";
@@ -212,6 +224,7 @@ public sealed class FolioMcpTools
             """,
             readOnly: true,
             idempotent: false),
+        .. CommentDefinitions,
     ];
 
     private static int ScreenshotConsentSeconds => (int)ScreenshotConsent.AnswerTimeout.TotalSeconds;
@@ -240,7 +253,9 @@ public sealed class FolioMcpTools
                 "close" => await CloseAsync(args, cancellationToken).ConfigureAwait(false),
                 "reveal" => await RevealAsync(args, cancellationToken).ConfigureAwait(false),
                 "screenshot" => await ScreenshotAsync(args, clientName, cancellationToken).ConfigureAwait(false),
-                _ => Error(ErrorCodes.UnknownTool, $"There is no tool '{name}'. The tools are open, render_report, list_tabs, close, reveal and screenshot."),
+                "list_comments" => await ListCommentsAsync(args, cancellationToken).ConfigureAwait(false),
+                "reply_to_comment" => await ReplyToCommentAsync(args, clientName, cancellationToken).ConfigureAwait(false),
+                _ => Error(ErrorCodes.UnknownTool, $"There is no tool '{name}'. The tools are {string.Join(", ", Definitions.Select(t => t.Name))}."),
             };
         }
         catch (ArgumentError e)
@@ -521,14 +536,14 @@ public sealed class FolioMcpTools
         w.WriteEndObject();
     }
 
-    private static CallToolResult Success(Action<Utf8JsonWriter> write)
+    private static CallToolResult Success(Action<Utf8JsonWriter> write, JsonWriterOptions? options = null)
     {
         JsonElement json = Build(w =>
         {
             w.WriteStartObject();
             write(w);
             w.WriteEndObject();
-        });
+        }, options);
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = json.GetRawText() }],
@@ -556,10 +571,10 @@ public sealed class FolioMcpTools
         };
     }
 
-    private static JsonElement Build(Action<Utf8JsonWriter> write)
+    private static JsonElement Build(Action<Utf8JsonWriter> write, JsonWriterOptions? options = null)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
+        using (var writer = new Utf8JsonWriter(buffer, options ?? WriterOptions))
         {
             write(writer);
         }

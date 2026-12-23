@@ -1,6 +1,7 @@
 using System.IO;
 using Folio.App.Wpf.Interop;
 using Folio.Core.CommandLine;
+using Folio.Core.Comments;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
 using Folio.Core.Mcp;
@@ -41,9 +42,11 @@ internal static class McpLaunch
                 log.LogInformation("folio mcp: no Folio running; started background primary pid {Pid}", started.ProcessId);
                 return started;
             });
+        // Comments are read and written here, not through the primary, so they work when Folio is not running (ADR 0869).
+        var tools = new FolioMcpTools(display, comments: CommentStore.For(paths, loggerFactory: logging.LoggerFactory));
         try
         {
-            FolioMcpServer.RunAsync(input, output, new FolioMcpTools(display), version, logging.LoggerFactory, CancellationToken.None)
+            FolioMcpServer.RunAsync(input, output, tools, version, logging.LoggerFactory, CancellationToken.None)
                 .GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)

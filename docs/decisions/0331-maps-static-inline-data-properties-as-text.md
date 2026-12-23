@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.9
+- **Update (2026-12-23):** shapes at the antimeridian and the measured cost of large maps: ADR 0876.
 
 ## Context
 

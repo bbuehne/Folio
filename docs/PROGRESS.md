@@ -4215,3 +4215,11 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Found while testing: a rewritten image was reloaded in the host but not shown, because an image has no text edit that would tell the page. Fixed, with a test.
 - Not verified: Folio.exe itself, so also loading an image through the real document-folder origin of WebView2; the look in light, dark and high contrast (the display was dimmed; the shots `notebook-rendered`, `notebook-split`, `image-png` and `image-svg-split` are in `tools/Folio.Snap/m9.snap.json` and were not taken); a screen reader; memory use with a picture near the limit; real JPEG, GIF and WebP files in the page (the header reader was tested with made-up ones, the page with PNG and SVG).
 - Known: outline, export, print and comments do not work from the notebook view. When the page is loaded again while a tab is on hold, an image shows the file as it is then.
+
+### M9: map shapes at the antimeridian; cost of large maps; one connector state dropped (folio-56l, folio-4y5, folio-ltg.12)
+
+- Built (ADR 0876): `src/Folio.Web/src/render/mapSeam.ts` follows a shape across longitude 180, puts shapes on both sides next to each other, and cuts at the line only on a map of the whole world.
+- Tests: `mapSeam.node.test.ts` (both directions, holes, a ring round a pole, halves already cut, world maps, points, a path that winds round the world); the map tests in Vitest and Playwright. Two maps looked at in Edge, light theme.
+- Measured (folio-4y5): the largest map the limits allow stops the page for 76 ms with 100 areas and 366 ms with 19,000. No worker: most of the longer pause is the browser adding the shapes.
+- Dropped with reason (folio-ltg.12): Settings > Connections cannot show "blocked by your organisation's policy". A policy stops the very program through which the mod would report it; the mod says it in the Claude session instead (ADR 0844, update).
+- Known: a track that reaches exactly 180 and goes on at exactly -180 is still drawn across the map.

@@ -69,6 +69,10 @@ the panel, notifications, the answer history, and the switch, and turns the capa
    extra refusal after them.
 8. **"Blocked by policy" is not shown yet.** Folio cannot see an organisation policy refusing a mod's requests (concept section
    11); the mod must report it. Follow-up: folio-ltg.12.
+   **Update (2026-12-23), folio-ltg.12 closed without this state:** folio-link as built (folio-ltg.7) makes no web request. The
+   one thing a policy can refuse it is starting `folio bridge`, and without that program it has no way to tell Folio anything.
+   Leaving Folio a note by another way would work around the policy. So the mod says it in the Claude session, where the person
+   is, and its README explains the message; Folio's page goes on showing how many sessions are connected.
 
 ## Consequences
 

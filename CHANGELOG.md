@@ -23,6 +23,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Agents can show you notebooks and images through `folio mcp`.** (folio-d64.9, ADR 0875)
 
 ### Fixed
+- **A map shape that crosses longitude 180 is drawn as one shape.** It was a strip across the whole map. Halves that a file has cut at that line stand together again, and a map of the whole world continues the shape at its other edge. (folio-56l, ADR 0876)
 - **Folio offers to load remote content when only a chart needs it.** The bar with "Load for this document" appeared only when a remote picture was left out. (folio-s58, ADR 0234)
 - **A chart that could not load its data is drawn once it may.** After Save As, or after you loaded remote content, a chart that showed an error stayed that way until you edited it or opened the document again. (folio-azv, ADR 0310)
 - **A long question in a language such as Chinese or Japanese no longer ends a session's connection to the Inbox.** Its text now reaches Folio as it is; a message that is still too long is refused on its own, and the session stays connected. (folio-0pk, ADR 0867)

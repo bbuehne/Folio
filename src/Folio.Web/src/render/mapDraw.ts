@@ -9,10 +9,10 @@
  *    the same walk. Every position must be two or more finite numbers within longitude [-360, 360] and latitude
  *    [-90, 90]. Sizes are capped ({@link MAP_LIMITS}). Anything else throws a {@link MapError} whose message the
  *    page shows in the inline error box.
- * 2. {@link drawMap} projects the shapes with spherical Web Mercator (the projection of GitHub's map view), fits
- *    their bounds into a 640 px wide frame, and returns path data, circle centres, a graticule (the "simple
- *    basemap": lines of longitude and latitude at a round step) and an accessible label. Numbers are rounded to
- *    0.1 px. A feature's `properties` become plain text for a `<title>` (a hover tooltip) and nothing else: never
+ * 2. {@link drawMap} makes shapes continuous across the antimeridian (`mapSeam.ts`), projects them with spherical
+ *    Web Mercator (the projection of GitHub's map view), fits their bounds into a 640 px wide frame, and returns
+ *    path data, circle centres, a graticule (the "simple basemap": lines of longitude and latitude at a round step)
+ *    and an accessible label. Numbers are rounded to 0.1 px. A feature's `properties` become plain text for a `<title>` (a hover tooltip) and nothing else: never
  *    markup, a link, an image, a colour or a style.
  *
  * Nothing here fetches anything: there are no tiles, and a fence cannot name a data file (GitHub's map fences hold
@@ -20,6 +20,7 @@
  */
 import { feature as topojsonFeature } from 'topojson-client';
 import type { MapLanguage } from './mapPolicy';
+import { arrange } from './mapSeam';
 
 /** A problem with the document's map, worded for the reader. */
 export class MapError extends Error {
@@ -46,6 +47,8 @@ export interface MapShape {
   readonly kind: 'area' | 'line' | 'point';
   /** area: one entry per ring; line: one entry per line; point: one entry per point (a single position). */
   readonly parts: readonly (readonly Position[])[];
+  /** area: how many of `parts` belong to each polygon in turn (its outer ring, then its holes). */
+  readonly rings?: readonly number[];
 }
 
 export interface MapFeature {
@@ -168,13 +171,14 @@ class Walker {
       case 'MultiLineString':
         out.push({ kind: 'line', parts: this.array(coordinates, 'MultiLineString').map((l) => this.positions1(l, 'LineString', 2)) });
         return;
-      case 'Polygon':
-        out.push({ kind: 'area', parts: this.array(coordinates, 'Polygon').map((r) => this.positions1(r, 'polygon ring', 3)) });
+      case 'Polygon': {
+        const parts = this.array(coordinates, 'Polygon').map((r) => this.positions1(r, 'polygon ring', 3));
+        out.push({ kind: 'area', parts, rings: [parts.length] });
         return;
+      }
       case 'MultiPolygon': {
-        const parts: Position[][] = [];
-        for (const polygon of this.array(coordinates, 'MultiPolygon')) for (const r of this.array(polygon, 'Polygon')) parts.push(this.positions1(r, 'polygon ring', 3));
-        out.push({ kind: 'area', parts });
+        const polygons = this.array(coordinates, 'MultiPolygon').map((p) => this.array(p, 'Polygon').map((r) => this.positions1(r, 'polygon ring', 3)));
+        out.push({ kind: 'area', parts: polygons.flat(), rings: polygons.map((p) => p.length) });
         return;
       }
       case 'GeometryCollection': {
@@ -373,8 +377,9 @@ function plural(n: number, word: string): string {
   return `${String(n)} ${word}${n === 1 ? '' : 's'}`;
 }
 
-/** Projects and fits `features` into the frame. */
-export function drawMap(features: readonly MapFeature[]): MapDrawing {
+/** Projects and fits the features into the frame. */
+export function drawMap(source: readonly MapFeature[]): MapDrawing {
+  const features = arrange(source);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;

@@ -342,6 +342,7 @@ Status meanings:
 | [0873](0873-git-status-with-an-own-reader.md) | Git status and changes since the last commit, read by Folio itself | Accepted (revisit) | 2026-12-23 |
 | [0874](0874-live-log-view.md) | Logs have a live view: rows, a filter, the end in sight | Accepted (revisit) | 2026-12-23 |
 | [0875](0875-notebook-and-image-viewers.md) | Read-only viewers for Jupyter notebooks and images | Accepted (revisit) | 2026-12-23 |
+| [0876](0876-maps-at-the-antimeridian.md) | Maps follow shapes across the antimeridian, and cut them only on a map of the whole world | Accepted (revisit) | 2026-12-23 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

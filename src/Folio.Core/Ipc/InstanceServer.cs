@@ -127,9 +127,10 @@ public sealed class InstanceServer : IAsyncDisposable
                 {
                     await listening.WaitForConnectionAsync(shutdown).ConfigureAwait(false);
                 }
-                catch (IOException ex)
+                catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException)
                 {
-                    // A client connected and vanished before the connection completed. Replace the
+                    // A client connected and vanished before the connection completed (on macOS also: the system could not
+                    // accept it, e.g. short of handles). Replace the
                     // instance (the new one exists before the old one is disposed, so the name stays).
                     _options.ConnectionError?.Invoke(ex);
                     NamedPipeServerStream broken = listening;

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
@@ -20,14 +21,20 @@ internal static class IpcTestSupport
     public static string NewDataDir() =>
         Path.Combine(Path.GetTempPath(), "folio-ipc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>On Windows <paramref name="text"/> itself. Elsewhere every Windows path in it (also in JSON, with doubled
+    /// backslashes) becomes a full path there: <c>C:\work\a.md</c> is <c>/C/work/a.md</c>. The protocol only takes full paths.</summary>
+    public static string Native(string text) => OperatingSystem.IsWindows()
+        ? text
+        : Regex.Replace(text, @"\b([A-Za-z]):(?=[\\/])", "/$1", RegexOptions.CultureInvariant).Replace(@"\\", "/", StringComparison.Ordinal).Replace('\\', '/');
+
     public static AppPaths PathsFor(string dataDir) =>
         AppPaths.Resolve(dataDir, _ => null, _ => throw new InvalidOperationException("Known folders are not used with an override."));
 
     public static InstanceIdentity NewIdentity() => InstanceIdentity.ForCurrentProcess(PathsFor(NewDataDir()));
 
     public static LaunchOptions Launch(bool wait = false, bool newWindow = false, params string[] paths) =>
-        new(@"C:\work",
-            [.. (paths.Length == 0 ? [@"C:\work\a.md"] : paths).Select(p => new OpenTarget(p, null))],
+        new(Native(@"C:\work"),
+            [.. (paths.Length == 0 ? [Native(@"C:\work\a.md")] : paths).Select(p => new OpenTarget(p, null))],
             newWindow,
             wait,
             dataDir: null);

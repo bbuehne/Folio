@@ -322,3 +322,32 @@ are logged by type and code, without the exception's text, at the 1st, 2nd, 4th,
 
 The message that tells a `--wait` client that its documents were closed has a limit of 2 s, like the other last messages: a client that
 does not read (suspended) is disconnected instead of holding up Folio's exit. When it runs again it finds the connection gone and exits with 5.
+
+## Amendment (2026-12-23, folio-kgc.5): macOS
+
+The protocol, the election and their time limits are the same on macOS. What Windows gives through a named mutex and a named pipe comes
+from a lock file and a Unix domain socket. `CurrentUserPipe` and `PrimaryMutex` choose by platform; their callers did not change, so the
+`ICurrentUserChannel` interface that ADR 0842 expected was not needed.
+
+- **Lock** (`PrimaryLockFile`): an exclusive lock on `State/Folio.<id>.lock` in the data folder. The system releases it when the process
+  ends, however it ends. The file is never deleted, because a launch that had opened the old file and one that created a new one could then
+  both hold a lock. It has content only while a primary runs, so content found when taking the lock means that the last one crashed.
+  Not a .NET named mutex: outside Windows it is .NET's own construction, and it was not checked in a Mac Catalyst app.
+- **Socket:** .NET's named pipes are Unix sockets on macOS, and take a full path as the name. The path is `Folio/Folio.<id>` in the cache
+  folder that macOS gives each user (`confstr`, `_CS_DARWIN_USER_CACHE_DIR`), in a folder with mode 0700.
+  - Not `TMPDIR` (.NET's default): it can differ between a terminal and the Dock, and the launches would not find each other. Not the
+    temporary folder: macOS may remove files there that were not used for three days. Not the data folder: a socket's path is limited to 103
+    bytes.
+  - A crashed primary leaves its socket behind, and then no first instance could be created. A first instance therefore tries to connect;
+    only a socket that refuses is removed. A file that is no socket is kept, and the launch fails with exit code 3.
+- **Who is on the other side:** both sides ask the kernel for the other's user id (`getpeereid`). It must be the own effective user id.
+  A process started with `sudo` has another one, so there is no separate check for elevation. Not `PipeOptions.CurrentUserOnly`: its check
+  on the server throws where the accept loop waits.
+- **Connecting:** one attempt, then the usual pause. A socket answers at once, and .NET would otherwise spin on the thread for the whole
+  time limit, which starved the thread pool (the test for folio-n1f failed on macOS).
+- **Difference:** all instances of the server share one socket. A client that waits while the server shuts down is disconnected, not timed
+  out. A launch tries again in both cases.
+
+Verified on Apple silicon with real processes: simultaneous launches, a killed primary, another `TMPDIR`. Not verified: refusing another
+user's process (needs a second account), a Mac Catalyst app, and a sandboxed app, where macOS may name another cache folder than for a
+command-line tool.

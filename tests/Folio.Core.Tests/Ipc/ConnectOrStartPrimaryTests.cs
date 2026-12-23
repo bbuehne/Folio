@@ -28,8 +28,8 @@ public sealed class ConnectOrStartPrimaryTests
         Assert.False(launch.IsPrimary);
         Assert.Equal(0, starts);
         Assert.Equal(Environment.ProcessId, launch.Client!.ServerProcessId);
-        Assert.Equal(ExitCodes.Success, await launch.ForwardAsync(Launch(paths: @"C:\work\x.md"), Ct));
-        Assert.Equal(@"C:\work\x.md", (await shell.NextRequestAsync()).Targets[0].Path);
+        Assert.Equal(ExitCodes.Success, await launch.ForwardAsync(Launch(paths: Native(@"C:\work\x.md")), Ct));
+        Assert.Equal(Native(@"C:\work\x.md"), (await shell.NextRequestAsync()).Targets[0].Path);
     }
 
     [Fact]

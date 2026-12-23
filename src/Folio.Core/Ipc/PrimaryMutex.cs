@@ -5,16 +5,24 @@ namespace Folio.Core.Ipc;
 /// by that thread, which async code cannot guarantee, so a dedicated thread acquires it, holds it and
 /// releases it on <see cref="Dispose"/>. If the process dies, Windows abandons the mutex and the next
 /// launch acquires it (<see cref="AbandonedMutexException"/> counts as acquired).
+/// <para>On macOS the name is a path and the lock is a <see cref="PrimaryLockFile"/>.</para>
 /// </summary>
 internal sealed class PrimaryMutex : IDisposable
 {
     private readonly ManualResetEventSlim _release = new(false);
-    private readonly Thread _thread;
+    private readonly Thread? _thread;
+    private readonly PrimaryLockFile? _file;
     private int _disposed;
 
     private PrimaryMutex(Thread thread)
     {
         _thread = thread;
+    }
+
+    private PrimaryMutex(PrimaryLockFile file)
+    {
+        _file = file;
+        WasAbandoned = file.WasAbandoned;
     }
 
     /// <summary>True when the previous owner died without releasing it (a crashed primary).</summary>
@@ -27,6 +35,10 @@ internal sealed class PrimaryMutex : IDisposable
     public static PrimaryMutex? TryAcquire(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (CurrentUserPipe.IsMac)
+        {
+            return PrimaryLockFile.TryAcquire(name) is { } file ? new PrimaryMutex(file) : null;
+        }
 
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         PrimaryMutex? owner = null;
@@ -57,6 +69,11 @@ internal sealed class PrimaryMutex : IDisposable
     public static bool Exists(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (CurrentUserPipe.IsMac)
+        {
+            return PrimaryLockFile.IsHeld(name);
+        }
+
         try
         {
             if (Mutex.TryOpenExisting(name, Options, out Mutex? existing))
@@ -85,8 +102,9 @@ internal sealed class PrimaryMutex : IDisposable
             return;
         }
 
+        _file?.Dispose();
         _release.Set();
-        _thread.Join();
+        _thread?.Join();
         _release.Dispose();
     }
 

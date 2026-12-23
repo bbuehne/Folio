@@ -15,7 +15,7 @@ public sealed class InstanceIdentityTests
         _ => throw new ArgumentOutOfRangeException(nameof(folder)),
     });
 
-    private static AppPaths Override(string dir) => IpcTestSupport.PathsFor(dir);
+    private static AppPaths Override(string dir) => IpcTestSupport.PathsFor(IpcTestSupport.Native(dir));
 
     [Fact]
     public void Create_IsDeterministic()

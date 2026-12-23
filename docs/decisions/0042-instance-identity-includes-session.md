@@ -46,3 +46,9 @@ session's window. .NET 10 adds `NamedWaitHandleOptions` (`CurrentUserOnly`,
 - Beads: folio-72m.5
 - NamedWaitHandleOptions: https://learn.microsoft.com/en-us/dotnet/api/system.threading.namedwaithandleoptions
 - Environment.IsPrivilegedProcess: https://learn.microsoft.com/en-us/dotnet/api/system.environment.isprivilegedprocess
+
+## Amendment (2026-12-23, folio-kgc.5): macOS
+
+The user is `uid:<effective user id>` and the session id is always 0. macOS has one desktop per user, and .NET's `Process.SessionId` is the
+POSIX session there, which differs in every terminal window: each would have started its own Folio. A launch over SSH therefore opens in the
+Folio on that user's desktop. `MutexName` and `PipeName` are full paths (ADR 0041, macOS amendment).

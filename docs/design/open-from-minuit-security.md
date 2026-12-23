@@ -1,6 +1,6 @@
 # Security review: opening a project file in Folio from Minuit
 
-- **Status:** For the owner to read and decide (folio-je2h, owner answer q76 of 2026-12-23: "start with the security review"). Nothing is built.
+- **Status:** Decided 2026-12-23 (owner answer q78): both Copy path and the connector. The connector's message format is [ADR 0881](../decisions/0881-connector-asks-to-open-a-project-file.md). Nothing is built yet.
 - **Date:** 2026-12-23
 - **Question:** Minuit shows projects and issues in a web page. Should a click there open a document in Folio, and how?
 - **Related:** [minuit-integration.md](minuit-integration.md), ADR 0041 (instance pipe), 0403 to 0405 and 0857 (HTML documents), 0711 (display commands),
@@ -57,13 +57,14 @@ Folio keeps the last word: the person allows Minuit, and allows each project. Wh
 
 ## 4. The part that lies in Minuit (B and C)
 
-Minuit serves `127.0.0.1:8765` without a sign-in, and through a Cloudflare tunnel to other places. It only reads today. A request that **does** something changes that:
+Minuit serves its page on this computer, and can serve it through a tunnel to other places. A request that **does** something in Folio needs more than a page that shows things. Minuit's
+session has checked this section and plans its side accordingly:
 
 - **Other web pages can send requests to `127.0.0.1`.** The request must carry a secret that only Minuit's own page has, and the server must check where it comes from
   (`Origin`) and which name it was called by (`Host`).
 - **Requests through the tunnel also arrive from this computer,** so the sender's address proves nothing. The safest is that the tunnel cannot reach the action at all, for example because it
   is served on another port that the tunnel does not know. Leaving the button out of remote pages is right, but not a protection.
-- **Local means the same computer, not the same person.** Another Windows user can open `127.0.0.1:8765` too. The secret must not be given to a page that did not prove it is the owner's.
+- **Local means the same computer, not the same person.** Another Windows user can reach a page served on `127.0.0.1` too. The secret must not be given to a page that did not prove it is the owner's.
 
 ## 5. Rules for Folio if C is built
 
@@ -81,9 +82,9 @@ Minuit serves `127.0.0.1:8765` without a sign-in, and through a Cloudflare tunne
 ## 6. Not checked
 
 - What each browser asks before it opens a link of an unknown kind, and what Windows passes on, is general knowledge here, not tested. It matters only for option A.
-- Minuit's code was not read. Section 4 follows from its own description.
+- Minuit's code was not read here. Its own session compared section 4 with the code.
 - On a Mac the same reasoning holds. On an iPhone or iPad there are no project files to open.
 
-## 7. For the owner to decide
+## 7. Decision
 
-Copy path only (recommended to start), the connector now, or nothing.
+Both (q78, 2026-12-23): Copy path in Minuit, and the connector with the rules above, worked out in ADR 0881.

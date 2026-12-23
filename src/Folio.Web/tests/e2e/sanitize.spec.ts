@@ -41,6 +41,8 @@ test('no case of the XSS corpus runs, navigates, loads or survives in the shown 
       // The inline error box's title (`.folio-block-error-title`, asyncBlockHost.ts) is app-built text, not document content.
       for (const title of content.querySelectorAll('.folio-block-error-title')) title.remove();
       for (const block of content.querySelectorAll('[data-folio-block-state]')) block.removeAttribute('data-folio-block-state');
+      // The spec of a chart that could not load its data, kept on the error box the page built (vega.ts); a document's own is never there.
+      for (const block of content.querySelectorAll('.folio-vega[data-folio-page-error]')) block.removeAttribute('data-folio-vega-spec');
       for (const block of content.querySelectorAll('[data-folio-page-error]')) block.removeAttribute('data-folio-page-error'); // the host's own marker on an error box it built
       for (const el of content.querySelectorAll('*')) {
         for (const type of ['mouseover', 'mouseenter', 'focus', 'focusin', 'animationstart', 'toggle']) el.dispatchEvent(new Event(type, { bubbles: true }));

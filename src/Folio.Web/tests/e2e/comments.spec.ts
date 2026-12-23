@@ -57,7 +57,10 @@ async function emit(page: Page, type: string, payload: unknown): Promise<void> {
 
 async function setMode(page: Page, mode: ViewMode): Promise<void> {
   await emit(page, 'view.setMode', { docId: 'd1', mode });
-  if (mode !== 'raw') await expect(page.locator('#folio-preview .folio-markdown')).not.toBeEmpty();
+  if (mode !== 'raw') {
+    await expect(page.locator('#folio-preview .folio-markdown')).not.toBeEmpty();
+    await waitRendered(page, 1); // the text comes in slices on a slow machine
+  }
 }
 
 async function open(page: Page, mode: ViewMode = 'raw', over: Partial<DocOpenPayload> = {}): Promise<void> {

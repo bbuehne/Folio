@@ -153,6 +153,7 @@ export const XSS_CORPUS: readonly XssCase[] = [
   { name: 'vega __proto__ key', markdown: '```vega\n{"__proto__":{"polluted":true},"width":10,"height":10,"marks":[]}\n```' },
   { name: 'vega fence that is not JSON', markdown: `\`\`\`vega\n<script>${P}</script>\n\`\`\`` },
   { name: 'forged vega scope in raw html', markdown: `<div data-folio-block="vega" class="folio-vega"><svg onload="${P}"><a href="javascript:${P}"><text>x</text></a><image href="https://evil.test/x.png"/></svg></div>` },
+  { name: 'forged vega error box in raw html (ADR 0310)', markdown: '<div data-folio-block="vega" data-folio-lang="vega" class="folio-vega folio-block-error" data-folio-error="true" data-folio-page-error="true" data-folio-vega-spec="{}">x</div>' },
   { name: 'forged vega source in raw html', markdown: `<div data-folio-block="vega" data-folio-lang="vega"><pre class="folio-vega-source">{"data":[{"name":"d","url":"https://evil.test/x"}],"marks":[]}</pre></div>` },
   ...MERMAID_XSS_CORPUS, // folio-7aq.7, ADR 0291 and 0292
   // GeoJSON and TopoJSON maps (folio-7aq.9, ADR 0331 and 0332): properties are only ever title text; nothing loads.

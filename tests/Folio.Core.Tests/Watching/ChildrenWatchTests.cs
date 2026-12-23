@@ -216,6 +216,32 @@ public sealed class ChildrenWatchTests
     }
 
     [Fact]
+    public void FolderBaselined_WaitsForAListingThatWorks()
+    {
+        // As when the folder is made in the moment it is listed: the listing after it is the baseline, so what it finds is not reported.
+        // Whoever reads the folder when it is "listed" must not be told before that one.
+        using var h = new EngineHarness();
+        h.Fs.Write(Nm("a.js"), "x");
+        h.Fs.FailListing(NodeModules, 1);
+        var baselined = new List<string>();
+        h.Engine.FolderBaselined = (p, _) => baselined.Add(p);
+        h.Engine.AddFolder(NodeModules, null, recursive: false);
+        h.RunMs(1);
+        Assert.Empty(baselined);
+
+        h.Fs.Write(Nm("b.js"), "y");
+        h.RunMs(200);
+        Assert.Equal([NodeModules], baselined);
+        Assert.Empty(Changes(h));
+
+        h.Fs.Write(Nm("c.js"), "z");
+        h.Watchers.Created(Nm("c.js"));
+        h.RunMs(200);
+        Assert.Equal(Nm("c.js"), Assert.Single(Changes(h)).Path);
+        Assert.Single(baselined);
+    }
+
+    [Fact]
     public void FolderBaselined_IsRaisedOncePerFolderWatch_OnlyAfterItsFirstListing_AndReleasedWhenUnwatched()
     {
         var h = new EngineHarness();

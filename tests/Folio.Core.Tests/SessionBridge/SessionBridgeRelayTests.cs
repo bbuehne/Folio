@@ -70,6 +70,31 @@ public sealed class SessionBridgeRelayTests
     }
 
     [Fact]
+    public async Task ALongLineInAnotherScript_IsPassedOn_AlthoughItsEscapedFormWouldNotFit()
+    {
+        await using var bridge = await Harness.ConnectedAsync();
+        string body = new('漢', SessionBridgeProtocol.MaxBodyLength);
+
+        await bridge.WriteAsync($$"""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"t","body":"{{body}}"}""");
+
+        Assert.Equal(body, Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync()).Body);
+    }
+
+    [Fact]
+    public async Task ALineThatGrowsPastTheLimitWhenPassedOn_IsRefused_AndTheRelayGoesOn()
+    {
+        await using var bridge = await Harness.ConnectedAsync();
+        string body = string.Concat(Enumerable.Repeat("\U0001F600", SessionBridgeProtocol.MaxBodyLength / 2));
+
+        await bridge.WriteAsync($$"""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"t","body":"{{body}}"}""");
+        await bridge.WriteAsync("""{"type":"item.add","session":"s-1","id":"q2","kind":"note","title":"next"}""");
+
+        Assert.Equal((Codes.LineTooLong, "q1"), Error(await bridge.ReadAsync()));
+        Assert.Equal("q2", Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync()).Id);
+        Assert.False(bridge.Run.IsCompleted);
+    }
+
+    [Fact]
     public async Task OneBridgeServesOneSession()
     {
         await using var bridge = await Harness.ConnectedAsync();
@@ -488,6 +513,8 @@ public sealed class SessionBridgeRelayTests
                 throw new IpcConnectionLostException();
             }
 
+            // Like InboxClient: the message is written again, which refuses one that is not valid or too long.
+            _ = SessionBridgeCodec.SerializeToUtf8(message);
             _sent.Writer.TryWrite(message);
             return Task.CompletedTask;
         }

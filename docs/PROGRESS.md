@@ -4135,3 +4135,8 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Screenshots: `history-compare-*`, `what-changed-none-*` in `docs/screenshots/m9/`, light and dark, looked at.
 - Known: a line that is put back gets the document's dominant line ending, not the version's.
 - Not verified: the UI test `ShowWhatChangedTests` (written for CI, not run here); a LaTeX tab in a real window (same rule as HTML, which is tested); a screen reader; high contrast by eye.
+
+### M9: a long message in another script no longer ends the Inbox connection (folio-0pk, ADR 0867 amendment)
+
+- Fixed: `SessionBridgeCodec` writes messages to Folio without escaping other scripts; `SessionBridgeRelay` refuses one message that still grows past the limit (emoji) and goes on. Two relay tests, with a fake connection that serializes as the real one does.
+- Looked at and left open, not reproduced: folio-ij6, folio-n6d, folio-n9x, folio-04g (none recurred in the last 40 CI runs), folio-3h5 (no recurrence since the font warm-up change of 2026-12-22, about a day of runs).

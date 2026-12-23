@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -98,7 +99,16 @@ public static partial class SessionBridgeCodec
         return Parse(Encoding.UTF8.GetBytes(line), direction);
     }
 
-    /// <summary>Writes <paramref name="message"/> as one line of JSON (no line end; non-ASCII and HTML-sensitive characters escaped).</summary>
+    // Towards Folio the text is written as it is (folio-0pk): escaped, a line within the limit could grow past it on the way through
+    // the relay. Only characters outside the basic plane (emoji) and a few separators are still escaped. Towards the session every
+    // non-ASCII character stays escaped, so a reader that splits standard output anywhere never cuts one in two.
+    private static readonly SessionWireContext ToFolioContext = new(new JsonSerializerOptions(SessionWireContext.Default.Options)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    });
+
+    /// <summary>Writes <paramref name="message"/> as one line of JSON (no line end). A message to the session has non-ASCII and
+    /// HTML-sensitive characters escaped; one to Folio keeps them.</summary>
     /// <exception cref="ArgumentException">The message is not valid (it would be refused by <see cref="Parse(ReadOnlySpan{byte}, SessionBridgeDirection)"/>).</exception>
     public static string Serialize(SessionMessage message) => Encoding.UTF8.GetString(SerializeToUtf8(message));
 
@@ -107,8 +117,10 @@ public static partial class SessionBridgeCodec
     public static byte[] SerializeToUtf8(SessionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ToWire(message), SessionWireContext.Default.SessionWire);
-        SessionParseResult check = Parse(bytes, DirectionOf(message.Type)!.Value);
+        SessionBridgeDirection direction = DirectionOf(message.Type)!.Value;
+        SessionWireContext context = direction == SessionBridgeDirection.ToFolio ? ToFolioContext : SessionWireContext.Default;
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ToWire(message), context.SessionWire);
+        SessionParseResult check = Parse(bytes, direction);
         return check.IsValid
             ? bytes
             : throw new ArgumentException($"The '{message.Type}' message is not valid: {check.Error!.Message}", nameof(message));

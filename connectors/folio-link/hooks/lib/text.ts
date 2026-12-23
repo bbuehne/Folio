@@ -22,6 +22,7 @@ export const LIMITS = {
 /**
  * How much one item may cost on the wire. The protocol's limit is 64 KiB for a line, and `folio bridge` writes the line again
  * for Folio with every character outside a small ASCII set escaped (`\u00E9`, six bytes): the limit must hold for that form.
+ * Releases after 0.11.0 write most of them as they are (folio-0pk); older versions do not, so the count stays.
  */
 export const MAX_ITEM_COST = 60_000
 

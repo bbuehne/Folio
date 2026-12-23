@@ -22,6 +22,9 @@ line and `/folio-link` say so, and no bridge runs. The mod looks again at the en
 bridge` writes each line again with non-ASCII escaped (six bytes a character), so the mod counts that size and shortens the body
 first, saying so in it. An option whose label had to change maps back to CC-Docket's exact label. If options are more than 12, blank
 or alike after fitting, none is offered: they are listed in the body. Ids the codec refuses get a stable stand-in.
+*(2026-12-23, folio-0pk: after 0.11.0 the relay writes text towards Folio unescaped, except emoji and a few separators, and answers a
+message that still grows past 64 KiB with `lineTooLong` for that item instead of ending. The mod keeps counting the escaped size, because
+0.10.0 and 0.11.0 escape. Towards the session everything non-ASCII stays escaped.)*
 
 **Answers.** Only an item now shown for this session can be answered. The docket's refusal or exception becomes `answer.failed`.
 

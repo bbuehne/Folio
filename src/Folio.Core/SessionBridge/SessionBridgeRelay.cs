@@ -270,6 +270,16 @@ public static class SessionBridgeRelay
             {
                 await connection.SendAsync(message, cancellationToken).ConfigureAwait(false);
             }
+            catch (ArgumentException ex)
+            {
+                // A line within the limit that is longer when written again (emoji are escaped): this one is refused, the session goes on.
+                logger.LogWarning("folio bridge: a '{Type}' could not be passed on ({Message})", message.Type, ex.Message);
+                await writer.TryWriteAsync(SessionBridgeCodec.Error(
+                    SessionBridgeProtocol.ErrorCodes.LineTooLong,
+                    $"The message is longer than {SessionBridgeProtocol.MaxLineBytes} bytes when it is passed on to Folio. Shorten its text.",
+                    id)).ConfigureAwait(false);
+                continue;
+            }
             catch (IpcException ex)
             {
                 // Folio is gone; the other pump reports it.

@@ -376,6 +376,21 @@
                                 <s:StringListEditorView DataContext="{Binding UserHistoryExclusions}" IdPrefix="Settings_HistoryUserExcluded" />
                             </s:SettingCard>
                         </StackPanel>
+                        <!-- Review comments (ADR 0869): where they are and Delete all comments; present only in the running app. -->
+                        <StackPanel Visibility="{Binding Groups[files.comments].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[files.comments].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[#commentsStorage]}" IsStacked="True">
+                                <s:SettingCard.Footer>
+                                    <TextBlock Text="{Binding CommentsStatusText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               AutomationProperties.AutomationId="Settings_CommentsStatus"
+                                               controls:LiveAnnounce.Setting="Polite"
+                                               Visibility="{Binding CommentsStatusText, Converter={StaticResource VisibleWhen}}" />
+                                </s:SettingCard.Footer>
+                                <Button Content="Delete all comments..." Padding="12,4" HorizontalAlignment="Left" Command="{Binding DeleteAllCommentsCommand}"
+                                        AutomationProperties.AutomationId="Settings_DeleteAllComments" AutomationProperties.Name="Delete all comments"
+                                        AutomationProperties.HelpText="Deletes every comment and reply on every file (asks first). Your files are not changed." />
+                            </s:SettingCard>
+                        </StackPanel>
                         <!-- Folders Find in Files and Quick Open skip (search.excludedFolders, ADR 0508 addendum): the same add, edit and remove list as the history names. -->
                         <StackPanel Visibility="{Binding Groups[files.search].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.search].Heading}" Style="{StaticResource SettingsGroupHeading}" />

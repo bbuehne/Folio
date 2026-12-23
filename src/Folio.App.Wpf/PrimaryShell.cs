@@ -279,6 +279,9 @@ internal sealed class PrimaryShell
             _paths, Folio.Core.History.HistoryOptions.FromSettings(settings.Current.History), loggerFactory: _logging.LoggerFactory);
         var historyRecorder = new Folio.Core.History.HistoryRecorder(historyStore, log: _logging.LoggerFactory.CreateLogger("Folio.History"));
         appViewModel.AttachHistory(historyRecorder, _logging.LoggerFactory.CreateLogger("Folio.History"));
+        // Review comments (ADR 0869): in <data>\comments, shared with "folio mcp" processes; the change monitor above follows that folder.
+        appViewModel.AttachComments(
+            Folio.Core.Comments.CommentStore.For(_paths, loggerFactory: _logging.LoggerFactory), _logging.LoggerFactory.CreateLogger("Folio.Comments"));
         var workspaceShell = new Services.WorkspaceShellService(() => windowManager.MostRecentWindow);
         appViewModel.AttachWorkspaceServices(workspaceShell, Folio.Core.Workspace.ShellRecycleBin.Instance);
         // The notice after a crash or an editor restart (ADR 0800); shows the crash report or the log in File Explorer.

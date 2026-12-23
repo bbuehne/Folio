@@ -63,6 +63,10 @@
                 <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
                 <MenuItem Header="Cop_y Path" Tag="file.copyPath" />
                 <Separator />
+                <!-- Review comments (ADR 0869). Both stay on for a document that takes none: the status bar then says why. -->
+                <MenuItem Header="Add Co_mment" Tag="edit.addComment" />
+                <MenuItem Header="Copy _Open Comments" Tag="edit.copyOpenComments" />
+                <Separator />
                 <MenuItem Header="_Find" Tag="search.find" />
                 <MenuItem Header="Find _Next" Tag="search.findNext" />
                 <MenuItem Header="Find Pre_vious" Tag="search.findPrevious" />
@@ -87,6 +91,9 @@
                 <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
                 <MenuItem Header="_Local History" Tag="view.history"
                           IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />
+                <!-- Review comments on the document in front (ADR 0869): the Comments panel between History and Activity. -->
+                <MenuItem Header="Co_mments" Tag="view.comments"
+                          IsChecked="{Binding Window.IsCommentsPanelOpen, Mode=OneWay}" />
                 <!-- The activity feed of the window (folio-d64.3.2, ADR 0835): the Activity panel right of the document area. -->
                 <MenuItem Header="_Activity" Tag="view.activity"
                           IsChecked="{Binding Window.IsActivityPanelOpen, Mode=OneWay}" />
@@ -212,6 +219,7 @@
                     <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -465,19 +473,23 @@
                 </controls:Region>
                 </Grid>
 
+                <!-- Comments (ADR 0869): the review comments on the document in front, whichever tab that is. Right of its History panel. -->
+                <controls:CommentsPanel Grid.Column="3" x:Name="CommentsPane" Width="320" DataContext="{Binding Window.ActiveTab.Comments, FallbackValue={x:Null}}"
+                                        Visibility="{Binding DataContext.Window.IsCommentsPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
+
                 <!-- Activity (folio-d64.3.2, ADR 0835): the files under the open folder that changed, newest first, and Follow. After the
                      document area in the element tree, so Tab and F6 reach it after the editor and its History panel, as it is drawn. -->
-                <controls:ActivityPanel Grid.Column="3" x:Name="ActivityPane" Width="320" DataContext="{Binding Window.ActivityFeed}"
+                <controls:ActivityPanel Grid.Column="4" x:Name="ActivityPane" Width="320" DataContext="{Binding Window.ActivityFeed}"
                                         Visibility="{Binding DataContext.Window.IsActivityPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
 
                 <!-- Inbox (folio-ltg.9, ADR 0844): what Claude sessions ask of the person; the same app-level Inbox in every window. At the
                      right edge of the window and last in the element tree, so Tab and F6 reach it last, as it is drawn. -->
                 <!-- Problems (folio-d64.10, ADR 0845): broken relative links and anchors across the open folder, and the files that link to the
                      current one. Right of the Activity panel and before the Inbox in the element tree, so Tab and F6 reach it in drawn order. -->
-                <controls:ProblemsPanel Grid.Column="4" x:Name="ProblemsPane" Width="340" DataContext="{Binding Window.Problems}"
+                <controls:ProblemsPanel Grid.Column="5" x:Name="ProblemsPane" Width="340" DataContext="{Binding Window.Problems}"
                                         Visibility="{Binding DataContext.Window.IsProblemsPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
 
-                <controls:InboxPanel Grid.Column="5" x:Name="InboxPane" Width="340" DataContext="{Binding Window.App}"
+                <controls:InboxPanel Grid.Column="6" x:Name="InboxPane" Width="340" DataContext="{Binding Window.App}"
                                      Visibility="{Binding DataContext.Window.IsInboxPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
             </Grid>
 
@@ -505,6 +517,14 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                             DataContext="{Binding Window.ActiveTab}"
                             Visibility="{Binding Converter={StaticResource VisibleWhen}}">
+                    <!-- Review comments (ADR 0869): an agent's reply, why Add Comment did nothing, what was copied. Announced here also while
+                         the panel is closed. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}" MaxWidth="460" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="StatusComments"
+                               Text="{Binding CommentNoticeText}"
+                               ToolTip="{Binding CommentNoticeText}"
+                               controls:LiveAnnounce.Setting="Polite"
+                               Visibility="{Binding CommentNoticeText, Converter={StaticResource VisibleWhen}}" />
                     <!-- Why Show What Changed has nothing to show, or shows it read-only (ADR 0868); empty otherwise, so hidden. -->
                     <TextBlock Style="{StaticResource StatusTextStyle}" MaxWidth="460" TextTrimming="CharacterEllipsis"
                                AutomationProperties.AutomationId="StatusWhatChanged"

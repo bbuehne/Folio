@@ -53,6 +53,9 @@ public sealed class FollowEndTests : IDisposable
     [Theory]
     [InlineData("app.log", true)]
     [InlineData("APP.LOG", true)]
+    [InlineData("run.jsonl", true)] // a log too (ADR 0874)
+    [InlineData("run.ndjson", true)]
+    [InlineData("data.json", false)]
     [InlineData("notes.md", false)]
     [InlineData("data.txt", false)]
     public async Task Follow_end_is_on_by_default_only_for_log_files(string name, bool expected)

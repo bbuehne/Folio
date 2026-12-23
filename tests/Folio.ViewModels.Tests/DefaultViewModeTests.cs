@@ -63,6 +63,10 @@ public sealed class DefaultViewModeTests : IDisposable
     [InlineData("a.html", DefaultViewMode.Split, ViewMode.Split)]
     [InlineData("a.csv", DefaultViewMode.Rendered, ViewMode.Rendered)]
     [InlineData("a.tsv", DefaultViewMode.Split, ViewMode.Split)]
+    [InlineData("a.log", DefaultViewMode.Rendered, ViewMode.Rendered)] // the log view (ADR 0874)
+    [InlineData("a.log", DefaultViewMode.Raw, ViewMode.Raw)]
+    [InlineData("a.jsonl", DefaultViewMode.Rendered, ViewMode.Rendered)]
+    [InlineData("a.jsonl", DefaultViewMode.Split, ViewMode.Split)]
     [InlineData("a.txt", DefaultViewMode.Rendered, ViewMode.Raw)]
     [InlineData("a.txt", DefaultViewMode.Split, ViewMode.Raw)]
     [InlineData("a.tex", DefaultViewMode.Rendered, ViewMode.Rendered)] // the compiled PDF (ADR 0201, 0203); was Raw under ADR 0200
@@ -86,6 +90,8 @@ public sealed class DefaultViewModeTests : IDisposable
 
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big.md", big)).ViewMode);
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big.csv", big)).ViewMode);
+        Assert.Equal(ViewMode.Raw, (await OpenAsync("big.log", big)).ViewMode);
+        Assert.Equal(ViewMode.Raw, (await OpenAsync("big.jsonl", big)).ViewMode);
         Assert.Equal(ViewMode.Rendered, (await OpenAsync("exact.md", exact)).ViewMode); // the page's rule: above, not at
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big.html", big)).ViewMode); // ADR 0804: the same limit for HTML
         Assert.Equal(ViewMode.Rendered, (await OpenAsync("exact.html", exact)).ViewMode);

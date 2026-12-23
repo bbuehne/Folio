@@ -44,6 +44,8 @@ import type { RenderRequest, RenderResponse } from './renderer';
 import { RenderTimeoutError, RETRY_PENDING_MS, RETRY_QUIET_MAX_MS, RETRY_QUIET_MS, retryPauseMs } from './renderLimit';
 import { TableView } from '../csv/tableView';
 import { emptyResponse, type TableBackend, type TableResponse } from '../csv/table';
+import { logKindOf, type LogKind } from '../log/logIndex';
+import { LogView, type PreparedLog } from '../log/logView';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 import { NO_CONTENT } from './urlPolicy';
@@ -67,6 +69,8 @@ export interface PreviewDocument {
   readonly languageId: string;
   /** Read-only documents never toggle task checkboxes. Absent (tests): treated as read-only. */
   readonly readOnly?: boolean;
+  /** Follow end is on (ADR 0846): a log view that shows the end keeps showing it. Absent: off. */
+  readonly followEnd?: boolean;
   getText(): string;
 }
 
@@ -272,6 +276,7 @@ export class LivePreview {
   readonly #backend: RenderBackend;
   readonly #tableBackend: TableBackend | undefined;
   readonly #table: TableView | undefined;
+  readonly #log: LogView;
   readonly #emit: (payload: RenderCompletedPayload) => void;
   readonly #announce: ((text: string) => void) | undefined;
   readonly #setPending: (pending: boolean) => void;
@@ -297,8 +302,8 @@ export class LivePreview {
    * is patched in (folio-6e8).
    */
   #mountedText: Shown | undefined;
-  /** What the pane shows: Markdown blocks or the CSV/TSV table. */
-  #kind: 'markdown' | 'table' | undefined;
+  /** What the pane shows: Markdown blocks, the CSV/TSV table or the rows of a log (ADR 0874). */
+  #kind: 'markdown' | 'table' | 'log' | undefined;
   /**
    * Bumped by every change that alters what a render of the same text shows: the table view options, the document's
    * language, the preview threshold, a refused task toggle (folio-8gx.13). A render that started under an older epoch
@@ -417,6 +422,24 @@ export class LivePreview {
       this.#root.append(this.#table.element);
     }
 
+    this.#log = new LogView(doc, {
+      root: this.#root,
+      changed: () => {
+        this.#tableOptionsChanged();
+      },
+      scrollTo: (top) => {
+        this.#scrollTo(top);
+      },
+      rendered: () => {
+        this.#syncMarks(true);
+      },
+      announce: (text) => this.#announce?.(text),
+      slicing: this.#slicing ?? { budgetMs: Number.POSITIVE_INFINITY, now: this.#now, yieldToHost },
+    });
+    this.#disposers.push(() => {
+      this.#log.dispose();
+    });
+
     const previewSurface: ScrollSurface = {
       scrollTop: () => this.#root.scrollTop,
       maxScrollTop: () => Math.max(0, this.#root.scrollHeight - this.#root.clientHeight),
@@ -424,8 +447,8 @@ export class LivePreview {
         this.#root.scrollTop = top;
         return this.#root.scrollTop;
       },
-      lineAt: (top) => lineForY(this.#scrollMap(), top),
-      topForLine: (line) => yForLine(this.#scrollMap(), line),
+      lineAt: (top) => this.#lineAtTop(top),
+      topForLine: (line) => this.#topOfLine(line),
     };
     const editor = options.editorScroll;
     if (editor !== undefined) {
@@ -439,6 +462,7 @@ export class LivePreview {
     }
 
     const onScroll = (): void => {
+      if (this.#kind === 'log') this.#log.scrolled();
       this.#sync?.scrolled('preview');
       this.#scheduleSaveTopLine();
     };
@@ -468,11 +492,13 @@ export class LivePreview {
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => {
         this.#map = undefined;
+        if (this.#kind === 'log') this.#log.relayout();
         this.#commentLayer.layout(); // the pane, the zoom, a picture or a diagram changed where the blocks are
       });
       observer.observe(this.#root);
       observer.observe(this.#content);
       if (this.#table !== undefined) observer.observe(this.#table.element);
+      observer.observe(this.#log.element);
       this.#disposers.push(() => {
         observer.disconnect();
       });
@@ -482,6 +508,11 @@ export class LivePreview {
   /** What the pane shows, for tests and diagnostics. */
   get shown(): Shown | undefined {
     return this.#shown;
+  }
+
+  /** The log view, while the pane shows one: it has its own find (the filter), selection and Select All. */
+  get log(): LogView | undefined {
+    return this.#kind === 'log' ? this.#log : undefined;
   }
 
   get lastRender(): PreviewRenderInfo | undefined {
@@ -596,6 +627,7 @@ export class LivePreview {
    * mode, ADR 0835).
    */
   goToMark(dir: 1 | -1, first = false): boolean {
+    if (this.#kind === 'log') return this.#renderedVersion === this.#doc?.version && this.#log.goToRun(this.#marks.runs, dir, first); // most rows are not elements
     const marks = [...this.#root.querySelectorAll<HTMLElement>('[data-folio-changed], [data-folio-removed]')];
     if (marks.length === 0) return false;
     const top = this.#root.getBoundingClientRect().top;
@@ -877,7 +909,7 @@ export class LivePreview {
   // ---- Scheduling ------------------------------------------------------------------------------
 
   #hasContent(): boolean {
-    return this.#kind === 'table' || this.#mounted.length > 0;
+    return this.#kind === 'table' || this.#kind === 'log' || this.#mounted.length > 0;
   }
 
   #visible(): boolean {
@@ -967,7 +999,8 @@ export class LivePreview {
 
     const language = doc.languageId.trim().toLowerCase();
     const tabular = (language === 'csv' || language === 'tsv') && this.#table !== undefined && this.#tableBackend !== undefined;
-    if (language !== 'markdown' && !tabular) {
+    const log = logKindOf(language);
+    if (language !== 'markdown' && !tabular && log === undefined) {
       this.#showNotice(doc, 'There is no preview for this file type yet. Switch to Raw to see the text.');
       return;
     }
@@ -986,6 +1019,11 @@ export class LivePreview {
     this.#inFlight = request;
     if (tabular) {
       this.#startTable(request, text, language === 'tsv' ? 'tsv' : 'csv');
+      return;
+    }
+
+    if (log !== undefined) {
+      this.#startLog(request, text, log);
       return;
     }
 
@@ -1034,7 +1072,7 @@ export class LivePreview {
     this.#stalled = undefined;
 
     this.#renderFailure = undefined;
-    if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
+    if (this.#kind !== undefined && this.#kind !== 'markdown') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
     let anchor: ScrollAnchor | undefined;
     let focusedTask: string | undefined;
     const capture = (): void => {
@@ -1197,7 +1235,7 @@ export class LivePreview {
       this.#setRemoteBlocked(0, request.policy);
     } else {
       this.#renderFailure = undefined;
-      if (this.#kind === 'markdown') this.#clearContent(); // Markdown -> CSV (a language change)
+      if (this.#kind !== undefined && this.#kind !== 'table') this.#clearContent(); // Markdown -> CSV (a language change)
       this.#setRemoteBlocked(0, request.policy); // a table loads nothing remote: never leave a Markdown bar over it
       view.apply(request.docId, response);
       this.#setNotice(undefined);
@@ -1213,7 +1251,49 @@ export class LivePreview {
     this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, blockErrors);
   }
 
-  /** The table's header toggle, a header click or "Show more": render the same text again with the new options. */
+  // ---- Logs (ADR 0874) -------------------------------------------------------------------------
+
+  #startLog(request: InFlight, text: string, kind: LogKind): void {
+    this.#log.prepare(request.docId, kind, text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text).then(
+      (prepared) => {
+        this.#onLogResult(request, prepared);
+      },
+      (e: unknown) => {
+        if (this.#inFlight?.id !== request.id || this.#disposed) return;
+        this.#inFlight = undefined;
+        this.#failed(request, e instanceof Error ? e.message : String(e));
+      },
+    );
+  }
+
+  /** `prepared` is undefined when the filter changed meanwhile: the lines are filtered again. */
+  #onLogResult(request: InFlight, prepared: PreparedLog | undefined): void {
+    if (this.#inFlight?.id !== request.id || this.#disposed) return; // dropped
+    this.#inFlight = undefined;
+    const doc = this.#doc;
+    if (prepared === undefined || doc?.docId !== request.docId || !this.#visible()) {
+      this.#refresh(0);
+      return;
+    }
+
+    this.#renderFailure = undefined;
+    if (this.#kind !== undefined && this.#kind !== 'log') this.#clearContent(); // a language change
+    this.#setRemoteBlocked(0, request.policy); // a log loads nothing
+    this.#setNotice(undefined);
+    this.#showKind('log');
+    this.#mountedDocId = request.docId;
+    this.#renderedVersion = request.version;
+    this.#map = undefined;
+    const follow = doc.followEnd === true;
+    this.#log.commit(prepared, follow);
+    // The view keeps the reader's place itself; only a document that was not shown before gets the saved one.
+    if (this.#restoreTop && !follow) this.#restoreScroll(undefined, request.docId);
+    this.#restoreTop = false;
+    this.#syncMarks();
+    this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, 0);
+  }
+
+  /** The table's header toggle, a header click or "Show more", or the filter of a log: render the same text again with the new options. */
   #tableOptionsChanged(): void {
     this.#renderOptionsChanged(); // sorting or paging moves rows: the marks are drawn again on the rows of the next render
     this.#dirtySince ??= this.#now();
@@ -1226,10 +1306,10 @@ export class LivePreview {
     this.#shown = undefined;
   }
 
-  #showKind(kind: 'markdown' | 'table'): void {
+  #showKind(kind: 'markdown' | 'table' | 'log'): void {
     this.#kind = kind;
     this.#content.hidden = kind !== 'markdown';
-    if (this.#table !== undefined && kind === 'markdown') this.#table.element.hidden = true;
+    if (this.#table !== undefined && kind !== 'table') this.#table.element.hidden = true;
   }
 
   #finish(request: InFlight, stats: PatchStats, blockErrors: number, blocks?: BlockRunResult | Promise<BlockRunResult>): void {
@@ -1380,9 +1460,9 @@ export class LivePreview {
    * Draws `#marks` on what the DOM shows (ADR 0355, 0370, 0834). Marks are a function of the runs and the shown render: the
    * elements that should carry one get it, the ones that no longer should lose it, so a patch that kept or moved a block or
    * a table that reuses its rows never leaves a mark behind. Waits (draws nothing new) while the DOM shows an older
-   * version of the text than the runs describe.
+   * version of the text than the runs describe. `scrolling`: a log's rows came into view, which is no reason to play the fade again.
    */
-  #syncMarks(): void {
+  #syncMarks(scrolling = false): void {
     const state = this.#marks;
     const doc = this.#doc;
     const target = new Map<Element, string>();
@@ -1395,6 +1475,14 @@ export class LivePreview {
         if (view !== undefined) {
           const fresh = new Set<Element>(view.rowsChangedBy(state.fresh));
           for (const row of view.rowsChangedBy(state.runs)) target.set(row, markLook(state, fresh.has(row)));
+        }
+      } else if (this.#kind === 'log') {
+        const fresh = new Set<Element>(this.#log.rowsChangedBy(state.fresh));
+        for (const row of this.#log.rowsChangedBy(state.runs)) {
+          const look = this.#marked.get(row);
+          if (!scrolling) target.set(row, markLook(state, fresh.has(row)));
+          else if (look !== undefined) target.set(row, look);
+          else if (state.mode !== 'fade') target.set(row, 'steady');
         }
       } else if (this.#kind === 'markdown') {
         const blocks: BlockLines[] = [];
@@ -1461,7 +1549,7 @@ export class LivePreview {
   /** Draws `#comments` when the DOM shows the text they belong to; an older render keeps the marks it has. */
   #syncComments(): void {
     const doc = this.#doc;
-    if (this.#comments.length === 0 || this.#kind === 'table') {
+    if (this.#comments.length === 0 || this.#kind === 'table' || this.#kind === 'log') {
       this.#commentLayer.clear();
     } else if (doc !== undefined && this.#kind === 'markdown' && this.#renderedVersion === doc.version && this.#mountedDocId === doc.docId) {
       this.#commentLayer.show(this.#comments);
@@ -1521,6 +1609,7 @@ export class LivePreview {
     this.#content.replaceChildren();
     this.#content.hidden = false;
     this.#table?.clear();
+    this.#log.clear();
     this.#kind = undefined;
     this.#mounted = [];
     this.#mountedId = null;
@@ -1531,10 +1620,30 @@ export class LivePreview {
   }
 
   #updateSyncEnabled(): void {
-    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#hasContent() && this.#table?.sorted !== true;
+    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#hasContent() && !this.#rowsMoved();
+  }
+
+  /** The rows are not the lines of the source one after the other: a sorted table, a filtered log. */
+  #rowsMoved(): boolean {
+    return this.#kind === 'log' ? this.#log.filtering : this.#table?.sorted === true;
   }
 
   // ---- Scroll ----------------------------------------------------------------------------------
+
+  /** Scrolls the pane; Split-mode sync does not take it for the reader's own scrolling. */
+  #scrollTo(top: number): void {
+    if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', top);
+    else this.#root.scrollTop = top;
+  }
+
+  /** The fractional source line at scroll position `top`. */
+  #lineAtTop(top: number): number {
+    return this.#kind === 'log' ? this.#log.sourceLineAt(top) : lineForY(this.#scrollMap(), top);
+  }
+
+  #topOfLine(line: number): number {
+    return this.#kind === 'log' ? this.#log.topForSourceLine(line) : yForLine(this.#scrollMap(), line);
+  }
 
   #scrollMap(): ScrollMap {
     if (this.#map !== undefined) return this.#map;
@@ -1568,8 +1677,7 @@ export class LivePreview {
 
   #restoreScroll(anchor: ScrollAnchor | undefined, docId: string, userScrolled: () => boolean = () => false): void {
     const set = (top: number): void => {
-      if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', top);
-      else this.#root.scrollTop = top;
+      this.#scrollTo(top);
     };
 
     if (this.#restoreTop) {
@@ -1583,7 +1691,7 @@ export class LivePreview {
       const line = this.#topLines.get(docId) ?? Number(this.#storage?.getItem(STORAGE_PREFIX + docId) ?? 'NaN');
       if (!Number.isFinite(line) || line <= 1) return; // nothing saved: no layout read at all (folio-3h5)
       if (userScrolled()) return; // scrolled (or an outline pick) while a sliced first render ran: keep that place
-      set(yForLine(this.#scrollMap(), line)); // one layout, shared by the check above and the scroll map
+      set(this.#topOfLine(line)); // one layout, shared by the check above and the scroll map
       return;
     }
 
@@ -1607,8 +1715,8 @@ export class LivePreview {
     this.#schedule(() => {
       this.#saveScheduled = false;
       const docId = this.#mountedDocId;
-      if (docId === undefined || !this.#hasContent() || this.#table?.sorted === true || this.#disposed) return;
-      const line = Math.round(lineForY(this.#scrollMap(), this.#root.scrollTop) * 100) / 100;
+      if (docId === undefined || !this.#hasContent() || this.#rowsMoved() || this.#disposed) return;
+      const line = Math.round(this.#lineAtTop(this.#root.scrollTop) * 100) / 100;
       this.#topLines.set(docId, line);
       try {
         this.#storage?.setItem(STORAGE_PREFIX + docId, String(line));

@@ -6,6 +6,7 @@ import './editor/comments.css';
 import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
+import './log/log.css';
 import './outline/outline.css';
 import './clipboard/clipboard.css';
 import './find/find.css';
@@ -322,7 +323,25 @@ const findRouter = new FindRouter({
   mode: () => layout.mode,
   diffOpen: () => diffView.isOpen || historyView.showsEditor,
   editor: createEditorFind(() => historyView.modifiedEditor ?? diffView.modifiedEditor ?? editorPort.editor),
-  preview: findBar,
+  // A log has only the rows on screen in the page, so Find goes to its filter, which sees every line (ADR 0874).
+  preview: {
+    get open() {
+      return findBar.open;
+    },
+    get query() {
+      return findBar.query;
+    },
+    show: (query) => {
+      if (preview.log !== undefined) preview.log.focusFilter(query);
+      else findBar.show(query);
+    },
+    step: (forward, query) => {
+      const log = preview.log;
+      if (log === undefined) findBar.step(forward, query);
+      else if (log.filtering && query === undefined) log.step(forward);
+      else log.focusFilter(query);
+    },
+  },
 });
 container.addEventListener('focusin', (e) => {
   const target = e.target;
@@ -348,9 +367,14 @@ const editCommands = new EditCommands({
   editor: () => editEditorPortOf(monaco, historyView.modifiedEditor ?? diffView.modifiedEditor ?? editorPort.editor),
   preview: {
     hasSelection: () => previewSelection() !== undefined,
-    selectedText: () => previewSelection()?.toString(),
+    selectedText: () => preview.log?.selectedText() ?? previewSelection()?.toString(),
     copiesRichText: () => richCopy.hasArticleSelection(),
     selectAll: () => {
+      if (preview.log !== undefined) {
+        preview.log.selectAll();
+        return;
+      }
+
       // The rendered Markdown, else the CSV/TSV table: whichever the pane shows (never the find bar or the notices).
       const shown = [...layout.previewPane.children].find((el) => el instanceof HTMLElement && !el.hidden && el.matches('article.folio-markdown, .folio-csv'));
       if (shown?.matches('article.folio-markdown') === true && richCopy.selectAll()) return;

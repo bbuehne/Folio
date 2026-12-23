@@ -146,7 +146,7 @@
                 <!-- Follow mode of the window (ADR 0835): show the file an outside write changed. -->
                 <MenuItem Header="_Follow Changes" Tag="view.followChanges"
                           IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
-                <!-- Keep the end of a growing file in view (folio-a0n.3, ADR 0846); on by default for .log files. -->
+                <!-- Keep the end of a growing file in view (folio-a0n.3, ADR 0846); on by default for logs. -->
                 <MenuItem Header="Follow _End" Tag="view.followEnd" AutomationProperties.AutomationId="Menu_Changes_FollowEnd"
                           IsChecked="{Binding Window.ActiveTab.FollowEnd, Mode=OneWay, FallbackValue=False}" />
                 <Separator />

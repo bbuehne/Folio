@@ -32,7 +32,7 @@ While you work, Folio writes its copy of unsaved text about a second after you t
 Each tab has three views. Switch with the three icon buttons at the right end of the tab row (braces for Raw, an eye for Rendered, two panes for Split; hover one for its name and shortcut; the filled, underlined one is the view you are in), the View menu, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
 
 - **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
-- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; LaTeX as its compiled PDF (see LaTeX below).
+- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; logs as rows you can filter; LaTeX as its compiled PDF (see LaTeX below).
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
 If a Markdown document takes far too long to show (half a minute for a small one, longer for a big one), Folio stops the preview and says so. Your text is not affected: switch to Raw to read and edit it. The preview tries again after the text changes. If that keeps failing, Folio waits longer between tries; switch to Raw and back to try at once.
@@ -45,7 +45,7 @@ A big table shows its first 2,000 rows and 1,000 columns, and fewer rows when it
 
 ![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
 
-Markdown, HTML and LaTeX files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
+Markdown, HTML, LaTeX, CSV, TSV and log files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
 
 In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
 
@@ -144,7 +144,21 @@ Hold Updates is for tabs in the Live mode; Monitored and Static tabs never chang
 
 When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.
 
-**Changes > Follow End** keeps the end of the file in view while new lines arrive. It is on by default for `.log` files and off for other files; the choice is per tab and is not remembered after Folio restarts. Following stops while you scroll up to read earlier lines, and starts again when you scroll back to the end. A `.log` file opens scrolled to its end.
+**Changes > Follow End** keeps the end of the file in view while new lines arrive. It is on by default for `.log`, `.jsonl` and `.ndjson` files and off for other files; the choice is per tab and is not remembered after Folio restarts. Following stops while you scroll up to read earlier lines, and starts again when you scroll back to the end. A log opens scrolled to its end.
+
+### Reading a log
+
+`.log`, `.jsonl` and `.ndjson` files open as rows, one for each line, with the line number and the level (Error, Warning, Info, Debug, Trace) when Folio recognises one. New lines appear as the program writes them. When you scroll up, following pauses; **Following paused. Go to end** in the bar takes you back. Switch to Raw (Ctrl+1) to see or edit the text itself: the rows never change the file.
+
+The bar at the top filters the rows. It says how many lines are shown ("12 of 3,400 lines"), and new lines that match keep coming in.
+
+- **Filter lines** finds text anywhere in a line, in capitals or not. Ctrl+F goes there; F3 and Shift+F3 move through the matches.
+- **All levels** narrows the rows to a level. A line without a level that follows an entry, such as a stack trace, belongs to that entry (it has an arrow). Other lines without a level are left out, and the bar says how many; choose **No level** to see them. Folio guesses levels from the start of each line, so it can be wrong.
+- **Field** and **Value**, for `.jsonl` and `.ndjson` only, find lines by a field, such as `tool.name` and `read_file`. Leave Value empty to find every line that has the field.
+
+In `.jsonl` files a row shows the time, the level and the message, or the whole line when it has no message. Click the triangle, or press Enter, to see all of the line's JSON laid out. Numbers and repeated fields are shown exactly as they are in the file. A line that is not valid JSON, such as one that is still being written, is shown as it is.
+
+Long lines are cut in the row; the triangle opens them. Colour codes for terminals are left out. When a file has more than 500,000 lines, the rows show the last ones; the filter searches them all. A log larger than the preview limit (5 MB unless changed in Settings) opens in Raw.
 
 Local history keeps at most one version every 5 minutes of a file that only grows (every earlier version is part of the later one, so no text is lost); the newest version is kept before the file is rewritten, cut or replaced, and when you close the tab.
 
@@ -291,7 +305,7 @@ The Edit menu starts with **Undo**, **Redo**, **Cut**, **Copy**, **Paste** and *
 
 - In a text box (the Command Palette, a find bar, Settings, Find in Files) they act on that box, as in any Windows program.
 - In the source editor (Raw view, the left side of Split, the diff view) they act on the document. Paste inserts the text on the clipboard, with the document's line endings, and one Undo takes it back. With several cursors and as many lines on the clipboard, each cursor gets one line. Copy with nothing selected copies the whole line.
-- In the rendered view of Markdown, Copy is Copy as Rich Text, and Select All selects the page. In the rendered view of CSV and TSV, Copy copies the selected text. Undo, Redo, Cut and Paste are not available there: change the source instead.
+- In the rendered view of Markdown, Copy is Copy as Rich Text, and Select All selects the page. In the rendered view of CSV, TSV and logs, Copy copies the selected text. Undo, Redo, Cut and Paste are not available there: change the source instead.
 - In the rendered view of an HTML document, Copy and Select All work on the page; the others are not available.
 - In the PDF view of a LaTeX document they are not available yet.
 
@@ -303,6 +317,7 @@ Cut, Paste, Undo and Redo are not available for a read-only document, such as th
 
 - In the source editor (Raw view, the left side of Split, the diff view) it opens the editor's find widget.
 - In the rendered view of Markdown, CSV and TSV it opens a find bar at the top right. It counts the matches ("3 of 12") and highlights them all. Enter and Shift+Enter move to the next and previous match; at the end they wrap to the start. **Match case** and **Whole word** narrow the search. Esc closes the bar and removes the highlights. When the file changes while the bar is open, the bar keeps your text and counts again.
+- In the rendered view of a log it goes to the filter, which shows only the lines that match.
 - In the rendered view of an HTML document it opens a find bar above the page, with the same buttons. It uses the browser's own search, so the page is not changed.
 
 **Find Next** (F3) and **Find Previous** (Shift+F3) move through the matches. In Split view, Find acts on the side you last worked in.

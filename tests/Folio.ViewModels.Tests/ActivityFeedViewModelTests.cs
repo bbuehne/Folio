@@ -527,6 +527,22 @@ public sealed class ActivityFeedViewModelTests : IDisposable
         Assert.Equal(3, _feed.FileCount); // all listed in the feed all the same
     }
 
+    /// <summary>Folio knows logs since ADR 0874, but they are still an agent's output: follow never opens one by itself.</summary>
+    [Theory]
+    [InlineData("run.log")]
+    [InlineData("run.jsonl")]
+    [InlineData("run.ndjson")]
+    public void Follow_does_not_open_logs(string name)
+    {
+        _feed.Follow.IsOn = true;
+
+        _feed.OnFolderChange(Folder(name, FolderEntryChangeKind.Created));
+        _time.Advance(TimeSpan.FromSeconds(3));
+
+        Assert.Empty(_host.FollowOpens);
+        Assert.Equal(1, _feed.FileCount); // listed in the feed all the same
+    }
+
     [Fact]
     public async Task Turning_follow_off_drops_a_pending_switch_and_stops_one_in_flight()
     {

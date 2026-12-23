@@ -210,4 +210,6 @@ export const FOLIO_GRAMMARS: readonly FolioGrammar[] = [
   { id: 'toml', aliases: ['TOML', 'toml'], extensions: ['.toml'], conf: tomlConf, language: tomlLanguage },
   { id: 'csv', aliases: ['CSV', 'csv'], extensions: ['.csv'], conf: {} },
   { id: 'tsv', aliases: ['TSV', 'tsv'], extensions: ['.tsv'], conf: {} },
+  { id: 'log', aliases: ['Log', 'log'], extensions: ['.log'], conf: {} },
+  { id: 'jsonl', aliases: ['JSON Lines', 'jsonl', 'ndjson'], extensions: ['.jsonl', '.ndjson'], conf: jsonConf, language: jsonLanguage },
 ];

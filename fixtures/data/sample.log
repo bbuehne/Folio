@@ -1,0 +1,11 @@
+Folio sample log, made up for tests and pictures
+2026-12-23 04:05:06.120 INFO  build: started for branch main
+2026-12-23 04:05:06.480 DEBUG restore: 41 packages from the cache
+2026-12-23 04:05:09.007 WARN  compile: Parser.cs(41,13): unused variable 'depth'
+2026-12-23 04:05:11.530 INFO  test: 128 tests found
+2026-12-23 04:05:12.918 ERROR test: ParserTests.Reads_a_nested_list failed
+System.InvalidOperationException: Expected 3 items, got 2.
+   at Sample.Parser.ReadList(String text) in Parser.cs:line 88
+   at Sample.Tests.ParserTests.Reads_a_nested_list() in ParserTests.cs:line 21
+2026-12-23 04:05:13.002 TRACE test: slowest test took 412 ms
+2026-12-23 04:05:13.100 INFO  build: ended with 1 error and 1 warning

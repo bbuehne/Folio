@@ -1,0 +1,6 @@
+{"time":"2026-12-23T04:05:06Z","level":"info","msg":"run started","run":12345678901234567890}
+{"time":"2026-12-23T04:05:07Z","level":"debug","msg":"tool call","tool":{"name":"read_file","ms":12}}
+{"time":"2026-12-23T04:05:09Z","level":"warn","msg":"rate limit is near","left":3}
+{"time":"2026-12-23T04:05:12Z","level":"error","msg":"tool failed","tool":{"name":"run_tests","ms":5310},"exit":1}
+{"kind":"usage","input":5210,"output":934}
+{"time":"2026-12-23T04:05:13Z","level":"info","msg":"the last line is still being wri

@@ -272,6 +272,24 @@
         { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "at least once", "timeoutSeconds": 30 },
         { "step": "waitRendered" }
       ]
+    },
+    {
+      // The log view (folio-d64.8, ADR 0874): the filter bar, every level as a word, the stack trace marked as part of its error.
+      "name": "log-rows",
+      "files": [ { "path": "../../fixtures/data/sample.log" } ],
+      "viewMode": "rendered"
+    },
+    {
+      // JSON lines: time, level and message, a line without a message as it is, and the half-written last line marked "Text".
+      "name": "log-json-lines",
+      "files": [ { "path": "../../fixtures/data/sample.jsonl" } ],
+      "viewMode": "rendered"
+    },
+    {
+      // Split: the source beside the rows; the filter bar wraps when it does not fit.
+      "name": "log-split",
+      "files": [ { "path": "../../fixtures/data/sample.jsonl" } ],
+      "viewMode": "split"
     }
   ]
 }

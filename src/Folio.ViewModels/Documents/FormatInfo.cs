@@ -33,6 +33,9 @@ public enum FormatKind
 
     /// <summary>CSV or TSV (rendered as a sortable table).</summary>
     DelimitedText,
+
+    /// <summary>A log: text lines or JSON Lines, rendered as rows that can be filtered and followed (ADR 0874).</summary>
+    Log,
 }
 
 /// <summary>
@@ -52,6 +55,8 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     private static readonly FormatInfo LaTeX = new(FormatKind.LaTeX, "latex", "LaTeX");
     private static readonly FormatInfo Csv = new(FormatKind.DelimitedText, "csv", "CSV");
     private static readonly FormatInfo Tsv = new(FormatKind.DelimitedText, "tsv", "TSV");
+    private static readonly FormatInfo Log = new(FormatKind.Log, "log", "Log");
+    private static readonly FormatInfo JsonLines = new(FormatKind.Log, "jsonl", "JSON Lines");
 
     private static readonly FrozenDictionary<string, FormatInfo> ByExtension = new Dictionary<string, FormatInfo>(StringComparer.OrdinalIgnoreCase)
     {
@@ -63,6 +68,9 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         [".tex"] = LaTeX,
         [".csv"] = Csv,
         [".tsv"] = Tsv,
+        [".log"] = Log,
+        [".jsonl"] = JsonLines,
+        [".ndjson"] = JsonLines,
         [".txt"] = new(FormatKind.Text, "plaintext", "Plain Text"),
         [".json"] = new(FormatKind.Text, "json", "JSON"),
         [".jsonc"] = new(FormatKind.Text, "json", "JSON with Comments"),
@@ -111,7 +119,7 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     public static FormatInfo Untitled => Markdown;
 
     /// <summary>
-    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
+    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, logs (ADR 0874), and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
     /// 0203; ADR 0200 had removed it). Plain text and code are text-only.
     /// </summary>
     public bool HasRenderedView => Kind is not FormatKind.Text;
@@ -132,17 +140,19 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         FormatKind.Html => ".html",
         FormatKind.LaTeX => ".tex",
         FormatKind.DelimitedText => LanguageId == "tsv" ? ".tsv" : ".csv",
+        FormatKind.Log => LanguageId == "jsonl" ? ".jsonl" : ".log",
         _ => ".txt",
     };
 
     /// <summary>File type groups for Open dialogs: everything Folio knows, then each family, then all files.</summary>
     public static IReadOnlyList<FileTypeFilter> OpenFilters { get; } =
     [
-        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "txt", "json", "yaml", "yml", "toml", "xml"]),
+        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "log", "jsonl", "ndjson", "txt", "json", "yaml", "yml", "toml", "xml"]),
         new("Markdown", ["md", "markdown", "mdx"]),
         new("HTML", ["html", "htm"]),
         new("LaTeX", ["tex"]),
         new("CSV and TSV", ["csv", "tsv"]),
+        new("Logs", ["log", "jsonl", "ndjson"]),
         new("All files", ["*"]),
     ];
 

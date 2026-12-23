@@ -3,6 +3,7 @@
  * rendered view and plain text. No Monaco, no DOM, so Vitest covers them without a browser.
  */
 import { hunkCaption } from '../editor/diffHunks';
+import { logKindOf } from '../log/logIndex';
 
 /**
  * The largest version (UTF-8 bytes) compared. Monaco's diff editor stops at 50 MB per side (`maxFileSize`, the same default the
@@ -53,8 +54,8 @@ export function singleStatus(kind: 'rendered' | 'text', languageId: string): str
   return 'Read-only text';
 }
 
-/** Formats that have a rendered view in the page (the preview's own: Markdown and the CSV/TSV table). */
+/** Formats that have a rendered view in the page (the preview's own: Markdown, the CSV/TSV table and the log view). */
 export function hasPageRenderedView(languageId: string): boolean {
   const language = languageId.trim().toLowerCase();
-  return language === 'markdown' || language === 'csv' || language === 'tsv';
+  return language === 'markdown' || language === 'csv' || language === 'tsv' || logKindOf(language) !== undefined;
 }

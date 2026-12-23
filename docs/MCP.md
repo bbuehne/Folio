@@ -70,7 +70,7 @@ but restoring a minimized window is up to you.
   taskbar or launching Folio makes it behave as usual again.
 - **Local files only.** Paths must be absolute paths on a local drive (`C:\...`). Network paths (`\\server\share\...`),
   device paths and alternate data streams are refused before Folio looks at them. Only file types Folio supports are
-  opened (Markdown, HTML, CSV/TSV, LaTeX, logs, plain text and common code files); binary and very large files are refused.
+  opened (Markdown, HTML, CSV/TSV, LaTeX, logs, Jupyter notebooks, plain text and common code files); binary and very large files are refused.
 - **No network.** The server talks to the agent over standard input and output only, and to Folio over Folio's own
   named pipe, which only your Windows account at the same elevation can use.
 - **HTML stays isolated.** HTML documents render in Folio's isolated view, which has no connection to Folio. Their

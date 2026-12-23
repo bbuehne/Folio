@@ -3,15 +3,11 @@
  * out of the source text token by token. So a number keeps all its digits, a key that is there twice is shown twice, and escapes stay as
  * they were written: nothing is parsed and written again. DOM-free, no recursion (a line may nest very deeply).
  */
+import { decodeString, endOfString, endOfWord, type JsonMember, membersAt, skipSpace } from '../json/scan';
 import { displayText, showControls } from './display';
 import { type Level, LEVEL_NONE, levelOfNumber, levelOfWord } from './levels';
 
-/** A member of an object: its decoded key and where its value stands in the line (`end` exclusive). */
-export interface JsonMember {
-  readonly key: string;
-  readonly start: number;
-  readonly end: number;
-}
+export type { JsonMember };
 
 /** `object`: with its members, in order, repeated keys too. `value`: valid JSON of another type. `raw`: not valid JSON (or cut off). */
 export type JsonLine = { readonly kind: 'object'; readonly members: readonly JsonMember[] } | { readonly kind: 'value' } | { readonly kind: 'raw' };
@@ -25,79 +21,6 @@ export function readJsonLine(line: string): JsonLine {
 
   const start = skipSpace(line, 0);
   return line[start] === '{' ? { kind: 'object', members: membersAt(line, start) } : { kind: 'value' };
-}
-
-function skipSpace(s: string, i: number): number {
-  for (; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) break;
-  }
-
-  return i;
-}
-
-/** The index after the string that starts at `i`. */
-function endOfString(s: string, i: number): number {
-  for (let j = i + 1; j < s.length; j++) {
-    const c = s.charCodeAt(j);
-    if (c === 0x5c) j++;
-    else if (c === 0x22) return j + 1;
-  }
-
-  return s.length;
-}
-
-/** The index after a number or a word. */
-function endOfWord(s: string, i: number): number {
-  let j = i;
-  for (; j < s.length; j++) {
-    const c = s[j];
-    if (c === ',' || c === '}' || c === ']' || c === ' ' || c === '\t' || c === '\n' || c === '\r') break;
-  }
-
-  return Math.max(j, i + 1);
-}
-
-/** The index after the value that starts at `i`, in valid JSON. */
-function endOfValue(s: string, i: number): number {
-  const c = s[i];
-  if (c === '"') return endOfString(s, i);
-  if (c !== '{' && c !== '[') return endOfWord(s, i);
-  let depth = 0;
-  for (let j = i; j < s.length; ) {
-    const d = s[j];
-    if (d === '"') {
-      j = endOfString(s, j);
-      continue;
-    }
-
-    j++;
-    if (d === '{' || d === '[') depth++;
-    else if ((d === '}' || d === ']') && --depth === 0) return j;
-  }
-
-  return s.length;
-}
-
-function decodeString(token: string): string {
-  return token.includes('\\') ? (JSON.parse(token) as string) : token.slice(1, -1);
-}
-
-/** The members of the object that starts at `i`, in valid JSON. */
-function membersAt(s: string, i: number): JsonMember[] {
-  const out: JsonMember[] = [];
-  let j = skipSpace(s, i + 1);
-  while (j < s.length && s[j] !== '}') {
-    const keyEnd = endOfString(s, j);
-    const key = decodeString(s.slice(j, keyEnd));
-    const start = skipSpace(s, skipSpace(s, keyEnd) + 1); // over the colon
-    const end = endOfValue(s, start);
-    out.push({ key, start, end });
-    j = skipSpace(s, end);
-    if (s[j] === ',') j = skipSpace(s, j + 1);
-  }
-
-  return out;
 }
 
 // ---- Summary ------------------------------------------------------------------------------------

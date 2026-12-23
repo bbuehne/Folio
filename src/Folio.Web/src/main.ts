@@ -7,6 +7,7 @@ import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
 import './log/log.css';
+import './notebook/notebook.css';
 import './outline/outline.css';
 import './clipboard/clipboard.css';
 import './find/find.css';

@@ -843,10 +843,10 @@ export class EditorSession {
   }
 }
 
-/** True for the documents the rendered view draws (Markdown, CSV/TSV and logs): the only ones whose marks outlive the user's typing. */
+/** True for the documents the rendered view draws (Markdown, notebooks, CSV/TSV and logs): the only ones whose marks outlive the user's typing. */
 function hasRenderedView(languageId: string): boolean {
   const id = languageId.trim().toLowerCase();
-  return id === 'markdown' || id === 'csv' || id === 'tsv' || logKindOf(id) !== undefined;
+  return id === 'markdown' || id === 'csv' || id === 'tsv' || id === 'ipynb' || logKindOf(id) !== undefined;
 }
 
 /** A snapshot of the open document for the observer; the text is read from the model on demand. */

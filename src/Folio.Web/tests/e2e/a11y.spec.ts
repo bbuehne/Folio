@@ -14,6 +14,7 @@ import { extname, resolve, sep } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { CommentMark, DocOpenPayload, ThemeMode, ViewMode } from '../../src/bridge/protocol';
+import { code, md, nb, prints, shows } from '../unit/notebook/helpers';
 import { openEditorPage, openExplorerPreviewPage, waitRendered, type ServedResource } from './harness';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
@@ -174,6 +175,33 @@ test.describe('accessibility audit (axe-core)', () => {
         expect(await audit(page)).toEqual([]);
       });
     }
+
+    // The notebook view (ADR 0875): every part of a cell, a closed and an opened "Show more".
+    test(`notebook in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      const long = Array.from({ length: 260 }, (_, i) => `line ${String(i)}`).join('\n');
+      await openDocument(page, nb([
+        md('# Report\n\nText with `code` and [a link](https://example.com).\n\n- [x] done'),
+        code('def f():\n    return "x"  # why', [
+          prints(long), prints('careful', 'stderr'), { output_type: 'error', ename: 'E', evalue: 'v', traceback: ['E: v'] },
+          shows({ 'text/html': '<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>' }),
+          shows({ 'image/svg+xml': '<svg width="9" height="9"/>' }), shows({ 'application/javascript': 'x' }),
+        ]),
+        code('print(1)', [prints(long)], { execution_count: null }),
+        { cell_type: 'raw', source: 'raw' },
+      ]), 'ipynb', 'a.ipynb', 'rendered');
+      await page.locator('#folio-preview summary').first().click();
+      expect(await audit(page)).toEqual([]);
+    });
+
+    test(`notebook that cannot be read in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      await openDocument(page, '{"cells": [', 'ipynb', 'half.ipynb', 'rendered');
+      await expect(page.locator('#folio-preview .folio-preview-notice')).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+    });
 
     test(`split view with the outline open in ${theme}`, async ({ page }) => {
       await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });

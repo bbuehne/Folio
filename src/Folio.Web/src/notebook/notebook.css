@@ -1,0 +1,89 @@
+/*
+ * The cells of a notebook (folio-d64.9, ADR 0875). They stand in the Markdown preview and take its colours and text styles; only what a
+ * cell adds is here. The attributes come from the render worker (render.ts), never from the notebook.
+ */
+.folio-markdown > [data-folio-nb] {
+  margin-bottom: 16px;
+}
+
+.folio-markdown [data-folio-nb='in'] {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr);
+}
+
+.folio-markdown [data-folio-nb='prompt'] {
+  padding-top: 16px;
+  color: var(--folio-md-muted);
+  font: 12px/1.6 var(--folio-md-mono);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.folio-markdown [data-folio-nb='in'] > pre {
+  border: 1px solid var(--folio-md-border);
+  margin-bottom: 8px;
+}
+
+.folio-markdown :is([data-folio-nb='out'], [data-folio-nb='error'], [data-folio-nb='stderr']) {
+  margin: 0 0 8px 5ch;
+  font-size: 0.9375em;
+}
+
+/* The text a cell printed is not code: no box, unless it is an error. */
+.folio-markdown :is([data-folio-nb='out'], [data-folio-nb='error'], [data-folio-nb='stderr']) > pre,
+.folio-markdown details[data-folio-more] > pre {
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  background: transparent;
+}
+
+.folio-markdown :is([data-folio-nb='error'], [data-folio-nb='stderr']) {
+  border-left: 3px solid var(--folio-md-warning);
+  padding-left: 8px;
+}
+
+.folio-markdown [data-folio-nb='error'] {
+  border-left-color: var(--folio-md-error);
+}
+
+.folio-markdown [data-folio-nb='label'] {
+  color: var(--folio-md-warning);
+  font: 600 12px/1.6 var(--folio-md-font);
+}
+
+.folio-markdown [data-folio-nb='error'] > [data-folio-nb='label'] {
+  color: var(--folio-md-error);
+}
+
+.folio-markdown [data-folio-nb='note'] {
+  margin-bottom: 8px;
+  color: var(--folio-md-muted);
+  font-size: 0.875em;
+}
+
+.folio-markdown [data-folio-nb='picture'] {
+  margin-bottom: 8px;
+}
+
+/* Charts draw dark lines on nothing: a picture keeps the white page it was made for. */
+.folio-markdown [data-folio-nb='picture'] > img {
+  height: auto;
+  background: #fff;
+}
+
+.folio-markdown details[data-folio-more] > summary {
+  color: var(--folio-md-link);
+  font-size: 0.875em;
+}
+
+/* The notice above a view that is older than the file (a notebook that is being written) stays in sight. */
+.folio-preview-notice[data-folio-kept] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: var(--folio-md-pre-bg);
+  color: var(--folio-md-fg);
+}

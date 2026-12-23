@@ -115,7 +115,7 @@ public sealed partial class FolioMcpTools
             "Shows a local file in Folio, the Markdown/HTML viewer, and waits until it has rendered. Starts Folio in the background " +
             "if it is not running. If the file is already open its tab is selected instead of opening a second one. Folio never " +
             "takes the keyboard focus for this. Display only: the file is never edited or saved. Supported: Markdown, HTML, CSV/TSV, " +
-            "LaTeX, logs (.log, .jsonl), plain text and common code files.",
+            "LaTeX, logs (.log, .jsonl), Jupyter notebooks, plain text and common code files.",
             $$"""
             {
               "type": "object",

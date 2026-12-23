@@ -36,6 +36,9 @@ public enum FormatKind
 
     /// <summary>A log: text lines or JSON Lines, rendered as rows that can be filtered and followed (ADR 0874).</summary>
     Log,
+
+    /// <summary>A Jupyter notebook: JSON text whose cells are rendered, without running anything (ADR 0875).</summary>
+    Notebook,
 }
 
 /// <summary>
@@ -58,6 +61,17 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     private static readonly FormatInfo Log = new(FormatKind.Log, "log", "Log");
     private static readonly FormatInfo JsonLines = new(FormatKind.Log, "jsonl", "JSON Lines");
 
+    private static readonly FormatInfo Notebook = new(FormatKind.Notebook, "ipynb", "Jupyter Notebook");
+    private static readonly FormatInfo Xml = new(FormatKind.Text, "xml", "XML");
+    private static readonly FormatInfo JavaScript = new(FormatKind.Text, "javascript", "JavaScript");
+    private static readonly FormatInfo TypeScript = new(FormatKind.Text, "typescript", "TypeScript");
+    private static readonly FormatInfo Shell = new(FormatKind.Text, "shell", "Shell Script");
+    private static readonly FormatInfo PowerShell = new(FormatKind.Text, "powershell", "PowerShell");
+    private static readonly FormatInfo Batch = new(FormatKind.Text, "bat", "Batch");
+    private static readonly FormatInfo C = new(FormatKind.Text, "c", "C");
+    private static readonly FormatInfo Cpp = new(FormatKind.Text, "cpp", "C++");
+    private static readonly FormatInfo Kotlin = new(FormatKind.Text, "kotlin", "Kotlin");
+
     private static readonly FrozenDictionary<string, FormatInfo> ByExtension = new Dictionary<string, FormatInfo>(StringComparer.OrdinalIgnoreCase)
     {
         [".md"] = Markdown,
@@ -71,23 +85,53 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         [".log"] = Log,
         [".jsonl"] = JsonLines,
         [".ndjson"] = JsonLines,
+        [".ipynb"] = Notebook,
         [".txt"] = new(FormatKind.Text, "plaintext", "Plain Text"),
         [".json"] = new(FormatKind.Text, "json", "JSON"),
         [".jsonc"] = new(FormatKind.Text, "json", "JSON with Comments"),
         [".yaml"] = new(FormatKind.Text, "yaml", "YAML"),
         [".yml"] = new(FormatKind.Text, "yaml", "YAML"),
         [".toml"] = new(FormatKind.Text, "toml", "TOML"),
-        [".xml"] = new(FormatKind.Text, "xml", "XML"),
+        [".xml"] = Xml,
+        [".xaml"] = Xml,
+        [".csproj"] = Xml,
         [".css"] = new(FormatKind.Text, "css", "CSS"),
-        [".js"] = new(FormatKind.Text, "javascript", "JavaScript"),
-        [".mjs"] = new(FormatKind.Text, "javascript", "JavaScript"),
-        [".ts"] = new(FormatKind.Text, "typescript", "TypeScript"),
+        [".scss"] = new(FormatKind.Text, "scss", "SCSS"),
+        [".less"] = new(FormatKind.Text, "less", "Less"),
+        [".js"] = JavaScript,
+        [".mjs"] = JavaScript,
+        [".cjs"] = JavaScript,
+        [".jsx"] = JavaScript,
+        [".ts"] = TypeScript,
+        [".mts"] = TypeScript,
+        [".cts"] = TypeScript,
+        [".tsx"] = TypeScript,
         [".py"] = new(FormatKind.Text, "python", "Python"),
         [".cs"] = new(FormatKind.Text, "csharp", "C#"),
         [".ini"] = new(FormatKind.Text, "ini", "INI"),
         [".sql"] = new(FormatKind.Text, "sql", "SQL"),
-        [".sh"] = new(FormatKind.Text, "shell", "Shell Script"),
-        [".ps1"] = new(FormatKind.Text, "powershell", "PowerShell"),
+        [".sh"] = Shell,
+        [".bash"] = Shell,
+        [".ps1"] = PowerShell,
+        [".psm1"] = PowerShell,
+        [".bat"] = Batch,
+        [".cmd"] = Batch,
+        [".go"] = new(FormatKind.Text, "go", "Go"),
+        [".rs"] = new(FormatKind.Text, "rust", "Rust"),
+        [".java"] = new(FormatKind.Text, "java", "Java"),
+        [".kt"] = Kotlin,
+        [".kts"] = Kotlin,
+        [".swift"] = new(FormatKind.Text, "swift", "Swift"),
+        [".c"] = C,
+        [".h"] = C,
+        [".cpp"] = Cpp,
+        [".cc"] = Cpp,
+        [".cxx"] = Cpp,
+        [".hpp"] = Cpp,
+        [".rb"] = new(FormatKind.Text, "ruby", "Ruby"),
+        [".php"] = new(FormatKind.Text, "php", "PHP"),
+        [".lua"] = new(FormatKind.Text, "lua", "Lua"),
+        [".r"] = new(FormatKind.Text, "r", "R"),
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Anything with no known extension (and untitled-less fallbacks): editor only.</summary>
@@ -119,7 +163,7 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     public static FormatInfo Untitled => Markdown;
 
     /// <summary>
-    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, logs (ADR 0874), and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
+    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, logs (ADR 0874), notebooks (ADR 0875), and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
     /// 0203; ADR 0200 had removed it). Plain text and code are text-only.
     /// </summary>
     public bool HasRenderedView => Kind is not FormatKind.Text;
@@ -141,18 +185,20 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
         FormatKind.LaTeX => ".tex",
         FormatKind.DelimitedText => LanguageId == "tsv" ? ".tsv" : ".csv",
         FormatKind.Log => LanguageId == "jsonl" ? ".jsonl" : ".log",
+        FormatKind.Notebook => ".ipynb",
         _ => ".txt",
     };
 
     /// <summary>File type groups for Open dialogs: everything Folio knows, then each family, then all files.</summary>
     public static IReadOnlyList<FileTypeFilter> OpenFilters { get; } =
     [
-        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "log", "jsonl", "ndjson", "txt", "json", "yaml", "yml", "toml", "xml"]),
+        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "log", "jsonl", "ndjson", "ipynb", "txt", "json", "yaml", "yml", "toml", "xml"]),
         new("Markdown", ["md", "markdown", "mdx"]),
         new("HTML", ["html", "htm"]),
         new("LaTeX", ["tex"]),
         new("CSV and TSV", ["csv", "tsv"]),
         new("Logs", ["log", "jsonl", "ndjson"]),
+        new("Jupyter notebooks", ["ipynb"]),
         new("All files", ["*"]),
     ];
 

@@ -49,6 +49,7 @@ import { LogView, type PreparedLog } from '../log/logView';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 import { NO_CONTENT } from './urlPolicy';
+import { captureCellPlace, type CellPlace, openedParts, reopenParts, topOfPlace } from '../notebook/place';
 import { type ImageFailed, MAX_PROBLEM_TEXT, MAX_PROBLEMS, scanRenderProblems } from './renderReport';
 
 /** Core's default for `largeFile.previewThresholdBytes` (5 MiB), used until the host sends one. */
@@ -211,6 +212,8 @@ interface ScrollAnchor {
   readonly offsetWithin: number;
   readonly line: number;
   readonly atTop: boolean;
+  /** For a notebook: the part of the cell at the top, to find it again when the cell itself is drawn anew. */
+  readonly cell?: CellPlace;
 }
 
 /** A block whose data file changed is drawn again after these waits when that fails: the file may be half written, or being replaced. */
@@ -248,6 +251,14 @@ export function exceedsUtf8Bytes(text: string, limit: number): boolean {
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
   return `${String(Math.round(bytes / 1024))} KB`;
+}
+
+/** What the blocks of the pane are drawn from: Markdown, or a notebook (ADR 0875). They are blocks of the same kind, patched the same way. */
+type BlockSource = 'markdown' | 'ipynb';
+
+function blockSourceOf(languageId: string): BlockSource | undefined {
+  const id = languageId.trim().toLowerCase();
+  return id === 'markdown' || id === 'ipynb' ? id : undefined;
 }
 
 /** The async blocks' result, held back until the images still loading have settled too (ARCHITECTURE 10.1). */
@@ -302,8 +313,10 @@ export class LivePreview {
    * is patched in (folio-6e8).
    */
   #mountedText: Shown | undefined;
-  /** What the pane shows: Markdown blocks, the CSV/TSV table or the rows of a log (ADR 0874). */
+  /** What the pane shows: Markdown (or notebook) blocks, the CSV/TSV table or the rows of a log (ADR 0874). */
   #kind: 'markdown' | 'table' | 'log' | undefined;
+  /** What the mounted blocks were drawn from; undefined while there are none. */
+  #blockSource: BlockSource | undefined;
   /**
    * Bumped by every change that alters what a render of the same text shows: the table view options, the document's
    * language, the preview threshold, a refused task toggle (folio-8gx.13). A render that started under an older epoch
@@ -615,7 +628,7 @@ export class LivePreview {
     const doc = this.#doc;
     if (doc === undefined || !this.#visible()) return { none: 'notSupported' };
     if (this.#applying !== undefined || !this.#isCurrent()) return { none: 'pending' };
-    if (this.#kind !== 'markdown') return { none: 'notSupported' };
+    if (this.#kind !== 'markdown' || this.#blockSource !== 'markdown') return { none: 'notSupported' };
     if (range === undefined || range.collapsed || !range.intersectsNode(this.#content)) return { none: 'noSelection' };
     return sourceLinesOf(this.#content, range) ?? { none: range.toString().trim() === '' ? 'noSelection' : 'noSource' };
   }
@@ -974,7 +987,7 @@ export class LivePreview {
   #retryWait(): number | undefined {
     const stalled = this.#stalled;
     const doc = this.#doc;
-    if (stalled === undefined || stalled.docId !== doc?.docId || doc.languageId.trim().toLowerCase() !== 'markdown') return undefined;
+    if (stalled === undefined || stalled.docId !== doc?.docId || blockSourceOf(doc.languageId) === undefined) return undefined;
     if (stalled.now) return 0;
     const now = this.#now();
     stalled.waitingSince ??= now;
@@ -1000,7 +1013,8 @@ export class LivePreview {
     const language = doc.languageId.trim().toLowerCase();
     const tabular = (language === 'csv' || language === 'tsv') && this.#table !== undefined && this.#tableBackend !== undefined;
     const log = logKindOf(language);
-    if (language !== 'markdown' && !tabular && log === undefined) {
+    const source = blockSourceOf(language);
+    if (source === undefined && !tabular && log === undefined) {
       this.#showNotice(doc, 'There is no preview for this file type yet. Switch to Raw to see the text.');
       return;
     }
@@ -1033,7 +1047,7 @@ export class LivePreview {
     }
 
     const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
-    this.#backend.render({ id: request.id, text, baseId, policy }).then(
+    this.#backend.render({ id: request.id, text, baseId, policy, ...(source === 'ipynb' ? { format: 'notebook' as const } : {}) }).then(
       (response) => {
         this.#onResult(request, response);
       },
@@ -1070,14 +1084,23 @@ export class LivePreview {
     }
 
     this.#stalled = undefined;
+    if (response.unreadable !== undefined) {
+      this.#unreadable(request, response.unreadable);
+      return;
+    }
 
     this.#renderFailure = undefined;
-    if (this.#kind !== undefined && this.#kind !== 'markdown') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
+    const source = blockSourceOf(doc.languageId);
+    // CSV -> Markdown, Markdown -> notebook (a language change): start from nothing
+    if (this.#kind !== undefined && (this.#kind !== 'markdown' || (source !== undefined && this.#blockSource !== source))) this.#clearContent();
+    this.#blockSource = source ?? 'markdown';
+    let opened: ReadonlySet<string> = new Set();
     let anchor: ScrollAnchor | undefined;
     let focusedTask: string | undefined;
     const capture = (): void => {
       this.#removeSeparators(); // the patch walks the siblings of the blocks: nothing else may stand between them
       anchor = this.#captureAnchor();
+      if (this.#blockSource === 'ipynb') opened = openedParts(this.#content);
       focusedTask = this.#focusedTaskMarker();
     };
     // Read before the patch inserts anything: reading it after would force a layout of what the first slice inserted.
@@ -1105,6 +1128,7 @@ export class LivePreview {
     }
 
     if (task.result !== undefined) {
+      reopenParts(this.#content, opened);
       this.#patched(request, response, task.result, anchor, focusedTask, () => false);
       return;
     }
@@ -1130,6 +1154,7 @@ export class LivePreview {
         if (!settled() || result === undefined) return;
         // Asked only when a saved position would be restored (folio-3h5): read here unconditionally, `scrollTop` forced a
         // layout of everything the last slice inserted, inside that slice's task, for every sliced render.
+        reopenParts(this.#content, opened);
         this.#patched(request, response, result, anchor, focusedTask, () => this.#root.scrollTop !== scrollTop);
       },
       (e: unknown) => {
@@ -1137,6 +1162,21 @@ export class LivePreview {
         this.#failed(request, e instanceof Error ? e.message : String(e));
       },
     );
+  }
+
+  /** A notebook that cannot be read now, most often because it is being written (ADR 0875): the last good view stays, with a notice. */
+  #unreadable(request: InFlight, reason: string): void {
+    const kept = this.#mountedDocId === request.docId && this.#kind === 'markdown' && this.#blockSource === 'ipynb' && this.#mounted.length > 0;
+    if (!kept) {
+      this.#failed(request, reason, `${reason} Switch to Raw to see its text. The view comes back when the file can be read.`);
+      return;
+    }
+
+    this.#renderFailure = reason;
+    this.#keepingPlace(() => {
+      this.#setNotice(`${reason} Below is the last version that could be read.`, true);
+    });
+    this.#finish(request, { created: 0, reused: this.#mounted.length, cloned: 0, removed: 0, shifted: 0 }, 1);
   }
 
   /** A render that failed as a whole: a notice instead of content. */
@@ -1448,7 +1488,9 @@ export class LivePreview {
     );
   }
 
-  #setNotice(message: string | undefined): void {
+  /** `kept`: the notice is about content that stays below it. */
+  #setNotice(message: string | undefined, kept = false): void {
+    this.#notice.toggleAttribute('data-folio-kept', kept);
     // The same text again would be read out again (it is a status).
     if (this.#notice.textContent !== (message ?? '')) this.#notice.textContent = message ?? '';
     this.#notice.hidden = message === undefined;
@@ -1611,6 +1653,7 @@ export class LivePreview {
     this.#table?.clear();
     this.#log.clear();
     this.#kind = undefined;
+    this.#blockSource = undefined;
     this.#mounted = [];
     this.#mountedId = null;
     this.#mountedDocId = undefined;
@@ -1669,7 +1712,10 @@ export class LivePreview {
     for (const block of this.#mounted) {
       if (!(block.node instanceof Element)) continue;
       const box = block.node.getBoundingClientRect();
-      if (box.bottom - base > top) return { node: block.node, offsetWithin: top - (box.top - base), line: lineForY(this.#scrollMap(), top), atTop: false };
+      if (box.bottom - base > top) {
+        const cell = this.#blockSource === 'ipynb' ? captureCellPlace(block.node, this.#root.getBoundingClientRect().top) : undefined;
+        return { node: block.node, offsetWithin: top - (box.top - base), line: lineForY(this.#scrollMap(), top), atTop: false, ...(cell === undefined ? {} : { cell }) };
+      }
     }
 
     return { node: undefined, offsetWithin: 0, line: lineForY(this.#scrollMap(), top), atTop: false };
@@ -1706,6 +1752,9 @@ export class LivePreview {
     else if (anchor.node?.isConnected === true && anchor.node instanceof Element) {
       const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
       set(anchor.node.getBoundingClientRect().top - base + anchor.offsetWithin);
+    } else if (anchor.cell !== undefined) {
+      const top = topOfPlace(this.#content, anchor.cell);
+      set(top === undefined ? yForLine(this.#scrollMap(), anchor.line) : top - this.#root.getBoundingClientRect().top + this.#root.scrollTop);
     } else set(yForLine(this.#scrollMap(), anchor.line));
   }
 
@@ -1739,8 +1788,9 @@ export class LivePreview {
 
   #syncTasks(): void {
     const enabled = this.#tasksEnabled();
-    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-task-marker]')) {
-      box.disabled = !enabled;
+    // Boxes without a marker (raw HTML, the cells of a notebook) stay disabled, but need a name all the same.
+    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+      if (box.hasAttribute('data-task-marker')) box.disabled = !enabled;
       if (!box.hasAttribute('aria-label')) {
         const text = (box.parentElement?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
         box.setAttribute('aria-label', text === '' ? 'Task' : text);
@@ -1837,7 +1887,7 @@ export class LivePreview {
     }
 
     const doc = this.#root.ownerDocument;
-    const el = doc.getElementById(id.startsWith(this.#idPrefix) ? id : this.#idPrefix + id) ?? doc.getElementById(id);
+    const el = doc.getElementById(id.startsWith(this.#idPrefix) ? id : this.#idPrefix + id) ?? doc.getElementById(id) ?? doc.getElementById(this.#idPrefix + id.toLowerCase()); // Jupyter's own links keep the capitals of a heading
     if (el !== null && this.#content.contains(el)) {
       const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
       this.#root.scrollTop = el.getBoundingClientRect().top - base;

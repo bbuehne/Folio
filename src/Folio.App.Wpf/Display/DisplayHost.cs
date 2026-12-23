@@ -371,7 +371,7 @@ internal sealed class DisplayHost : IDisplayHandler
         {
             throw new DisplayException(
                 DisplayProtocol.ErrorCodes.Unsupported,
-                $"Folio does not show '{Path.GetExtension(path)}' files. It shows Markdown, HTML, CSV/TSV, LaTeX, logs, plain text and common code files.");
+                $"Folio does not show '{Path.GetExtension(path)}' files. It shows Markdown, HTML, CSV/TSV, LaTeX, logs, notebooks, plain text and common code files.");
         }
 
         DocumentLoadResult probe;
@@ -464,6 +464,7 @@ internal sealed class DisplayHost : IDisplayHandler
             FormatKind.Html => "html",
             FormatKind.DelimitedText => "csv",
             FormatKind.Log => "log",
+            FormatKind.Notebook => "notebook",
             FormatKind.LaTeX => "latex",
             _ => "text",
         },

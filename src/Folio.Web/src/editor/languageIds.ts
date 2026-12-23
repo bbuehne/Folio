@@ -19,10 +19,24 @@ export const MONACO_LANGUAGE_IDS = [
   'sql',
   'shell',
   'powershell',
+  'bat',
+  'c',
+  'cpp',
+  'go',
+  'java',
+  'kotlin',
+  'less',
+  'lua',
+  'php',
+  'r',
+  'ruby',
+  'rust',
+  'scss',
+  'swift',
 ] as const;
 
 /** Ids Folio registers with its own Monarch grammars (Monaco ships none for them). */
-export const FOLIO_LANGUAGE_IDS = ['latex', 'json', 'toml', 'csv', 'tsv', 'log', 'jsonl'] as const;
+export const FOLIO_LANGUAGE_IDS = ['latex', 'json', 'toml', 'csv', 'tsv', 'log', 'jsonl', 'ipynb'] as const;
 
 export const PLAIN_TEXT = 'plaintext';
 

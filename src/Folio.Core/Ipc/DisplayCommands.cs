@@ -28,7 +28,7 @@ public enum RenderWaitOutcome
 /// <param name="WindowId">32 lowercase hex characters naming the window.</param>
 /// <param name="WindowNumber">1-based position of the window in the app's window list.</param>
 /// <param name="IsActive">True when this is the selected tab of its window.</param>
-/// <param name="Format">The format family: <c>markdown</c>, <c>html</c>, <c>csv</c> (also TSV), <c>log</c> (also JSON Lines), <c>latex</c> or <c>text</c>.</param>
+/// <param name="Format">The format family: <c>markdown</c>, <c>html</c>, <c>csv</c> (also TSV), <c>log</c> (also JSON Lines), <c>notebook</c> (Jupyter), <c>latex</c> or <c>text</c>.</param>
 /// <param name="HasUnsavedChanges">True when the tab holds edits that are not on disk.</param>
 /// <param name="UpdatesOnHold">True while the user keeps the shown text fixed (ADR 0872): it may be older than the file.</param>
 public sealed record DisplayTab(

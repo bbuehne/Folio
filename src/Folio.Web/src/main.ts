@@ -33,6 +33,7 @@ import { AsyncBlockHost } from './render/asyncBlockHost';
 import { blobToDataUrl } from './export/css';
 import { EXPORT_RENDER_LIMIT_MS, HtmlExporter } from './export/exporter';
 import { COPY_RICH_TEXT_COMMAND, RichCopy } from './clipboard/richCopy';
+import { ADD_COMMENT_COMMAND } from './editor/commentMarks';
 import { createDataReader } from './render/chartData';
 import { warmPreviewFontsWhenIdle } from './render/fontWarmup';
 import { MapBlocks } from './render/map';
@@ -449,8 +450,23 @@ const richCopy = new RichCopy({
         invokeHostCopy: () => {
           emit('command.invoke', { commandId: COPY_RICH_TEXT_COMMAND });
         },
+        addComment: () => {
+          emit('command.invoke', { commandId: ADD_COMMENT_COMMAND });
+        },
       }),
 });
+
+// Add Comment in the source view's own context menu (ADR 0869). The host asks for the passage and has the shortcut.
+if (client !== undefined) {
+  editorPort.editor.addAction({
+    id: 'folio.comments.add',
+    label: 'Add Comment',
+    contextMenuGroupId: '9_folio_comments', // a group of its own below Cut, Copy and Paste
+    run: () => {
+      emit('command.invoke', { commandId: ADD_COMMENT_COMMAND });
+    },
+  });
+}
 
 // Diagrams draw with the theme's colours (ADR 0293): a theme switch or a new user stylesheet draws them again.
 new MutationObserver(() => {

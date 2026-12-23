@@ -7,7 +7,7 @@
  * - **Ctrl+C** (and any other `copy`) with a selection in the preview: the browser's own copy is cancelled (it would put
  *   page markup and `folio.invalid` image URLs on the clipboard), the plain text is put there at once so a paste that
  *   follows immediately still has the words, and the page sends `command.invoke`.
- * - **The preview's context menu** (WebView2's own menus are off in app pages): Copy and Select All.
+ * - **The preview's context menu** (WebView2's own menus are off in app pages): Copy, Select All, and Add Comment (ADR 0869).
  * - **The command** from the palette or Edit menu: the host asks directly.
  *
  * A copy whose selection is in the editor, or anywhere but the preview's article, is left alone.
@@ -51,6 +51,8 @@ export interface RichCopyOptions {
   readonly policy: (docId: string) => ContentPolicy;
   /** Runs the host command (`command.invoke`); undefined outside WebView2, where only the plain text is copied. */
   readonly invokeHostCopy?: () => void;
+  /** Runs the host's Add Comment for the selection (ADR 0869); without it the context menu has no such item. */
+  readonly addComment?: () => void;
   /** The token nonce (tests pass a fixed one). */
   readonly nonce?: () => string;
   /** The view's content zoom (ADR 0734), for the paste size of pictured blocks; 1 when absent. */
@@ -78,6 +80,7 @@ export class RichCopy {
         this.#selectAll();
       },
       hasSelection: () => options.invokeHostCopy !== undefined && this.#hasSelection(),
+      ...(options.addComment === undefined ? {} : { addComment: options.addComment }),
     });
     options.window.document.addEventListener('copy', this.#onCopy);
     options.previewRoot.addEventListener('contextmenu', this.#onContextMenu);
@@ -283,10 +286,11 @@ interface MenuActions {
   copy(): void;
   selectAll(): void;
   hasSelection(): boolean;
+  addComment?(): void;
 }
 
 /**
- * The preview's context menu: Copy (as rich text) and Select All. A small `role=menu` list at the pointer; arrow keys move,
+ * The preview's context menu: Copy (as rich text), Select All and Add Comment. A small `role=menu` list at the pointer; arrow keys move,
  * Enter or Space runs an item, Escape, a click elsewhere, scrolling or leaving the window closes it. Pressing on it does not
  * move focus away from, or collapse, the selection it acts on.
  */
@@ -339,6 +343,12 @@ export class PreviewContextMenu {
     add('Select All', 'Ctrl+A', true, () => {
       this.#actions.selectAll();
     });
+    // No shortcut beside it: the person can change it, and the page does not know the names of the keys (ADR 0866).
+    if (this.#actions.addComment !== undefined) {
+      add('Add Comment', '', this.#actions.hasSelection(), () => {
+        this.#actions.addComment?.();
+      });
+    }
 
     // Keep the selection: a press on the menu must not start a new one or take focus from the text.
     menu.addEventListener('mousedown', (e) => {

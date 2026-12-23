@@ -191,6 +191,28 @@ test.describe('the passage of the selection', () => {
     expect(await passage(page)).toEqual({ version: 1, view: 'preview', none: 'noSelection' });
   });
 
+  test('Add Comment is in the context menu of both views, and the selection is still the passage', async ({ page }) => {
+    const invoked = (): Promise<unknown[]> => page.evaluate(() => window.__folioHost.events('command.invoke'));
+    await open(page, 'split');
+    await caret(page, 3, 10);
+    for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+F10');
+    const item = page.locator('.monaco-menu').getByText('Add Comment', { exact: true });
+    await item.waitFor();
+    // Monaco's menu ignores a click in its first moments (it could be the end of the press that opened it).
+    await expect(async () => {
+      if (await item.isVisible()) await item.click();
+      expect(await invoked()).toEqual([{ commandId: 'edit.addComment' }]);
+    }).toPass({ intervals: [300] });
+    expect(await passage(page)).toEqual({ version: 1, view: 'editor', range: at(3, 10, 3, 16) });
+
+    await selectRendered(page, 'Two', 'one'); // a right click beside the selection would drop it, as everywhere in the browser
+    await page.locator('#folio-preview').getByText('Two lines of one').click({ button: 'right', position: { x: 30, y: 8 } });
+    await page.getByRole('menuitem', { name: 'Add Comment' }).click();
+    await expect.poll(invoked).toHaveLength(2);
+    expect(await passage(page)).toEqual({ version: 1, view: 'preview', range: at(5, 1, 6, 11) });
+  });
+
   test('a CSV table, an open diff, an open version and another document have none', async ({ page }) => {
     await open(page);
     expect((await request(page, 'comments.passage', { docId: 'other' })).error?.code).toBe('not_found');
@@ -335,7 +357,8 @@ test.describe('marks in the rendered view', () => {
     await expect(page.locator('.monaco-editor .folio-comment-glyph').first()).toBeVisible();
     await setMode(page, 'rendered');
     await expect(marksOf(page)).toHaveCount(5);
-    await besides(page, /^Comment: inner/, inner);
+    // The marks are in the page before the view is laid out again and get their places a frame later: wait for the places.
+    await expect(() => besides(page, /^Comment: inner/, inner)).toPass({ timeout: 5000 });
   });
 
   test('are reached with one Tab, moved between with the arrows and opened with Enter', async ({ page }) => {

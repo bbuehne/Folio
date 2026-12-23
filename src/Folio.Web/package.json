@@ -39,7 +39,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "dompurify": "3.5.1",
+    "dompurify": "3.5.2",
     "gemoji": "8.1.0",
     "github-slugger": "2.0.0",
     "hast-util-from-html": "2.1.0",

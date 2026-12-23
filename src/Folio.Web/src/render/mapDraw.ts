@@ -11,14 +11,15 @@
  *    page shows in the inline error box.
  * 2. {@link drawMap} makes shapes continuous across the antimeridian (`mapSeam.ts`), projects them with spherical
  *    Web Mercator (the projection of GitHub's map view), fits their bounds into a 640 px wide frame, and returns
- *    path data, circle centres, a graticule (the "simple basemap": lines of longitude and latitude at a round step)
- *    and an accessible label. Numbers are rounded to 0.1 px. A feature's `properties` become plain text for a `<title>` (a hover tooltip) and nothing else: never
+ *    path data, circle centres, the basemap (the land, `mapLand.ts`, and a graticule: lines of longitude and latitude
+ *    at a round step) and an accessible label. Numbers are rounded to 0.1 px. A feature's `properties` become plain text for a `<title>` (a hover tooltip) and nothing else: never
  *    markup, a link, an image, a colour or a style.
  *
- * Nothing here fetches anything: there are no tiles, and a fence cannot name a data file (GitHub's map fences hold
+ * Nothing here fetches anything: the land comes with the chunk, there are no tiles, and a fence cannot name a data file (GitHub's map fences hold
  * the data inline only).
  */
 import { feature as topojsonFeature } from 'topojson-client';
+import { landPath, MIN_LAND_SPAN } from './mapLand';
 import type { MapLanguage } from './mapPolicy';
 import { arrange } from './mapSeam';
 
@@ -338,7 +339,9 @@ export function parseMap(text: string, language: MapLanguage): MapFeature[] {
 export interface MapDrawing {
   readonly width: number;
   readonly height: number;
-  /** Path data of the graticule (the basemap). */
+  /** Path data of the land under the shapes; empty for a view too small for it or with no land in it. */
+  readonly land: string;
+  /** Path data of the graticule. */
   readonly graticule: string;
   readonly areas: readonly { readonly d: string; readonly title: string | null }[];
   readonly lines: readonly { readonly d: string; readonly title: string | null }[];
@@ -490,5 +493,8 @@ export function drawMap(source: readonly MapFeature[]): MapDrawing {
     label += ` ${listed}`;
   }
 
-  return { width: MAP_WIDTH, height, graticule: grid.join(' '), areas, lines, points, label };
+  const land = span < MIN_LAND_SPAN
+    ? ''
+    : landPath({ left: minX - ox / scale, top: maxY + oy / scale, scale, width: MAP_WIDTH, height }, ([lon, lat]) => [lon * RAD, mercatorY(lat)], fmt);
+  return { width: MAP_WIDTH, height, land, graticule: grid.join(' '), areas, lines, points, label };
 }

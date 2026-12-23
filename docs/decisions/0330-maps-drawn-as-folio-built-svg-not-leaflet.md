@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.9
+- **Update (2026-12-23):** maps show the land (ADR 0878), and shapes that cross the antimeridian are drawn whole (ADR 0876).
 
 ## Context
 

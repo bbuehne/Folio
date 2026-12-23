@@ -417,7 +417,7 @@ The color shows as a stripe under the tab, in every window. The tab's tooltip na
 - **Copy as Rich Text** (Edit menu) copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
 - In a rendered **HTML** document, Ctrl+C, Copy in the right-click menu and Copy as Rich Text all make the same clean copy: headings, lists, tables, links and pictures from the document's folder are kept; scripts, styles, frames, forms and anything from the internet are left out (a picture from the internet stays a link only when you allowed remote content for the document). Text you select in a box of the page is copied as plain text. Password boxes are never copied.
 
-Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw. A LaTeX document exports and prints its compiled PDF as it is (see LaTeX above); the Print and PDF settings do not apply to it.
+Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. An HTML page whose scripts run prints as the rendered view shows it; with scripts off, or from the Raw view, it prints without what its scripts draw. A LaTeX document exports and prints its compiled PDF as it is (see LaTeX above); the Print and PDF settings do not apply to it.
 
 ## Settings
 

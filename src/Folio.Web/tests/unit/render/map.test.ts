@@ -121,6 +121,7 @@ describe('buildMapSvg', () => {
     const hostile: MapDrawing = {
       width: 640,
       height: 200,
+      land: 'M0 0 L1 1 Z url(https://evil.test/)',
       graticule: 'M0 0 url(https://evil.test/)',
       areas: [{ d: 'M0 0 L1 1 Z', title: '</title><script>window.__pwned=1</script>' }],
       lines: [{ d: 'javascript:window.__pwned=1', title: null }],
@@ -128,6 +129,7 @@ describe('buildMapSvg', () => {
       label: '" onload="window.__pwned=1',
     };
     const svg = buildMapSvg(document, hostile);
+    expect(svg.querySelector('.folio-map-land')?.hasAttribute('d')).toBe(false);
     expect(svg.querySelector('.folio-map-graticule')?.hasAttribute('d')).toBe(false);
     expect(svg.querySelector('.folio-map-line')?.hasAttribute('d')).toBe(false);
     expect(svg.querySelector('circle')?.hasAttribute('cx')).toBe(false);

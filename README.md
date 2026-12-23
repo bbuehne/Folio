@@ -3,7 +3,7 @@
 [![CI](https://github.com/bbuehne/Folio/actions/workflows/ci.yml/badge.svg)](https://github.com/bbuehne/Folio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
-![Status: 0.9.0 beta](https://img.shields.io/badge/status-0.9.0%20beta-orange)
+![Status: beta](https://img.shields.io/badge/status-beta-orange)
 
 ![Folio](assets/brand/readme-banner.png)
 
@@ -18,7 +18,7 @@ When an agent changes a file you have open, Folio notices, reloads it, keeps you
 
 *An agent rewrote three lines while the file was open. Folio reloaded it, kept the scroll position and tinted what changed.*
 
-**This is a beta (0.9.0).** It is built and tested, but it is new and few people have used it. Please read [Known limits](#known-limits) before you rely on it. Bug reports are welcome.
+**This is a beta.** It is built and tested, but it is new and few people have used it. Please read [Known limits](#known-limits) before you rely on it. Bug reports are welcome.
 
 ## What it is for
 
@@ -46,6 +46,8 @@ Most editors handle that badly. They ask "file changed, reload?" and lose your c
 ![A Mermaid diagram in the rendered view](docs/screenshots/guide/markdown-mermaid-light.png)
 
 **HTML.** HTML files render in a separate, isolated WebView2 that has no connection to Folio. Scripts run by default. You can turn them off per document or for everything.
+
+**LaTeX.** A `.tex` file shows as its compiled PDF, which follows the file, with its errors listed below. You can jump between the source and the PDF.
 
 **CSV and TSV** open as a sortable table. **Logs** (`.log`, `.jsonl`) open as rows that follow the end of the file, with filters for text, level and JSON fields. **Jupyter notebooks** (`.ipynb`) open as cells with their outputs; nothing in them is run. **Images** (PNG, JPEG, GIF, WebP, SVG) open with their size and zoom, and update when the file is written again. **Text, code and data files** open in the editor.
 
@@ -104,11 +106,11 @@ Folio is a beta. These are the things you should know.
 - **Windows 11 only.** Windows 10 is untested. So are mixed-DPI multi-monitor setups, network shares and WSL paths.
 - **No screen reader check yet.** Folio has accessibility controls and automated checks, but nobody has run it with Narrator or NVDA, tested a real Windows high contrast theme, or tabbed through every screen by keyboard alone. Tracked as `folio-t6l`. If you hit a barrier, please [open an issue](https://github.com/bbuehne/Folio/issues/new/choose).
 - **Unsigned installer.** SmartScreen warns, as described above.
-- **LaTeX is text only.** `.tex` files open in the editor with syntax highlighting. Folio does not compile them or show a rendered page. Math inside Markdown does work.
+- **LaTeX needs a download.** Folio compiles `.tex` files with Tectonic, which it downloads once after asking you (21 MB). The first compile also downloads the packages a document uses. Documents that need shell escape (for example `minted`) do not compile.
 - **No WYSIWYG editing** in the rendered view. You edit in Raw or Split. The one exception is clicking a Markdown task-list checkbox.
-- **Maps** are static shapes. There is no pan, zoom or map background.
+- **Maps** are static shapes over an outline of the land. There is no pan or zoom, and there are no borders or place names.
 - **Large files.** Files over 5 MiB open without live preview. Rendered Markdown above about 1 MiB updates more slowly in split view. Files up to 50 MB open in the editor without freezing, measured on one fast machine. Numbers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- **Printing** to a physical printer has not been driven by any test. Scripted HTML pages print without what their scripts draw.
+- **Printing** to a physical printer has not been driven by any test. A scripted HTML page prints as the rendered view shows it; with scripts off, or from the Raw view, it prints without what its scripts draw.
 - **Uninstall** on a real profile had little testing. Install and update were tested by the owner.
 - A "write a temp file, then rename it" save by another program can occasionally fail on Windows while Folio reads the file. Folio keeps its reads short to reduce this.
 - Some timing-based tests are flaky on a busy machine. They are tracked in [docs/PROGRESS.md](docs/PROGRESS.md).

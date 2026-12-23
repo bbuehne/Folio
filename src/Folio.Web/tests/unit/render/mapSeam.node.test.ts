@@ -100,6 +100,13 @@ describe('a map of the whole world', () => {
     expect(parts(line([-180, 0], [180, 0]))).toEqual([[[-180, 0], [180, 0]]]);
   });
 
+  it('a step of exactly one turn between two latitudes is a crossing', () => {
+    // As in Natural Earth's coast of Fiji: one point on the line, the next on its other side.
+    const island = [[179.4, -16.8], [180, -16.5], [-180, -16.4], [179.5, -16.2], [179.4, -16.8]];
+    expect(width(parts(polygon(island)))).toBeCloseTo(0.6, 9);
+    expect(width(parts(line([170, 0], [180, 5], [-180, 5.1], [-170, 10])))).toBe(20);
+  });
+
   it('cuts a crossing line where it meets the edge', () => {
     const [, ...pieces] = parts(polygon(WORLD), line([170, 0], [-170, 10]));
     expect(pieces).toEqual([[[170, 0], [180, 5]], [[-180, 5], [-170, 10]]]);

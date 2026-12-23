@@ -71,6 +71,7 @@ function expectAllowed(d: MapDrawing): void {
   ok('svg', 'height', String(d.height));
   ok('svg', 'aria-label', d.label);
   ok('path', 'd', d.graticule);
+  ok('path', 'd', d.land);
   for (const a of d.areas) ok('path', 'd', a.d);
   for (const l of d.lines) ok('path', 'd', l.d);
   for (const p of d.points) {

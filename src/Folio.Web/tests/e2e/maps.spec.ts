@@ -72,6 +72,10 @@ test.describe('GeoJSON and TopoJSON maps', () => {
     await expect(first).toBeVisible();
     await expect(first.locator('path.folio-map-area')).toHaveCount(1);
     await expect(first.locator('path.folio-map-line')).toHaveCount(1);
+    // The land lies under the shapes and is painted, but only just: the picture tests' tolerance does not notice it.
+    const land = maps.nth(2).locator('svg > path.folio-map-land');
+    await expect(land).toHaveCount(1);
+    expect(await land.evaluate((el) => [el.getAttribute('d')?.startsWith('M'), getComputedStyle(el).fill !== 'none', el.nextElementSibling?.getAttribute('class')])).toEqual([true, true, 'folio-map-graticule']);
     await expect(first.locator('circle.folio-map-point')).toHaveCount(1);
     await expect(first).toHaveAttribute('role', 'img');
     await expect(first).toHaveAttribute('aria-label', 'Map of 3 features: 1 area, 1 line, 1 point. Dallas; A rough box; A line');

@@ -26,6 +26,14 @@
   fill: var(--folio-md-pre-bg);
 }
 
+.folio-markdown .folio-map .folio-map-land {
+  fill: color-mix(in srgb, var(--folio-md-muted) 16%, transparent);
+  stroke: color-mix(in srgb, var(--folio-md-muted) 55%, transparent);
+  stroke-width: 0.75;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
 .folio-markdown .folio-map .folio-map-graticule {
   fill: none;
   stroke: var(--folio-md-border);
@@ -74,6 +82,11 @@
 @media (forced-colors: active) {
   .folio-markdown .folio-map .folio-map-bg {
     fill: Canvas;
+  }
+
+  .folio-markdown .folio-map .folio-map-land {
+    fill: none;
+    stroke: GrayText;
   }
 
   .folio-markdown .folio-map .folio-map-graticule {

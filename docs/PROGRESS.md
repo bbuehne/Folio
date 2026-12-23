@@ -4222,10 +4222,17 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `mapSeam.node.test.ts` (both directions, holes, a ring round a pole, halves already cut, world maps, points, a path that winds round the world); the map tests in Vitest and Playwright. Two maps looked at in Edge, light theme.
 - Measured (folio-4y5): the largest map the limits allow stops the page for 76 ms with 100 areas and 366 ms with 19,000. No worker: most of the longer pause is the browser adding the shapes.
 - Dropped with reason (folio-ltg.12): Settings > Connections cannot show "blocked by your organisation's policy". A policy stops the very program through which the mod would report it; the mod says it in the Claude session instead (ADR 0844, update).
-- Known: a track that reaches exactly 180 and goes on at exactly -180 is still drawn across the map.
+- Known: a track that has the same place twice, at exactly 180 and at exactly -180, is still drawn across the map.
 
 ### M9: a movable divider for HTML and LaTeX in Split (folio-7kw.10, ADR 0877)
 
 - Built: `SplitDivider` between the editor and the HTML or PDF view, with the limits and keys of the page's divider; the place stays with the tab (`DocumentTabViewModel.SplitShare`).
 - Tests: `SplitShareTests` (ViewModels), `SplitDividerTests` (layout, keys, UI Automation value, without a window), and a UI test in `HtmlPreviewUiTests` (written for CI, not run here).
 - Not verified: dragging with a real mouse over the two WebView2 controls, the look in light, dark and high contrast, a screen reader.
+
+### M9: maps show the land (folio-fms, ADR 0878)
+
+- Built: `src/Folio.Web/src/render/mapLand.ts` draws Natural Earth's land at 1:50 million under a map at least 3 degrees wide or high; new dependency `world-atlas` 2.0.2 (ISC, only `land-50m.json` is bundled, in the lazy map chunk).
+- Tests: `mapLand.node.test.ts` (places on land and at sea, across the antimeridian, no edge across the map, the frame, the size, none in a small view); `maps.spec.ts` checks the land in Edge. The six pictures with maps were taken again on purpose: they show the land now. Looked at in the light, dark and high contrast themes.
+- Found while testing: a step of exactly 360 degrees between two latitudes is a crossing, not a world-wide edge (Fiji in this very data). Fixed in `mapSeam.ts`.
+- README corrected: it still said 0.9.0, that LaTeX is not compiled, and that scripted pages print without what their scripts draw.

@@ -75,6 +75,7 @@ export function buildMapSvg(doc: Document, drawing: MapDrawing): Element {
   }
 
   make('rect', { class: 'folio-map-bg', x: '0', y: '0', width, height }, svg);
+  if (drawing.land.length > 0) make('path', { class: 'folio-map-land', d: drawing.land, 'fill-rule': 'evenodd' }, svg);
   if (drawing.graticule.length > 0) make('path', { class: 'folio-map-graticule', d: drawing.graticule }, svg);
   const shapes = make('g', { class: 'folio-map-features' }, svg);
   for (const a of drawing.areas) titled(make('path', { class: 'folio-map-area', d: a.d, 'fill-rule': 'evenodd' }, shapes), a.title);

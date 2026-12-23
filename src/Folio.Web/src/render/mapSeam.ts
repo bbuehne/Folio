@@ -6,8 +6,8 @@
  * projected:
  *
  * 1. **Follow.** A step of more than 180 degrees between two neighbours of a line or ring goes the short way: the
- *    positions after it move by 360. A step of exactly 360 is left alone (the edge of a world-wide box, or the
- *    equator as one line). A ring that goes round a pole does not close after this; it is closed along the pole.
+ *    positions after it move by 360. A step of exactly 360 along one latitude is left alone (the edge of a world-wide
+ *    box, or the equator as one line). A ring that goes round a pole does not close after this; it is closed along the pole.
  * 2. **Gather.** If something touches or crosses the line and all shapes fit within half the world on the round
  *    earth, each moves by whole turns so that they stand next to each other. This also joins shapes that were
  *    already cut at the line, as RFC 7946 3.1.9 asks.
@@ -24,7 +24,7 @@ const HALF = 180;
 const MAX_RING_SPAN = 2 * TURN;
 
 /** What moves as one: a polygon with its holes, a line or a point. */
-interface Unit {
+export interface Unit {
   readonly parts: readonly (readonly Position[])[];
   readonly min: number;
   readonly max: number;
@@ -55,11 +55,12 @@ function shiftPart(part: readonly Position[], by: number): readonly Position[] {
 function follow(part: readonly Position[]): readonly Position[] {
   let out: Position[] | null = null;
   let offset = 0;
-  let previous = part[0]?.[0] ?? 0;
+  let previous = part[0] ?? [0, 0];
   for (const [i, [lon, lat]] of part.entries()) {
-    const step = lon - previous;
-    previous = lon;
-    if (Math.abs(step) > HALF && Math.abs(step) < TURN) {
+    const step = lon - previous[0];
+    const isWorldWide = Math.abs(step) > TURN || (Math.abs(step) === TURN && lat === previous[1]);
+    previous = [lon, lat];
+    if (Math.abs(step) > HALF && !isWorldWide) {
       offset -= Math.sign(step) * TURN;
       out ??= part.slice(0, i);
     }
@@ -90,7 +91,7 @@ function followRing(ring: readonly Position[]): readonly Position[] {
 }
 
 /** A polygon's rings, each hole on the same turn as the outer ring. */
-function followPolygon(rings: readonly (readonly Position[])[]): Unit {
+export function followPolygon(rings: readonly (readonly Position[])[]): Unit {
   const [outer, ...holes] = rings.map(followRing);
   if (outer === undefined) return { parts: rings, ...extentOf(rings) };
   const { min, max } = extentOf([outer]);

@@ -44,7 +44,7 @@ const NUMBER = /^-?\d{1,6}(?:\.\d)?$/;
 /** Path data as `mapDraw.ts` writes it: absolute moves, lines and closes only. */
 const PATH_DATA = /^[MLZ0-9 .-]*$/;
 const VIEW_BOX = /^0 0 \d{1,4} \d{1,4}$/;
-const CLASS_TOKEN = /^(?:folio-map|folio-map-source|folio-map-svg|folio-map-bg|folio-map-graticule|folio-map-features|folio-map-area|folio-map-line|folio-map-point|folio-block-error|folio-block-error-title|folio-block-error-source)$/;
+const CLASS_TOKEN = /^(?:folio-map|folio-map-source|folio-map-svg|folio-map-bg|folio-map-land|folio-map-graticule|folio-map-features|folio-map-area|folio-map-line|folio-map-point|folio-block-error|folio-block-error-title|folio-block-error-source)$/;
 const POSITION = /^\d{1,9}$/;
 const POSITION_ATTRIBUTES = new Set(['data-source-start', 'data-source-end', 'data-source-offset-start', 'data-source-offset-end']);
 

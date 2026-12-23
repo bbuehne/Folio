@@ -22,6 +22,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **More code files open in colour**, among them Go, Rust, Java, C and C++. (folio-d64.9, ADR 0875)
 - **Agents can show you notebooks and images through `folio mcp`.** (folio-d64.9, ADR 0875)
 - **You can move the divider in Split view of HTML and LaTeX files.** Drag it, or press Tab to reach it and use the arrow keys; Enter puts it back in the middle. The two sides always had half the width each. (folio-7kw.10, ADR 0877)
+- **Maps show the land.** A GeoJSON or TopoJSON map that is at least three degrees wide or high has coastlines under its shapes. The outline ships with Folio; nothing is loaded from the internet. (folio-fms, ADR 0878)
 
 ### Fixed
 - **A map shape that crosses longitude 180 is drawn as one shape.** It was a strip across the whole map. Halves that a file has cut at that line stand together again, and a map of the whole world continues the shape at its other edge. (folio-56l, ADR 0876)

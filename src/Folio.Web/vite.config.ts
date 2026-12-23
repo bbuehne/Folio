@@ -60,14 +60,15 @@ function katexWoff2Only(): Plugin {
 }
 
 /**
- * License texts that must travel with the minified copies of KaTeX and Shiki (MIT) and of topojson-client (ISC; in the
- * map chunk, folio-7aq.9, ADR 0333).
+ * License texts that must travel with the minified copies of KaTeX and Shiki (MIT) and of topojson-client and
+ * world-atlas (ISC; in the map chunk, ADR 0333, 0878).
  */
 function renderNotices(): Plugin {
   const files: [string, string][] = [
     ['node_modules/katex/LICENSE', 'licenses/katex/LICENSE.txt'],
     ['node_modules/shiki/LICENSE', 'licenses/shiki/LICENSE.txt'],
     ['node_modules/topojson-client/LICENSE', 'licenses/topojson-client/LICENSE.txt'],
+    ['node_modules/world-atlas/LICENSE', 'licenses/world-atlas/LICENSE.txt'],
   ];
   return {
     name: 'folio-render-notices',
@@ -299,7 +300,7 @@ function mermaidNotices(): Plugin {
 }
 
 /**
- * The map chunk (folio-7aq.9, ADR 0333) may bundle exactly one third-party package, topojson-client (ISC), whose license
+ * The map chunk (folio-7aq.9, ADR 0333) may bundle two third-party packages, topojson-client and world-atlas (ISC, ADR 0878), whose licenses
  * `renderNotices` ships. The build fails if the chunk is missing or pulls in anything else, so THIRD_PARTY_NOTICES.md
  * and dist/licenses cannot fall behind the code.
  */
@@ -319,9 +320,11 @@ function mapClosure(): Plugin {
         if (m?.[1] !== undefined) packages.add(m[1].replace(/\\/g, '/'));
       }
 
-      const unexpected = [...packages].filter((p) => p !== 'topojson-client');
+      const expected = ['topojson-client', 'world-atlas'];
+      const unexpected = [...packages].filter((p) => !expected.includes(p));
       if (unexpected.length > 0) this.error(`mapClosure: the map chunk bundles ${unexpected.join(', ')}; add its notice and license (THIRD_PARTY_NOTICES.md) and update this check.`);
-      if (!packages.has('topojson-client')) this.error('mapClosure: the map chunk no longer bundles topojson-client; drop its notice and update this check.');
+      const gone = expected.filter((p) => !packages.has(p));
+      if (gone.length > 0) this.error(`mapClosure: the map chunk no longer bundles ${gone.join(', ')}; drop its notice and update this check.`);
     },
   };
 }

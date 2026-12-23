@@ -15,8 +15,8 @@ stood at opposite edges of a map of the whole world, with nothing between them.
 
 `src/render/mapSeam.ts` makes the longitudes continuous before the map is projected (ADR 0331):
 
-- **Follow.** A step of more than 180 and less than 360 degrees between two neighbours goes the short way. A step of exactly
-  360 stays as written: it is the edge of a world-wide box, or the equator as one line. A ring round a pole is closed along
+- **Follow.** A step of more than 180 degrees between two neighbours goes the short way. A step of exactly 360 along one latitude
+  stays as written: it is the edge of a world-wide box, or the equator as one line. A ring round a pole is closed along
   the pole. A hole goes to the same side as its polygon.
 - **Gather.** When something touches or crosses the line and all shapes fit within half the world, they move next to each
   other. Halves that were cut at the line stand together again.
@@ -30,7 +30,7 @@ Parsing and drawing stay on the page's main thread.
 
 - A shape that is meant to be more than 180 degrees wide needs a position in between, for example a box from -100 to 100 with
   corners only. Nothing in the file tells the two readings apart; the short way is what a crossing shape means.
-- A track that reaches exactly 180 and goes on at exactly -180 is drawn across the map, because that step is exactly 360.
+- A track that has the same place twice, at exactly 180 and at exactly -180, is drawn across the map: that step is one along a latitude.
 - Two halves that stand together keep the edge along the line where they were cut.
 - Measured on the owner's PC with the largest maps the limits allow (199,000 positions, 2026-12-23): in Node, 16 to 56 ms to
   parse and 26 to 104 ms to draw; in Edge, one pause of 76 ms with 100 areas and of 366 ms with 19,000 areas. Most of the

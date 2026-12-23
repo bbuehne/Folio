@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
 ### Added
 - **Issue ids can be explained from your own Eponine server**, also in documents outside a repository and offline. Choose Settings > Files > Issues > **Eponine**, type your server's address and approve the code Folio shows on the server's page. The key can only read issue lists; Windows encrypts it for your account. Off by default. Switching it off deletes the lists from this computer. (folio-7f1.2, ADR 0882)
 - **Another program can ask Folio to open a file of your project.** It is off by default: Settings > Connections > **Programs may ask to open files**. The first time, a bar in Folio's window names the program, the folder and the file, and you choose **No**, **Open only this file** or **Allow for this folder**. Folio never comes to the front for it and never tells the program what you chose or whether the file exists. An HTML document opened this way starts with its scripts off. The allowed folders are listed in the same place, where you can remove them. For the makers of such programs: `folio --ask-open`, described in ADR 0881. (folio-15c4, ADR 0881)
@@ -377,6 +379,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.0]: https://github.com/bbuehne/Folio/releases/tag/v0.13.0
 [0.12.0]: https://github.com/bbuehne/Folio/releases/tag/v0.12.0
 [0.11.0]: https://github.com/bbuehne/Folio/releases/tag/v0.11.0
 [0.10.0]: https://github.com/bbuehne/Folio/releases/tag/v0.10.0

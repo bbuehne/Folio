@@ -154,7 +154,8 @@ public enum ServedFileAddResult
 }
 
 /// <summary>
-/// The local files the isolated HTML view served for the page it shows now, and the watch on them (folio-7kw.9, ADR 0402 addendum).
+/// The local files the isolated HTML view served for the page it shows now, and the watch on them (folio-7kw.9, ADR 0402 addendum);
+/// also the data files served to the charts of a Markdown preview (folio-dw5, ADR 0310 addendum).
 /// The view adds each file the request filter answered from disk (CSS, scripts, images, fonts, frame documents, fetched data);
 /// a new load starts an empty set (<see cref="Reset"/>). Each distinct folder of the set has one children-only watch; a change
 /// to an entry of such a folder is passed on only when that entry is in the set. Stamps only: nothing is read to decide.
@@ -324,6 +325,29 @@ public sealed class ServedFileWatch : IDisposable
 
             return ServedFileAddResult.Added;
         }
+    }
+
+    /// <summary>Takes a file out of the set; its folder is no longer watched when no other file of the set is in it. False when it was not in the set.</summary>
+    public bool Remove(string path)
+    {
+        string key = PathPolicy.Normalize(path);
+        IDisposable? stop = null;
+        lock (_gate)
+        {
+            if (!_files.Remove(key))
+            {
+                return false;
+            }
+
+            string folder = Path.GetDirectoryName(key)!;
+            if (!_files.Any(f => PathIdentity.Comparer.Equals(Path.GetDirectoryName(f), folder)) && _folders.Remove(folder, out IDisposable? handle))
+            {
+                stop = handle;
+            }
+        }
+
+        stop?.Dispose();
+        return true;
     }
 
     /// <summary>A new page load: forgets every file and stops every folder watch.</summary>

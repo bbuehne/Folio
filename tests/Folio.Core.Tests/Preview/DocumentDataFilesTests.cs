@@ -222,12 +222,55 @@ public sealed class DocumentDataFilesTests : IDisposable
             DataReadResult result = await ReadAsync("link/secret.csv");
             Assert.False(result.IsRead);
             Assert.Contains("junction", result.Reason, StringComparison.Ordinal);
+            Assert.Null(DocumentDataFiles.Resolve(_folder, "link/secret.csv").WatchPath);
+
+            // A missing file behind it: its place outside the folder must not be followed (ADR 0310 addendum).
+            DocumentFileResult missing = DocumentDataFiles.Resolve(_folder, "link/none.csv");
+            Assert.Equal(DocumentFileProblem.NotFound, missing.Problem);
+            Assert.Null(missing.WatchPath);
+            Assert.Null(DocumentDataFiles.Resolve(_folder, "link/none/none.csv").WatchPath);
         }
         finally
         {
             Directory.Delete(junction); // removes the junction only, not its target
         }
     }
+
+    [Theory]
+    [InlineData("none.csv")]
+    [InlineData("data/none.json")]
+    [InlineData("later/none.json")] // the folder does not exist either
+    public void A_missing_file_that_would_be_read_has_a_path_to_follow(string path)
+    {
+        DocumentFileResult result = DocumentDataFiles.Resolve(_folder, path);
+        Assert.Equal(DocumentFileProblem.NotFound, result.Problem);
+        Assert.False(result.IsServed);
+        Assert.Equal(Path.Combine(_folder, path.Replace('/', Path.DirectorySeparatorChar)), result.WatchPath, ignoreCase: true);
+    }
+
+    [Fact]
+    public void A_file_over_the_cap_has_a_path_to_follow()
+    {
+        using (FileStream big = File.Create(Path.Combine(_folder, "big.csv")))
+        {
+            big.SetLength(DocumentDataFiles.MaxFileBytes + 1);
+        }
+
+        DocumentFileResult result = DocumentDataFiles.Resolve(_folder, "big.csv");
+        Assert.Equal(DocumentFileProblem.TooLarge, result.Problem);
+        Assert.Equal(Path.Combine(_folder, "big.csv"), result.WatchPath, ignoreCase: true);
+    }
+
+    [Theory]
+    [InlineData("../secret.csv")]
+    [InlineData("../none.csv")]
+    [InlineData("..%2fnone.csv")]
+    [InlineData("none.txt")]
+    [InlineData("none.csv:stream.csv")]
+    [InlineData("CON.csv")]
+    [InlineData("/none.csv")]
+    [InlineData("C:/none.csv")]
+    public void A_path_that_a_rule_refuses_has_none(string path) => Assert.Null(DocumentDataFiles.Resolve(_folder, path).WatchPath);
 
     [Fact]
     public void Refuses_a_folder_that_cannot_be_read()

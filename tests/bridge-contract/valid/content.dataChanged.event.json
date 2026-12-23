@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-61",
+  "kind": "event",
+  "type": "content.dataChanged",
+  "payload": { "docId": "d-7f3a", "urls": ["data/my%20cars.csv", "world.topojson"] }
+}

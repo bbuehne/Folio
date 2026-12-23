@@ -93,7 +93,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
             ExternalLauncher = _launcher,
             LinkConsent = new ExternalLinkConsent(_prompt, _ => true),
             LinkOpener = _opener,
-            HtmlServedFiles = servedFiles,
+            ServedFiles = servedFiles,
         };
         var service = new EditorHostService(
             _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(_ui.Dispatcher), NullLoggerFactory.Instance,

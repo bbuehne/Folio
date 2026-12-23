@@ -106,3 +106,74 @@ charts on a policy change).
 the same resolve-check-connect callback, plus a 5 s bound on name resolution, this machine's own addresses refused, the
 extended IPv6 ranges (only `2000::/3`, 6to4 judged by its IPv4 address), and `.local`, `home.arpa`, `.internal` and
 single-label names refused before any lookup. Remote images (ADR 0234) and HTML view requests (ADR 0404) follow the same rule.
+
+## Addendum 2026-12-23 (folio-dw5, folio-azv): charts follow their data files and the content policy
+
+Status: Accepted (revisit). Replaces "Data changes" above.
+
+**Context.** Agents rewrite `data.csv` next to a document as often as the document. The chart kept the old numbers until something
+else drew it again. Likewise a chart that was refused its data (an untitled document, blocked remote content) stayed an error
+box after Save As or "Load remote content". Only Vega and Vega-Lite blocks (maps drawn with `geoshape` included) read files;
+`geojson` and `topojson` fences are inline only (ADR 0330), so there is nothing to follow for them.
+
+**What is watched: what the host served.** `BridgeSession` adds a file to a `ServedFileWatch` (the HTML view's watch, ADR 0402
+addendum; the same app-wide `FolderEntryWatcher`, stamps only) when it answers `content.readData` for it. No message asks for a
+watch. The policy check stays where it is and comes first; a refused path (outside the folder, a link or junction, a wrong
+extension, another document id, remote content) is never watched. Two answers without data are watched too, because the next
+write may change them: *no such file* and *too large*. Core gives their path (`DocumentFileResult.WatchPath`) only after every
+containment rule passed, links on the way to a missing file included. A change says only what asking again would say.
+
+- The file joins the watch, and its folder's first listing is awaited (at most 1 s), **before** it is read, so no change falls
+  in between.
+- At most 256 files in 16 folders for each tab, and 16 spellings of one file; past a cap the chart still draws and the log says
+  so once.
+- Released: when the page says it no longer uses the file (below), on a new page load, when the document's folder changes, when
+  the tab closes.
+
+**Two additive messages (M9).**
+
+- `content.dataChanged` (host to page, event) `{docId, urls}`: files served to this page changed. `urls` are the page's own
+  spellings.
+- `content.dataFiles` (page to host, event) `{docId, urls}`: the files the shown preview uses. The host only **narrows** its set
+  with it: a name it did not serve is ignored. Sent when the blocks have settled and the list changed, and when a change names
+  a file nothing uses (an export or a history version read it).
+
+**Watch mode** (`EffectiveWatchMode`, ADR 0838, 0872).
+
+- **Live**: `content.dataChanged` 300 ms after the last change, at most 2 s after the first (the HTML view's times).
+- **Monitored, and Live on hold**: nothing is redrawn. The words of the watch mode (the tooltip and accessible help of the status
+  bar item and of the tab) add that a data file is newer and what shows it. Not the "Changed on disk" bar or the tab's dot:
+  their Reload, Show changes and Keep mine are about the document's text. Going to Live, Resume updates, or a Reload of the
+  document shows the waiting data.
+- **Static**: no folder is watched and nothing is said. Back in Live every chart that reads files is drawn once more, because
+  what happened meanwhile is not known.
+
+**Which blocks are drawn again.** The page keeps, for each block, the reader of its last draw: the files it asked for and the
+policy it had. `AsyncBlockHost.redraw` draws the blocks that match again, and only those.
+
+- The old drawing stays until the new one is ready. If a draw after a file change fails, it is tried again after 1 s and after
+  2 s more before the error box appears: a half-written file, a delete followed by a create and a replace by rename do not
+  flash. A deleted file ends as an error box after about 3 s. A draw that ran out of time is not tried again.
+- One draw per block at a time. A change during a draw marks the block; it is drawn once more afterwards, however many changes
+  came. A render that already read old data is not joined.
+- A changed content policy redraws the blocks whose reader had another policy, in the render the change already causes, without
+  retries.
+- The error box of a data-reading block keeps its spec in an attribute of the block (removed from exports like every page
+  attribute), so it can be drawn again, also when the patcher cloned it.
+- The scroll position is kept by the same anchor as a patch. The block element stays, so change marks and comment marks stay.
+  The preview is `pending` until the redraw ended; `render.completed` is not sent again (as for a theme change, ADR 0293).
+- In Raw mode the changes are remembered and drawn when the preview shows again.
+- Exports, prints and history versions read their data when they are made, as before: never cached. An open history version does
+  not follow the files.
+
+**Known limits.** Remote data is not watched. In a folder that does not exist yet, a new file is seen by the monitor's retry or
+poll (5 to 30 s), not at once. Static to Monitored does not tell what changed while Static. The remote-content bar appears for
+blocked images only, so a document whose only remote content is a chart has no "Load" button of its own.
+
+**Platforms.** Logic: Core (path rules, watch set), ViewModels (modes, coalescing), web layer (which block, redraw). Platform
+service: file watching behind `IFolderEntryWatcher`; macOS supplies FSEvents or kqueue for it, Linux inotify (one watch for each
+folder, far below its limits). Paths compare with `PathIdentity`; the messages carry relative percent-encoded names, no OS
+paths. Web layer: standard DOM only, works in WKWebView. iOS companion: shows what the desktop drew; it watches nothing.
+
+**Alternatives.** Watching every data file named in the text: the page would name paths, and signals build URLs at run time.
+Rendering the document again: draws every chart, moves marks. Polling from the page: reads files over and over.

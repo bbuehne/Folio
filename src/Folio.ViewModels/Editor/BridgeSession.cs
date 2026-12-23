@@ -29,6 +29,24 @@ public sealed record BridgeSessionOptions
     /// <summary>How long a version view of local history the user asked for waits for the page to hold the document (a page still
     /// loading: a cold WebView2 start, a reload after a crash) before it gives up (ADR 0833 panel addendum).</summary>
     public TimeSpan PageOpenWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the data files of a document's charts must be quiet before the page draws them again (ADR 0310 addendum).</summary>
+    public TimeSpan DataFileDelay { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The longest a change waits while the files keep changing.</summary>
+    public TimeSpan DataFileMaxDelay { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a data file's first read waits until its folder is watched.</summary>
+    public TimeSpan DataFileListTimeout { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>The most data files followed for a tab.</summary>
+    public int MaxDataFiles { get; init; } = ServedFileWatch.DefaultMaxFiles;
+
+    /// <summary>The most folders watched for them.</summary>
+    public int MaxDataFolders { get; init; } = ServedFileWatch.DefaultMaxFolders;
+
+    /// <summary>The clock of the data file times.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -181,7 +199,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _surface = surface;
         endpoint.HandleRequest(BridgeMessages.LinkOpen, (p, _) => new ValueTask<LinkOpenResult>(OnUiAsync(() => OpenLinkAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentRequestRemote, (p, _) => new ValueTask<ContentRequestRemoteResult>(OnUiAsync(() => AllowRemoteAsync(p))));
+        CreateDataWatch();
         endpoint.HandleRequest(BridgeMessages.ContentReadData, ReadDataAsync);
+        endpoint.OnEvent(BridgeMessages.ContentDataFiles, p => Post(() => OnDataFilesUsed(p)));
         _context.ContentSettingsChanged += OnContentSettingsChanged;
         endpoint.OnEvent(BridgeMessages.DocChanged, p => Post(() => OnDocChanged(p)));
         endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
@@ -269,6 +289,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         SetDiffState(kind: null, hunkCount: 0, counted: true, closeReason: null); // a new page load has no diff view
         SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
         _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
+        ResetDataFiles(); // its charts read their files again
         UpdateRenderState();
         SignalIdle();
         SignalOpen();
@@ -488,6 +509,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         _disposed = true;
+        DisposeDataFiles();
         UpdateRenderState();
         _tab.DocumentChanged -= OnTabDocumentChanged;
         _tab.EditorActionRequested -= OnTabEditorActionRequested;
@@ -638,6 +660,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
                 await target.ApplyContentPolicyAsync(next).ConfigureAwait(true);
             }
 
+            if (!string.Equals(_policy?.Folder, next.Folder, StringComparison.Ordinal))
+            {
+                ResetDataFiles(); // the same names are other files now
+            }
+
             _policy = next;
             if (sendToPage && !_disposed && _documentOpen && _endpoint is { IsReady: true } endpoint)
             {
@@ -739,6 +766,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
         else
         {
+            await FollowDataFileAsync(folder, url, cancellationToken).ConfigureAwait(false);
             result = await Task.Run(() => DocumentDataFiles.ReadTextAsync(folder, url, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
 
@@ -1374,6 +1402,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
     private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e)
     {
+        if (!_disposed && (e.Cause is DocumentChangeCause.ExternalReload or DocumentChangeCause.Reverted))
+        {
+            OnDocumentLoadedFromDisk();
+        }
+
         if (_disposed || _applyingFromPage || !_documentOpen)
         {
             return; // Our own edit, or no page yet (OnDocumentOpened catches up).
@@ -1450,6 +1483,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             // Save As moves the document to another folder; "Load" allows remote images (ADR 0233, 0234).
             _ = UpdateContentPolicyAsync(sendToPage: true);
+        }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.EffectiveWatchMode))
+        {
+            OnDataWatchModeChanged();
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {

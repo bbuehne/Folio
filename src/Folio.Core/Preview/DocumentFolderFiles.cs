@@ -14,6 +14,12 @@ public sealed record DocumentFileResult(string? Path, string? ContentType, strin
     /// <summary>Why the file is not served: refused by a rule, missing, or over the size cap.</summary>
     public DocumentFileProblem Problem { get; init; }
 
+    /// <summary>
+    /// The full path of a file that is missing or too large now but passed every other rule, so that a caller may follow it until
+    /// it can be read (ADR 0310 addendum). Null for a file refused by a rule, and for a served one (<see cref="Path"/>).
+    /// </summary>
+    public string? WatchPath { get; init; }
+
     public static DocumentFileResult Refuse(string reason, DocumentFileProblem problem = DocumentFileProblem.Refused) => new(null, null, reason) { Problem = problem };
 }
 
@@ -228,34 +234,20 @@ public static class DocumentFolderFiles
         try
         {
             var file = new FileInfo(full);
+            string? wrongPlace = WrongPlace(file, prefix, root, parts, nameOnDisk ?? NameOnDisk.Of);
             if (!file.Exists)
             {
-                return DocumentFileResult.Refuse("no such file", DocumentFileProblem.NotFound);
+                return DocumentFileResult.Refuse("no such file", DocumentFileProblem.NotFound) with { WatchPath = wrongPlace is null ? full : null };
             }
 
             if (file.Length > maxBytes)
             {
-                return DocumentFileResult.Refuse("file too large", DocumentFileProblem.TooLarge);
+                return DocumentFileResult.Refuse("file too large", DocumentFileProblem.TooLarge) with { WatchPath = wrongPlace is null ? full : null };
             }
 
-            for (FileSystemInfo? item = file; item is not null && item.FullName.Length >= prefix.Length; item = Parent(item))
+            if (wrongPlace is not null)
             {
-                if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                {
-                    return DocumentFileResult.Refuse("a symbolic link or junction on the way");
-                }
-            }
-
-            // Every rule above looked at the names in the request. Windows also opens an entry under its short (8.3) name, so each
-            // name must be the one on disk; only its case may differ.
-            string at = root;
-            foreach (string part in parts)
-            {
-                at = Path.Combine(at, part);
-                if (!string.Equals((nameOnDisk ?? NameOnDisk.Of)(at), part, StringComparison.OrdinalIgnoreCase))
-                {
-                    return DocumentFileResult.Refuse("not the name the file or folder has on disk");
-                }
+                return DocumentFileResult.Refuse(wrongPlace);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -264,6 +256,40 @@ public static class DocumentFolderFiles
         }
 
         return new DocumentFileResult(full, contentType, null);
+    }
+
+    /// <summary>
+    /// The rules about what is on disk on the way to <paramref name="file"/>, below the root; null when they hold. What does not exist
+    /// (the file, or folders on the way) breaks none of them.
+    /// </summary>
+    private static string? WrongPlace(FileInfo file, string prefix, string root, List<string> parts, Func<string, string?> nameOnDisk)
+    {
+        for (FileSystemInfo? item = file; item is not null && item.FullName.Length >= prefix.Length; item = Parent(item))
+        {
+            if (item.Exists && item.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return "a symbolic link or junction on the way";
+            }
+        }
+
+        // Every rule before this one looked at the names in the request. Windows also opens an entry under its short (8.3) name, so
+        // each name must be the one on disk; only its case may differ.
+        string at = root;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            at = Path.Combine(at, parts[i]);
+            if (!(i == parts.Count - 1 ? file.Exists : Directory.Exists(at)))
+            {
+                break;
+            }
+
+            if (!string.Equals(nameOnDisk(at), parts[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return "not the name the file or folder has on disk";
+            }
+        }
+
+        return null;
     }
 
     private static DirectoryInfo? Parent(FileSystemInfo item) => item switch

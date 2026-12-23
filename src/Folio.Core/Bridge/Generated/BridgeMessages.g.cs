@@ -175,6 +175,14 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryClosePayload> HistoryClose { get; } = new(
         "history.close", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryClosePayload);
 
+    /// <summary><c>content.dataChanged</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ContentDataChangedPayload> ContentDataChanged { get; } = new(
+        "content.dataChanged", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentDataChangedPayload);
+
+    /// <summary><c>content.dataFiles</c>: event, pageToHost, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ContentDataFilesPayload> ContentDataFiles { get; } = new(
+        "content.dataFiles", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentDataFilesPayload);
+
     /// <summary><c>comments.passage</c>: request, hostToPage, M9.</summary>
     public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.CommentsPassagePayload, global::Folio.Core.Bridge.Protocol.CommentsPassageResult> CommentsPassage { get; } = new(
         "comments.passage", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::System.TimeSpan.FromMilliseconds(10000),
@@ -267,6 +275,8 @@ public static class BridgeMessages
         HistoryOpenDiff,
         HistoryOpenVersion,
         HistoryClose,
+        ContentDataChanged,
+        ContentDataFiles,
         CommentsPassage,
         CommentsMarks,
         CommentsActivated,

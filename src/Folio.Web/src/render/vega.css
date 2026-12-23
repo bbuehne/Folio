@@ -22,13 +22,13 @@
 }
 
 .folio-markdown .folio-vega[data-folio-block-state='pending']:empty,
-.folio-markdown .folio-vega[data-folio-block-state='pending']:not(:has(> svg)) {
+.folio-markdown .folio-vega[data-folio-block-state='pending']:not(.folio-block-error, :has(> svg)) {
   min-height: 3em;
   line-height: 1.4;
   color: var(--folio-md-muted);
 }
 
-.folio-markdown .folio-vega[data-folio-block-state='pending']:not(:has(> svg))::after {
+.folio-markdown .folio-vega[data-folio-block-state='pending']:not(.folio-block-error, :has(> svg))::after {
   content: 'Rendering chart...';
   font-size: 0.9em;
 }

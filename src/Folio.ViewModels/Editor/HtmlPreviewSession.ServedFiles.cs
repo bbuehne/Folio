@@ -68,7 +68,7 @@ public sealed partial class HtmlPreviewSession
 
     private void CreateServedWatch()
     {
-        if (_context.HtmlServedFiles is { } watcher)
+        if (_context.ServedFiles is { } watcher)
         {
             _servedWatch = new ServedFileWatch(watcher, OnServedFileChanged, _options.MaxServedFiles, _options.MaxServedFolders)
             {

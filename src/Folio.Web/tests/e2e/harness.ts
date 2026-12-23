@@ -49,6 +49,8 @@ export interface FakeHostApi {
   clear(): void;
   /** Answers every later page request of `type` with `payload`, or with an error reply. */
   respond(type: string, reply: { payload: unknown } | { error: { code: string; message: string } }): void;
+  /** Writes (or with null deletes) one of `EditorPageOptions.dataFiles`; tells the page nothing. */
+  writeData(url: string, text: string | null): void;
 }
 
 declare global {
@@ -241,6 +243,11 @@ function installFakeHost(config: {
     },
     respond(type, reply) {
       responders.set(type, reply);
+    },
+    writeData(url, text) {
+      if (dataFiles === null) throw new Error('The page was opened without dataFiles.');
+      if (text === null) Reflect.deleteProperty(dataFiles, url);
+      else dataFiles[url] = text;
     },
   };
   window.__folioHost = api;

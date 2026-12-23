@@ -95,8 +95,20 @@ export function decideDataUrl(raw: string, policy: ContentPolicy): DataUrlDecisi
   return { kind: 'document', path };
 }
 
+/** What a drawn block read besides its source (ADR 0310 addendum). Live: it grows while the block is being drawn. */
+export interface DataUse {
+  /** The policy its data URLs were judged by. */
+  readonly policy: ContentPolicy;
+  /** The files of the document's folder it asked the host for, as `content.readData` names them; read or not. */
+  readonly files: ReadonlySet<string>;
+}
+
+export function samePolicy(a: ContentPolicy, b: ContentPolicy): boolean {
+  return a.remoteAllowed === b.remoteAllowed && a.resourceBase === b.resourceBase;
+}
+
 /** Reads the data of one chart render. */
-export interface DataReader {
+export interface DataReader extends DataUse {
   read(url: string): Promise<string>;
   /** True once anything was read (or attempted): the result depends on files, so it is not cached. */
   readonly used: boolean;
@@ -121,7 +133,10 @@ export function dataError(url: string, reason: string): Error {
 export function createDataReader(policy: ContentPolicy, request: DataRequest | undefined): DataReader {
   let used = false;
   let readLocal = false;
+  const files = new Set<string>();
   return {
+    policy,
+    files,
     get used() {
       return used;
     },
@@ -134,7 +149,11 @@ export function createDataReader(policy: ContentPolicy, request: DataRequest | u
       }
 
       if (request === undefined) throw dataError(url, 'there is no host to read it');
-      if (decision.kind === 'document') readLocal = true;
+      if (decision.kind === 'document') {
+        readLocal = true;
+        files.add(decision.path);
+      }
+
       try {
         return await request(decision.kind === 'document' ? decision.path : decision.url);
       } catch (e) {

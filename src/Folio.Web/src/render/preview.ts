@@ -33,7 +33,8 @@ import type { CommentMark, CommentPassageNone, ContentPolicy, RenderCompletedPay
 import { intersectsLines } from '../editor/changedRegions';
 import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
 import type { DocumentObserver } from '../editor/session';
-import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
+import { type AsyncBlockHost, type BlockRunResult, PAGE_ERROR_ATTRIBUTE, type Patience } from './asyncBlockHost';
+import { type DataUse, samePolicy } from './chartData';
 import { CommentLayer } from './commentLayer';
 import { type SourceLines, sourceLinesOf } from './previewPassage';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
@@ -125,6 +126,11 @@ export interface PreviewOptions {
    * a render completes (`render.completed`, the page render state) only after its blocks settled.
    */
   readonly asyncBlocks?: AsyncBlockHost;
+  /**
+   * The data files the shown blocks use (`content.dataFiles`, ADR 0310 addendum), once they have settled: when the list changed, and
+   * when a change named a file none of them uses. Absent: nothing is reported.
+   */
+  readonly reportDataFiles?: (docId: string, urls: string[]) => void;
 
   /**
    * A task checkbox was clicked (folio-7aq.12, ADR 0280-0283): write the toggle into the source buffer.
@@ -201,6 +207,14 @@ interface ScrollAnchor {
   readonly offsetWithin: number;
   readonly line: number;
   readonly atTop: boolean;
+}
+
+/** A block whose data file changed is drawn again after these waits when that fails: the file may be half written, or being replaced. */
+const RETRY_DATA_MS: Patience = [1000, 2000];
+
+function usesAny(use: DataUse, files: ReadonlySet<string>): boolean {
+  for (const file of use.files) if (files.has(file)) return true;
+  return false;
 }
 
 const STORAGE_PREFIX = 'folio.preview.topLine.';
@@ -326,7 +340,12 @@ export class LivePreview {
   readonly #asyncBlocks: AsyncBlockHost | undefined;
   /** The request whose async blocks are still settling (the preview stays pending meanwhile). */
   #settling: number | undefined;
-  /** Themed re-renders of async blocks still running (ADR 0293). */
+  readonly #reportDataFiles: ((docId: string, urls: string[]) => void) | undefined;
+  /** Data files that changed and whose blocks were not drawn again yet: the pane was hidden, or a patch was running. */
+  readonly #changedFiles = new Set<string>();
+  /** The list the host was told last, with its document; empty: it must be told again; undefined: it was told nothing yet. */
+  #reportedFiles: string | undefined;
+  /** Themed re-renders of async blocks, and blocks drawn again from changed data, still running (ADR 0293, 0310). */
   #refreshing = 0;
   /** `blockErrors` of the shown render (re-sent when the pane is shown again). */
   #shownErrors = 0;
@@ -347,6 +366,7 @@ export class LivePreview {
     this.#openLink = options.openLink;
     this.#requestRemote = options.requestRemote;
     this.#asyncBlocks = options.asyncBlocks;
+    this.#reportDataFiles = options.reportDataFiles;
     this.#toggleTask = options.toggleTask;
     this.#reportTaskClick = options.reportTaskClick;
     const slicing = options.slicing;
@@ -503,6 +523,7 @@ export class LivePreview {
   open(doc: PreviewDocument): void {
     if (doc.docId !== this.#mountedDocId) {
       this.#clearContent();
+      this.#changedFiles.clear(); // the new blocks read their files now
       this.#restoreTop = true;
     }
 
@@ -646,6 +667,7 @@ export class LivePreview {
       stalled.now = !this.#isCurrent();
     }
 
+    this.#redrawChangedData(); // what changed while the pane was hidden
     if (this.#isCurrent()) {
       this.#update();
       if (!wasVisible && this.#settling === undefined) this.#complete(this.#shown, 0, this.#shownErrors);
@@ -731,6 +753,78 @@ export class LivePreview {
       this.#update();
     };
     result.then(done, done);
+  }
+
+  /**
+   * Data files of the document changed on disk (`content.dataChanged`, ADR 0310 addendum): the blocks that used one are drawn
+   * again, and only those. The reader's place is kept, and what a block shows stays until its new drawing is ready. The
+   * preview is pending meanwhile; `render.completed` is not sent again.
+   */
+  dataFilesChanged(docId: string, urls: readonly string[]): void {
+    if (this.#disposed || this.#doc?.docId !== docId) return;
+    for (const url of urls) this.#changedFiles.add(url);
+    this.#redrawChangedData();
+  }
+
+  /** Draws the blocks again that used a file of `#changedFiles`; later, when the pane is hidden or a patch is running. */
+  #redrawChangedData(): void {
+    const host = this.#asyncBlocks;
+    if (this.#changedFiles.size === 0 || host === undefined || !this.#visible() || this.#applying !== undefined) return;
+    const files = new Set(this.#changedFiles);
+    this.#changedFiles.clear();
+    const uses = this.#kind === 'markdown' ? host.dataUses(this.#content) : [];
+    if ([...files].some((f) => !uses.some((u) => u.files.has(f)))) this.#reportedFiles = ''; // the host follows one too many
+    const errorsBefore = this.#pageErrors();
+    const render = this.#mountedId;
+    const result = host.redraw(this.#content, (use) => (usesAny(use, files) ? RETRY_DATA_MS : undefined), this.#keepingPlace);
+    if (!(result instanceof Promise)) {
+      this.#tellDataFiles();
+      return;
+    }
+
+    this.#refreshing++;
+    this.#update();
+    const done = (): void => {
+      this.#refreshing--;
+      // A render patched in meanwhile waited for these blocks and counted them.
+      if (this.#mountedId === render) this.#shownErrors = Math.max(0, this.#shownErrors + this.#pageErrors() - errorsBefore);
+      this.#update();
+      this.#tellDataFiles();
+    };
+    result.then(done, done);
+  }
+
+  /** Error boxes the page made in what is shown. */
+  #pageErrors(): number {
+    return this.#content.querySelectorAll(`[${PAGE_ERROR_ATTRIBUTE}]`).length;
+  }
+
+  /** Runs a change of a shown block's content without moving what the reader looks at. */
+  readonly #keepingPlace = (draw: () => void): void => {
+    const doc = this.#shown?.docId;
+    if (doc === undefined || !this.#visible() || this.#applying !== undefined) {
+      draw(); // nothing is shown, or a patch keeps the place itself
+      return;
+    }
+
+    const anchor = this.#captureAnchor();
+    draw();
+    this.#map = undefined;
+    this.#restoreScroll(anchor, doc);
+  };
+
+  /** Tells the host which data files the shown blocks use, when they have settled and it does not know. */
+  #tellDataFiles(): void {
+    const report = this.#reportDataFiles;
+    const docId = this.#shown?.docId;
+    if (report === undefined || docId === undefined || this.#disposed || this.#settling !== undefined || this.#refreshing > 0) return;
+    if (this.#mode === 'raw' || this.#applying !== undefined) return;
+    const uses = this.#kind === 'markdown' ? (this.#asyncBlocks?.dataUses(this.#content) ?? []) : [];
+    const files = [...new Set(uses.flatMap((u) => [...u.files]))].sort();
+    const list = JSON.stringify([docId, files]);
+    if (list === this.#reportedFiles || (files.length === 0 && this.#reportedFiles === undefined)) return;
+    this.#reportedFiles = list;
+    report(docId, files);
   }
 
   /**
@@ -1037,6 +1131,15 @@ export class LivePreview {
     this.#renderedVersion = request.version;
     this.#syncMarks();
     this.#syncComments();
+    // Blocks this patch kept that read a file which changed meanwhile, or read under another content policy (Save As, "Load
+    // remote content"): drawn again, error boxes too (ADR 0310 addendum). `run` then waits for them and counts them.
+    const changed = new Set(this.#changedFiles);
+    this.#changedFiles.clear();
+    void this.#asyncBlocks?.redraw(
+      this.#content,
+      (use) => (usesAny(use, changed) ? RETRY_DATA_MS : samePolicy(use.policy, request.policy) ? undefined : []),
+      this.#keepingPlace,
+    );
     const blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
     this.#finish(request, result.stats, response.blockErrors ?? 0, blocks);
   }
@@ -1182,6 +1285,7 @@ export class LivePreview {
     this.#shownErrors = blockErrors;
     this.#dirtySince = undefined;
     this.#update();
+    this.#tellDataFiles();
     this.#emit({ docId: shown.docId, seq: shown.seq, version: shown.version, durationMs: Math.round(durationMs * 10) / 10, blockErrors });
   }
 

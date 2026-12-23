@@ -28,6 +28,7 @@ import type {
   ChangeMarksCountPayload,
   CommentMark,
   CommentsActivatedPayload,
+  ContentDataFilesPayload,
   CommentsMarksPayload,
   ViewUserActivePayload,
   CommandInvokePayload,
@@ -91,6 +92,8 @@ export interface SessionEvents {
   'changeMarks.count': ChangeMarksCountPayload;
   /** A comment mark was clicked, or Enter was pressed on it (ADR 0869). */
   'comments.activated': CommentsActivatedPayload;
+  /** The data files the preview's charts use, sent by the live preview (folio-dw5, ADR 0310 addendum), through the same emitter. */
+  'content.dataFiles': ContentDataFilesPayload;
   /** The user works in the page (wheel, keys, pointer): follow mode's hold (ADR 0835). */
   'view.userActive': ViewUserActivePayload;
 }

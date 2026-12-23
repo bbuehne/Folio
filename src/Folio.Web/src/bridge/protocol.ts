@@ -866,6 +866,27 @@ export interface ContentReadDataResult {
   text: string;
 }
 
+/**
+ * `content.dataChanged` (H->W event, M9, folio-dw5, ADR 0310 addendum): data files the host served to this page through
+ * `content.readData` changed on disk (also: were created or deleted). The page draws the blocks that used them again, and only
+ * those. Sent in Live only, joined while a file is being written.
+ */
+export interface ContentDataChangedPayload {
+  docId: string;
+  /** The files, each as the page spelled it in `content.readData`. */
+  urls: string[];
+}
+
+/**
+ * `content.dataFiles` (W->H event, M9, folio-dw5, ADR 0310 addendum): the data files the shown preview uses. The host stops
+ * watching the others. It only narrows what the host watches: a name the host did not serve is ignored.
+ */
+export interface ContentDataFilesPayload {
+  docId: string;
+  /** Each as the page spelled it in `content.readData`; remote URLs are left out. */
+  urls: string[];
+}
+
 // ---- M6: export (folio-u6y.2) ----------------------------------------------------------------
 
 /**
@@ -1356,6 +1377,18 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M9';
     payload: HistoryClosePayload;
+  };
+  'content.dataChanged': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: ContentDataChangedPayload;
+  };
+  'content.dataFiles': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: ContentDataFilesPayload;
   };
   'comments.passage': {
     kind: 'request';

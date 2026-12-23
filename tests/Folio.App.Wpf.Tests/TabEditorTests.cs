@@ -10,6 +10,7 @@ using Folio.App.Wpf.WebHost;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Session;
+using Folio.Core.Preview;
 using Folio.Core.Settings;
 using Folio.ViewModels;
 using Folio.ViewModels.Editor;
@@ -57,10 +58,13 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         }
     }
 
-    private async Task<Shell> StartAsync(int maxLiveEditors = EditorHostOptions.DefaultMaxLiveEditors, Func<PageRecovery>? recovery = null)
+    private async Task<Shell> StartAsync(int maxLiveEditors = EditorHostOptions.DefaultMaxLiveEditors, Func<PageRecovery>? recovery = null, IFolderEntryWatcher? servedFiles = null)
     {
         var context = new EditorHostContext(
-            new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _app.App.Commands, "en-US");
+            new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _app.App.Commands, "en-US")
+        {
+            ServedFiles = servedFiles,
+        };
         var service = new EditorHostService(
             _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(ui.Dispatcher), _logs,
             new EditorHostOptions { MaxLiveEditors = maxLiveEditors, NewRecovery = recovery ?? (static () => new PageRecovery()) });
@@ -262,6 +266,36 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         string error = Assert.Single(root.GetProperty("errors").EnumerateArray()).GetString()!;
         Assert.Contains("cannot load data from ../outside.csv", error, StringComparison.Ordinal);
         Assert.Contains("outside the document's folder", error, StringComparison.Ordinal);
+        Assert.False(tab.IsDirty);
+    });
+
+    /// <summary>
+    /// A chart follows its data file, end to end (folio-dw5, ADR 0310 addendum): the file is replaced on disk, the real folder watcher
+    /// sees it, and the real page draws that chart again while the other chart and the document stay as they are.
+    /// </summary>
+    [Fact]
+    public Task A_chart_is_drawn_again_when_its_data_file_is_replaced_on_disk() => ui.RunAsync(async () =>
+    {
+        await using var watcher = new FolderEntryWatcher();
+        await using Shell shell = await StartAsync(servedFiles: watcher);
+        static string Chart(string url) =>
+            "```vega-lite\n{\"data\":{\"url\":\"" + url + "\"},\"mark\":\"bar\",\"encoding\":{\"y\":{\"field\":\"name\",\"type\":\"nominal\"},\"x\":{\"field\":\"n\",\"type\":\"quantitative\"}}}\n```\n";
+        string data = WriteFile("a.csv", "name,n\nant,1\n");
+        WriteFile("b.csv", "name,n\nbee,1\n");
+        string path = WriteFile("charts.md", "# Data\n\n" + Chart("a.csv") + "\n" + Chart("b.csv"));
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        async Task<bool> ShowsAsync(int chart, string name) => (await Cdp.EvaluateAsync(editor.View,
+            $"[...(document.querySelectorAll('#folio-preview .folio-vega')[{chart}]?.querySelectorAll('svg text') ?? [])].some(t => t.textContent === '{name}')")).GetBoolean();
+        await UntilAsync(async () => await ShowsAsync(0, "ant") && await ShowsAsync(1, "bee"), "both charts");
+        await Cdp.EvaluateAsync(editor.View, "document.querySelectorAll('#folio-preview .folio-vega > svg').forEach(s => { s.dataset.seen = '1'; }); 1");
+
+        string next = WriteFile("a.csv.tmp", "name,n\ncat,1\n");
+        File.Move(next, data, overwrite: true);
+        await UntilAsync(() => ShowsAsync(0, "cat"), "the chart to be drawn from the new file");
+        JsonElement seen = await Cdp.EvaluateAsync(editor.View, "[...document.querySelectorAll('#folio-preview .folio-vega > svg')].map(s => s.dataset.seen ?? '').join()");
+        Assert.Equal(",1", seen.GetString());
         Assert.False(tab.IsDirty);
     });
 

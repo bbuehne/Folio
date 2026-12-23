@@ -82,6 +82,8 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(LinkOpenResult))]
 [JsonSerializable(typeof(ContentReadDataPayload))]
 [JsonSerializable(typeof(ContentReadDataResult))]
+[JsonSerializable(typeof(ContentDataChangedPayload))]
+[JsonSerializable(typeof(ContentDataFilesPayload))]
 [JsonSerializable(typeof(ExportHtmlPayload))]
 [JsonSerializable(typeof(ExportImage))]
 [JsonSerializable(typeof(ExportHtmlResult))]

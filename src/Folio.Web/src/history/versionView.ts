@@ -46,6 +46,8 @@ export interface HistoryViewOptions {
   emitState: (state: HistoryStatePayload) => void;
   /** The open document's id (`EditorSession.current`). */
   currentDocument: () => { docId: string } | undefined;
+  /** Runs before a view opens, once the document is known to be open: the page closes a comparison with the buffer (ADR 0868). */
+  beforeOpen?: () => void;
   /** Gives the keyboard back to the page's editor or diff view when the element focused before the view opened cannot take it. */
   restoreFocus: () => void;
   /** Versions above this many UTF-8 bytes are shown without a comparison (default {@link MAX_COMPARE_BYTES}). */
@@ -62,6 +64,7 @@ export class HistoryView {
   readonly #layout: HistoryViewOptions['layout'];
   readonly #emitState: (state: HistoryStatePayload) => void;
   readonly #currentDocument: HistoryViewOptions['currentDocument'];
+  readonly #beforeOpen: () => void;
   readonly #restoreFocus: () => void;
   readonly #maxBytes: number;
   readonly #createRendered: HistoryViewOptions['createRendered'];
@@ -102,6 +105,7 @@ export class HistoryView {
     this.#layout = options.layout;
     this.#emitState = options.emitState;
     this.#currentDocument = options.currentDocument;
+    this.#beforeOpen = options.beforeOpen ?? ((): void => undefined);
     this.#restoreFocus = options.restoreFocus;
     this.#maxBytes = options.maxCompareBytes ?? MAX_COMPARE_BYTES;
 
@@ -309,6 +313,7 @@ export class HistoryView {
   #begin(docId: string): void {
     const current = this.#currentDocument();
     if (current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
+    this.#beforeOpen();
     if (this.#kind === undefined) {
       const active = this.#pane.ownerDocument.activeElement;
       this.#previousFocus = active === null || this.#pane.contains(active) ? undefined : active;

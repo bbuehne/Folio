@@ -89,8 +89,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private long _previewSeq;
     private long _previewVersion = -1;
     private bool _applyingFromPage;
-    private bool _diffOpen;
     private int _diffHunkCount;
+    private DiffKind? _diffKind;
+    /// <summary>False from opening a diff until the page's first <c>diff.state</c> for it: the count is not known yet.</summary>
+    private bool _diffCounted;
     private int _diffStateEvents;
     private int _resyncing;
     private bool _disposed;
@@ -127,12 +129,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
     /// <summary>True while the page shows the diff view for this tab (<see cref="OpenDiffAsync"/>; the page's <c>diff.state</c>
     /// events keep it current, so it turns false when the user closes the view) (UI thread).</summary>
-    public bool IsDiffOpen => _diffOpen;
+    public bool IsDiffOpen => _diffKind is not null;
 
     /// <summary>The number of changes the page's diff view computed, 0 when it is closed or the buffer equals the disk text (UI thread).</summary>
     public int DiffHunkCount => _diffHunkCount;
 
-    /// <summary>Raised on the UI thread when <see cref="IsDiffOpen"/> or <see cref="DiffHunkCount"/> changed (ADR 0350).</summary>
+    /// <summary>What the open diff compares the buffer with, or null while none is open (UI thread, ADR 0352, 0868).</summary>
+    public DiffKind? OpenDiffKind => _diffKind;
+
+    /// <summary>Raised on the UI thread when <see cref="IsDiffOpen"/>, <see cref="DiffHunkCount"/> or <see cref="OpenDiffKind"/> changed (ADR 0350).</summary>
     public event EventHandler<DiffStateChangedEventArgs>? DiffStateChanged;
 
     /// <summary>
@@ -260,7 +265,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _sentOpen = null;
         SetOpenFailure(null);
         Interlocked.Exchange(ref _resyncing, 0);
-        SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
+        SetDiffState(kind: null, hunkCount: 0, counted: true, closeReason: null); // a new page load has no diff view
         SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
         _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
         UpdateRenderState();
@@ -498,6 +503,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             if (_historyKind is not null)
             {
                 _tab.NoteHistoryView(null, 0, 0); // the page that showed a version is gone (ADR 0833)
+            }
+
+            if (_diffKind is not null)
+            {
+                _tab.NoteDiffView(null, null); // and the one that showed a diff (ADR 0868)
             }
 
             _tab.NoteChangeMarkCount(0); // the marks went with the page (ADR 0834)
@@ -1157,9 +1167,33 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// <param name="diskText">The text on disk.</param>
     /// <param name="diskLabel">Optional caption for the disk side, for example <c>On disk, changed 14:03</c>.</param>
     /// <param name="cancellationToken">Cancels the wait for the page's answer.</param>
-    public async Task<bool> OpenDiffAsync(string diskText, string? diskLabel = null, CancellationToken cancellationToken = default)
+    public Task<bool> OpenDiffAsync(string diskText, string? diskLabel = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(diskText);
+        return OpenDiffCoreAsync(new DiffOpenPayload { DocId = DocId, DiskText = diskText, DiskLabel = diskLabel }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Shows <paramref name="versionText"/>, an older version from local history, against the page's live buffer in the same diff view
+    /// (ADR 0868): its actions are worded as reverting and put the version's lines back into the buffer as ordinary undoable edits.
+    /// Nothing is written to the file. Waits for a page that is still loading, like the version views; a newer request for a version
+    /// or comparison made meanwhile wins. False when it is not shown. Call on the UI thread.
+    /// </summary>
+    public async Task<bool> OpenComparisonAsync(string versionText, string label, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(versionText);
+        ArgumentNullException.ThrowIfNull(label);
+        int request = ++_historyOpenRequests;
+        if (_disposed || (!_documentOpen && !await WaitForDocumentOpenAsync(cancellationToken).ConfigureAwait(true)) || request != _historyOpenRequests)
+        {
+            return false;
+        }
+
+        return await OpenDiffCoreAsync(new DiffOpenPayload { DocId = DocId, DiskText = versionText, DiskLabel = label, Kind = DiffKind.History }, cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task<bool> OpenDiffCoreAsync(DiffOpenPayload payload, CancellationToken cancellationToken)
+    {
         if (_disposed || !_documentOpen || _endpoint is not { IsReady: true } endpoint)
         {
             return false;
@@ -1168,7 +1202,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         int eventsBefore = _diffStateEvents;
         try
         {
-            await endpoint.RequestAsync(BridgeMessages.DiffOpen, new DiffOpenPayload { DocId = DocId, DiskText = diskText, DiskLabel = diskLabel }, cancellationToken)
+            await endpoint.RequestAsync(BridgeMessages.DiffOpen, payload, cancellationToken)
                 .ConfigureAwait(true);
         }
         catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
@@ -1181,7 +1215,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         // than the page's answer and stays authoritative.
         if (_diffStateEvents == eventsBefore)
         {
-            SetDiffState(open: true, _diffHunkCount, closeReason: null);
+            DiffKind kind = payload.Kind ?? DiffKind.Disk;
+            SetDiffState(kind, _diffHunkCount, counted: _diffKind == kind && _diffCounted, closeReason: null);
         }
 
         return true;
@@ -1191,7 +1226,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// event, which clears <see cref="IsDiffOpen"/>. Call on the UI thread.</summary>
     public void CloseDiff()
     {
-        if (_diffOpen)
+        if (IsDiffOpen)
         {
             Send(BridgeMessages.DiffClose, new DiffClosePayload { DocId = DocId });
         }
@@ -1205,20 +1240,31 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         _diffStateEvents++;
-        SetDiffState(state.Open, (int)Math.Clamp(state.HunkCount, 0, int.MaxValue), state.CloseReason);
+        SetDiffState(state.Open ? state.Kind ?? DiffKind.Disk : null, (int)Math.Clamp(state.HunkCount, 0, int.MaxValue), counted: true, state.CloseReason);
     }
 
-    private void SetDiffState(bool open, int hunkCount, DiffCloseReason? closeReason)
+    private void SetDiffState(DiffKind? kind, int hunkCount, bool counted, DiffCloseReason? closeReason)
     {
+        bool open = kind is not null;
         int count = open ? hunkCount : 0;
-        if (_diffOpen == open && _diffHunkCount == count)
+        bool changed = _diffKind != kind || _diffHunkCount != count;
+        if (!changed && _diffCounted == counted)
         {
             return;
         }
 
-        _diffOpen = open;
+        _diffKind = kind;
         _diffHunkCount = count;
-        DiffStateChanged?.Invoke(this, new DiffStateChangedEventArgs(open, count, closeReason));
+        _diffCounted = counted;
+        if (ReferenceEquals(_tab.PageLink, this) || !open)
+        {
+            _tab.NoteDiffView(kind, counted ? count : null); // the History panel's status, and the HTML/LaTeX layout (ADR 0868)
+        }
+
+        if (changed)
+        {
+            DiffStateChanged?.Invoke(this, new DiffStateChangedEventArgs(open, count, closeReason));
+        }
     }
 
     /// <summary>The tab asked the page to run an action (<c>editor.action</c>, ADR 0243). The page edits like a user, so the

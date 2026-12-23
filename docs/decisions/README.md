@@ -336,6 +336,7 @@ Status meanings:
 | [0865](0865-a-crashed-page-is-loaded-again-a-few-times.md) | A crashed page is loaded again a few times, then only when asked | Accepted (revisit) | 2026-12-21 |
 | [0866](0866-the-user-can-change-every-shortcut.md) | The user can change the shortcut of a command | Accepted (revisit) | 2026-12-22 |
 | [0867](0867-folio-link-relays-the-docket-queue.md) | The folio-link mod relays the CC-Docket queue to the Inbox | Accepted (revisit) | 2026-12-22 |
+| [0868](0868-revert-single-changes-from-history.md) | One change can be put back from an older version, at any time | Accepted (revisit) | 2026-12-22 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

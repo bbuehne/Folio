@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-16; owner decisions q38 to q41, the rest the orchestrator's, revisit)
 - **Date:** 2026-12-16
 - **Tasks:** folio-d64.1 (epic folio-d64)
+- **Amended by:** [ADR 0868](0868-revert-single-changes-from-history.md): Compare with current opens the editable diff, where single changes can be put back.
 - **Builds on:** [ADR 0026](0026-persistence-locations.md) (data locations), [ADR 0351](0351-diff-view-in-the-page.md) (diff view),
   [ADR 0375](0375-reads-and-other-programs-replace-renames.md) and [ADR 0832](0832-shared-reads-open-read-close-on-one-thread.md)
   (reads never block an agent's write), SPEC 5.3 (a user file is changed only by an explicit save)

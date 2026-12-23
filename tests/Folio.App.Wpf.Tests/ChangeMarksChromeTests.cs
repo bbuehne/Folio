@@ -28,7 +28,7 @@ public sealed class ChangeMarksChromeTests
         e.Attributes().FirstOrDefault(a => a.Name.LocalName == "AutomationProperties.AutomationId")?.Value;
 
     [Fact]
-    public void The_Changes_menu_has_the_three_commands_each_with_an_access_key()
+    public void The_Changes_menu_has_the_change_commands_each_with_an_access_key()
     {
         // In the Changes menu since folio-tdo (they were in View).
         XElement changes = Load("MainWindow.xaml").Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_Changes");
@@ -37,6 +37,7 @@ public sealed class ChangeMarksChromeTests
         Assert.Equal("_Next Change", items["view.nextChange"]);
         Assert.Equal("_Previous Change", items["view.previousChange"]);
         Assert.Equal("_Clear Change Marks", items["view.clearChangeMarks"]);
+        Assert.Equal("_Show What Changed", items["view.showWhatChanged"]); // ADR 0868
         string[] headers = [.. changes.Elements(Wpf + "MenuItem").Select(m => (string)m.Attribute("Header")!)];
         string[] keys = [.. headers.Select(h => h[(h.IndexOf('_', StringComparison.Ordinal) + 1)..][..1].ToUpperInvariant())];
         Assert.Equal(keys.Length, keys.Distinct().Count()); // the Changes menu's access keys are unique
@@ -50,6 +51,19 @@ public sealed class ChangeMarksChromeTests
         Assert.Contains("ChangeMarksAccessibleName", (string)item.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.Name"), StringComparison.Ordinal);
         Assert.Contains("ChangeMarksDisplay", (string)item.Attribute("Text")!, StringComparison.Ordinal);
         Assert.Contains("ChangeMarksDisplay", (string)item.Attribute("Visibility")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_status_bar_says_why_Show_What_Changed_shows_nothing_and_announces_it()
+    {
+        XElement item = Load("MainWindow.xaml").Descendants(Wpf + "TextBlock").Single(e => AutomationId(e) == "StatusWhatChanged");
+
+        foreach (string attribute in new[] { "Text", "ToolTip", "Visibility" })
+        {
+            Assert.Contains("WhatChangedText", (string)item.Attribute(attribute)!, StringComparison.Ordinal);
+        }
+
+        Assert.Equal("Polite", (string)item.Attributes().Single(a => a.Name.LocalName == "LiveAnnounce.Setting"));
     }
 
     [Fact]

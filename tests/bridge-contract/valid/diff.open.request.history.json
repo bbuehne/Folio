@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "h-15",
+  "kind": "request",
+  "type": "diff.open",
+  "payload": {
+    "docId": "d-7f3a",
+    "diskText": "# Title\r\nbefore the agent wrote\r\n",
+    "diskLabel": "14:02:33 · agent",
+    "kind": "history"
+  }
+}

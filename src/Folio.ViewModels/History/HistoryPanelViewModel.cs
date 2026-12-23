@@ -11,7 +11,8 @@ namespace Folio.ViewModels.History;
 /// <summary>
 /// The History panel of one tab (local history, ADR 0833 and its panel addendum): the versions Folio kept of the tab's file,
 /// newest first. Selecting one shows it read-only in the editor page (rendered for Markdown, CSV and TSV, else as text);
-/// selecting two, or "Compare with current" / "Compare with previous", shows a read-only diff. "Restore" puts a version into the
+/// selecting two, or "Compare with previous", shows a read-only diff; "Compare with current" shows the diff in which single changes
+/// can be put back into the tab (ADR 0868). "Restore" puts a version into the
 /// tab as an unsaved change (one undo step, owner decision q41), as the text the preview showed (folio-yzu.4); "Clear this file's history" removes the file's versions after
 /// a confirmation. The list follows new versions as the recorder stores them.
 /// </summary>
@@ -36,7 +37,8 @@ public sealed class HistoryPanelViewModel : ObservableObject
     private string _emptyText = string.Empty;
     private int _listGeneration;
     private int _viewGeneration;
-    private bool _lastDiffOnlyEncoding;
+    private string _versionViewText = string.Empty;
+    private string _comparisonText = string.Empty;
     private Task _idle = Task.CompletedTask;
 
     internal HistoryPanelViewModel(DocumentTabViewModel tab, IDialogService dialogs)
@@ -129,6 +131,9 @@ public sealed class HistoryPanelViewModel : ObservableObject
 
     /// <summary>"Clear this file's history" applies: the tab has a file, history is attached and the list is not empty.</summary>
     public bool CanClear => !_isBusy && _capture is not null && _tab.FilePath is not null && _items.Count > 0;
+
+    /// <summary>Whether the read-only diff asked for last has the same lines on both sides; its status then says what does differ.</summary>
+    internal bool LastDiffOnlyEncoding { get; set; }
 
     /// <summary>Completes when the last started list read, view or action has finished (tests).</summary>
     internal Task Idle => _idle;
@@ -231,7 +236,10 @@ public sealed class HistoryPanelViewModel : ObservableObject
         }
     }
 
-    /// <summary>"Compare with current": the selected version on the left, the tab's text now (saved or not) on the right.</summary>
+    /// <summary>
+    /// "Compare with current": the selected version on the left, the tab's text (saved or not) on the right, each change revertible.
+    /// Read-only, and <see cref="StatusText"/> says why, when the version's text must not go into the tab (<see cref="BufferComparison"/>).
+    /// </summary>
     public Task CompareWithCurrentAsync() =>
         _selected is [{ HasContent: true } item] ? Track(CompareWithCurrentCoreAsync(item)) : Task.CompletedTask;
 
@@ -279,10 +287,10 @@ public sealed class HistoryPanelViewModel : ObservableObject
     /// <summary>The page's version view opened, moved or closed (<see cref="BridgeSession"/> via the tab).</summary>
     internal void OnPageViewChanged(HistoryViewKind? kind, int changeCount, int currentChange)
     {
-        ViewStatusText = kind switch
+        _versionViewText = kind switch
         {
             null => string.Empty,
-            HistoryViewKind.Diff when changeCount == 0 => _lastDiffOnlyEncoding
+            HistoryViewKind.Diff when changeCount == 0 => LastDiffOnlyEncoding
                 ? "Comparing: the text is the same; only line endings or the encoding differ"
                 : "Comparing: no differences",
             HistoryViewKind.Diff => currentChange > 0
@@ -291,7 +299,24 @@ public sealed class HistoryPanelViewModel : ObservableObject
             HistoryViewKind.Rendered => "Showing a version, rendered and read-only",
             _ => "Showing a version as text, read-only",
         };
+        UpdateViewStatus();
     }
+
+    /// <summary>The page's comparison of an older version with the buffer opened, counted its changes or closed (via the tab, ADR 0868).</summary>
+    internal void OnComparisonChanged(bool isOpen, int? changeCount)
+    {
+        _comparisonText = (isOpen, changeCount) switch
+        {
+            (false, _) => string.Empty,
+            (true, null) => "Comparing with your text...",
+            (true, 0) => "Comparing with your text: no differences",
+            (true, { } count) => $"Comparing with your text: {count} {(count == 1 ? "change" : "changes")} (F8 for the next, Alt+Enter puts one back)",
+        };
+        UpdateViewStatus();
+    }
+
+    /// <summary>A version view covers the comparison, should both be open for a moment.</summary>
+    private void UpdateViewStatus() => ViewStatusText = _versionViewText.Length > 0 ? _versionViewText : _comparisonText;
 
     private Task Track(Task task)
     {
@@ -328,6 +353,7 @@ public sealed class HistoryPanelViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(Exclusion));
             UpdateNote();
+            _tab.ClearWhatChangedText(); // it may say that history is off
             return;
         }
 
@@ -485,14 +511,20 @@ public sealed class HistoryPanelViewModel : ObservableObject
         {
             _tab.PageLink?.CloseHistoryView();
         }
+
+        if (_tab.IsComparisonOpen)
+        {
+            _tab.PageLink?.CloseDiff();
+        }
     }
 
     // ---- showing versions ----
 
     /// <summary>A version's bytes and its text as the document's detection rules decode it (ADR 0833 "Exact bytes").</summary>
-    private sealed record LoadedVersion(byte[] Bytes, string Text, DocumentEncoding Encoding);
+    private sealed record LoadedVersion(byte[] Bytes, string Text);
 
-    private async Task<LoadedVersion?> LoadAsync(HistoryItemViewModel item)
+    /// <summary>The stored bytes of a version, or null with the reason in <see cref="StatusText"/>.</summary>
+    private async Task<byte[]?> ReadAsync(HistoryItemViewModel item)
     {
         if (_capture is not { } capture || item.Entry.Hash is not { } hash)
         {
@@ -514,15 +546,29 @@ public sealed class HistoryPanelViewModel : ObservableObject
             return null;
         }
 
-        DocumentLoadResult decoded = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
-        if (decoded is not { Status: DocumentLoadStatus.Loaded, Document: { } document })
+        return bytes;
+    }
+
+    private async Task<LoadedVersion?> LoadAsync(HistoryItemViewModel item)
+    {
+        if (await ReadAsync(item).ConfigureAwait(true) is not { } bytes)
         {
-            StatusText = "This version is not text (it looks like binary data), so it cannot be shown.";
             return null;
         }
 
-        return new LoadedVersion(bytes, document.Text, document.Encoding);
+        DocumentLoadResult decoded = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
+        if (decoded is not { Status: DocumentLoadStatus.Loaded, Document: { } document })
+        {
+            StatusText = NotTextStatus;
+            return null;
+        }
+
+        return new LoadedVersion(bytes, document.Text);
     }
+
+    private const string NotTextStatus = "This version is not text (it looks like binary data), so it cannot be shown.";
+
+    private const string NotShownStatus = "The editor could not show the comparison. Try again once the document has loaded.";
 
     private HistoryVersion Version(string text, string label) => new() { Text = text, Label = label, LanguageId = _tab.Format.LanguageId };
 
@@ -564,26 +610,33 @@ public sealed class HistoryPanelViewModel : ObservableObject
     {
         int generation = ++_viewGeneration;
         StatusText = string.Empty;
-        LoadedVersion? left = await LoadAsync(item).ConfigureAwait(true);
-        if (generation != _viewGeneration || left is null || !IsOpen)
+        byte[]? bytes = await ReadAsync(item).ConfigureAwait(true);
+        if (generation != _viewGeneration || bytes is null || !IsOpen)
         {
             return;
         }
 
-        TextDocument current = _tab.Document;
-        bool onlyEncoding = SameLines(left.Text, current.Text) && (!string.Equals(left.Text, current.Text, StringComparison.Ordinal) || !left.Encoding.Equals(current.Encoding));
-        string label = _tab.IsDirty ? "Current, not saved" : "Current";
-        await OpenDiffAsync(generation, Version(left.Text, item.Label), Version(current.Text, label), onlyEncoding).ConfigureAwait(true);
+        BufferComparisonResult result = await BufferComparison.OpenAsync(_tab, bytes, item.Label, () => generation == _viewGeneration && IsOpen).ConfigureAwait(true);
+        if (generation == _viewGeneration)
+        {
+            StatusText = result.Status switch
+            {
+                BufferComparisonStatus.Shown => result.Note,
+                BufferComparisonStatus.NotText => NotTextStatus,
+                BufferComparisonStatus.NotShown => NotShownStatus,
+                _ => string.Empty,
+            };
+        }
     }
 
     private async Task OpenDiffAsync(int generation, HistoryVersion older, HistoryVersion newer, bool onlyEncoding)
     {
-        _lastDiffOnlyEncoding = onlyEncoding;
+        LastDiffOnlyEncoding = onlyEncoding;
         if (_tab.PageLink is not { } page || await page.OpenVersionDiffAsync(older, newer, onlyEncoding, CancellationToken.None).ConfigureAwait(true) is null)
         {
             if (generation == _viewGeneration)
             {
-                StatusText = "The editor could not show the comparison. Try again once the document has loaded.";
+                StatusText = NotShownStatus;
             }
         }
     }

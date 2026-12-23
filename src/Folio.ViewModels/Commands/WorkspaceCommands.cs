@@ -303,6 +303,12 @@ internal static class WorkspaceCommands
             },
             () => Active() is not null));
 
+        // The last outside write against the buffer, at any time (folio-d64.5, ADR 0868). Enabled with any tab: when there is nothing
+        // to show, the status bar says why, which a grey menu item cannot.
+        registry.Register(new FolioCommand(CommandIds.ViewShowWhatChanged, "Show What Changed", View, null,
+            (_, _) => Active()!.ShowWhatChangedAsync(),
+            () => Active() is not null));
+
         // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
         // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.
         registry.Register(new FolioCommand(CommandIds.ViewZoomIn, "Zoom In", View, "Ctrl+Plus",

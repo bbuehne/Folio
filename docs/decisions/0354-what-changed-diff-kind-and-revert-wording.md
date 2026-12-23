@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-e33.7. Builds on ADR 0350, 0351.
+- **Amended by:** [ADR 0868](0868-revert-single-changes-from-history.md): a third kind, `history`, with the same revert wording.
 
 ## Decision
 

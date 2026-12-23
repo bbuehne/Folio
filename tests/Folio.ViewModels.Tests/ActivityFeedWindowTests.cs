@@ -493,7 +493,7 @@ public sealed class ActivityFeedShowChangesTests : IDisposable
         (WindowViewModel window, DocumentTabViewModel tab) = await OpenAsync("one\n");
         await AgentWritesAsync(window, tab, "two\n", before: "one\n");
         await AgentWritesAsync(window, tab, "three\n", before: "two\n");
-        var page = new DiffPage();
+        var page = new ComparisonPage(tab);
         tab.PageLink = page;
         window.ActiveTab = null;
         ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows);
@@ -502,13 +502,10 @@ public sealed class ActivityFeedShowChangesTests : IDisposable
 
         await row.ShowChangesCommand.ExecuteAsync(null);
 
-        (HistoryVersion left, HistoryVersion right, bool onlyEncoding) = Assert.Single(page.Diffs);
-        Assert.Equal("two\n", left.Text);
-        Assert.StartsWith("Before the outside write at ", left.Label, StringComparison.Ordinal);
-        Assert.Equal(tab.Document.Text, right.Text);
-        Assert.Equal("Current", right.Label);
-        Assert.Equal("markdown", left.LanguageId);
-        Assert.False(onlyEncoding);
+        (string text, string label) = Assert.Single(page.Comparisons); // against the live buffer, its changes can be put back (ADR 0868)
+        Assert.Equal("two\n", text);
+        Assert.StartsWith("Before the outside write at ", label, StringComparison.Ordinal);
+        Assert.Empty(page.ReadOnlyDiffs);
         Assert.Same(tab, window.ActiveTab); // put in front first
         Assert.StartsWith("Showing what the outside write at ", window.ActivityFeed.StatusText, StringComparison.Ordinal);
     }
@@ -517,13 +514,14 @@ public sealed class ActivityFeedShowChangesTests : IDisposable
     public async Task Without_the_previous_hash_the_next_older_version_is_the_left_side()
     {
         (WindowViewModel window, DocumentTabViewModel tab) = await OpenAsync("one\n");
+        tab.ApplyEdits([new Folio.Core.Documents.TextEdit(1, 1, 1, 1, "typed ")]); // the tab was not reloaded here: make the texts differ
         await AgentWritesAsync(window, tab, "two\n", before: null);
-        var page = new DiffPage();
+        var page = new ComparisonPage(tab);
         tab.PageLink = page;
 
         await Assert.Single(window.ActivityFeed.Rows).ShowChangesCommand.ExecuteAsync(null);
 
-        Assert.Equal("one\n", Assert.Single(page.Diffs).Left.Text); // the opened version
+        Assert.Equal("one\n", Assert.Single(page.Comparisons).Text); // the opened version
     }
 
     [Fact]
@@ -539,28 +537,5 @@ public sealed class ActivityFeedShowChangesTests : IDisposable
         await AgentWritesAsync(window, tab, "two\n", before: "one\n");
         await row.ShowChangesCommand.ExecuteAsync(null); // no page attached
         Assert.Equal("The editor could not show the comparison. Try again once the document has loaded.", window.ActivityFeed.StatusText);
-    }
-
-    private sealed class DiffPage : IEditorPageLink
-    {
-        public List<(HistoryVersion Left, HistoryVersion Right, bool OnlyEncoding)> Diffs { get; } = [];
-
-        public Task<HistoryViewKind?> OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken)
-        {
-            Diffs.Add((older, newer, differOnlyInEncoding));
-            return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Diff);
-        }
-
-        public Task<Folio.Core.Changes.ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<PageEditOutcome> ReplaceThroughPageAsync(PageReplacement replacement, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<HtmlExportAttempt> ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<Folio.Core.Ipc.RenderReport> RenderReportAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

@@ -8,8 +8,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ### Added
 - **The Inbox shows web addresses as links and has Copy buttons.** Under the text of a question or task, each web address is listed in full and opens in your browser when you click it or press Enter; nothing opens by itself. **Copy** puts an address, or text that Claude marked to be pasted (in backticks or a code block), on the clipboard exactly as shown. An address that could pass for another site, such as one with a name before an `@`, one cut short or one with look-alike letters, is not made a link. (folio-zsd, ADR 0844)
+- **You can undo one change an agent made and keep the rest, at any time.** Changes > **Show What Changed** compares your text with the version before the last change from outside Folio, also hours later. **Revert change** puts one place back and **Revert all** every place; Ctrl+Z undoes it, and the file changes only when you save. **Compare with current** in the History panel and **Show changes** in the Activity panel now open the same view. It is read-only, and says why, when the tab cannot be edited or Folio is not certain how to read the earlier text. (folio-d64.5, ADR 0868)
 
 ### Fixed
+- **A diff is visible in HTML and LaTeX tabs in the Rendered view.** Show changes and Show diff opened it behind the rendered page. (folio-d64.5, ADR 0868)
+- **Taking a change from a diff leaves the line endings of other lines alone.** In a file that mixes line endings, putting removed lines back could change the ending of the line above them, and Accept all or Revert all with 1,000 changes or more could change those in between. (folio-d64.5, ADR 0868)
 - **The count at the top of the Inbox is a small badge again.** It was stretched across the whole header. (folio-zsd)
 
 ## [0.10.0] - 2026-12-22

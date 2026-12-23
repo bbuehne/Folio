@@ -63,6 +63,7 @@
     <None Include="..\..\docs\screenshots\m8\tab-colors-automatic-light.png" Link="docs\screenshots\m8\tab-colors-automatic-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\docs\screenshots\m9\activity-follow-light.png" Link="docs\screenshots\m9\activity-follow-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\docs\screenshots\m9\activity-panel-light.png" Link="docs\screenshots\m9\activity-panel-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m9\history-compare-light.png" Link="docs\screenshots\m9\history-compare-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\docs\screenshots\m9\settings-keyboard-light.png" Link="docs\screenshots\m9\settings-keyboard-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -4124,3 +4124,13 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Known: the Snap tool finds elements at most eight levels deep in the shell, so the shots wait for the item, not its rows.
 - Found in review and fixed: a snippet with a character that cannot be seen (zero-width, direction mark, soft hyphen, tag) is not offered, because the shown text would not be the copied text; the count badge in the Inbox header filled the whole width and is a small badge again.
 
+
+### M9: one change can be put back from an older version, at any time (folio-d64.5, ADR 0868)
+
+- Built: diff view kind `history` (bridge `diff.open` with an optional `kind`, `diff.state` reports it; protocol version unchanged). Compare with current (History) and Show changes (Activity) open it; new command `view.showWhatChanged`, Show What Changed (Changes menu, palette, no default shortcut). The status bar says why when there is nothing to show.
+- Built: the read-only comparison stays for two stored versions, a tab that cannot be edited, text that is not certain, and versions that differ only in line endings or encoding; the reason is shown.
+- Fixed, existing: a diff in an HTML or LaTeX tab in Rendered mode was hidden; a diff opened over a version view was hidden; putting lines back could change the line ending of the line above in a mixed file; Accept or Revert all with 1000 changes or more could change those between.
+- Tests: `diffHunks.test.ts` (also 300 generated pairs), `diffHistory.spec.ts`, `a11y.spec.ts`, bridge goldens, `RevertedChangeTests`, `ShowWhatChangedTests`, `BridgeSessionDiffTests`, `HistoryPanelViewModelTests`, `ActivityFeedWindowTests`, `FocusRegionsTests`, `HtmlPreviewTests` (real window), chrome tests, one UI test.
+- Screenshots: `history-compare-*`, `what-changed-none-*` in `docs/screenshots/m9/`, light and dark, looked at.
+- Known: a line that is put back gets the document's dominant line ending, not the version's.
+- Not verified: the UI test `ShowWhatChangedTests` (written for CI, not run here); a LaTeX tab in a real window (same rule as HTML, which is tested); a screen reader; high contrast by eye.

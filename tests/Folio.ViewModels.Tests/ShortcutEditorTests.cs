@@ -232,8 +232,8 @@ public sealed class ShortcutEditorTests : IDisposable
 
         Editor.SearchText = "ctrl+shift";
         Assert.All(Editor.Rows, r => Assert.Contains("Ctrl+Shift", r.ShortcutText, StringComparison.Ordinal));
-        Editor.SearchText = "changed";
-        Assert.Equal([CommandIds.FileSave], Editor.Rows.Select(r => r.Id));
+        Editor.SearchText = "changed"; // the marker of a changed shortcut, and the name of Show What Changed
+        Assert.Equal([CommandIds.FileSave, CommandIds.ViewShowWhatChanged], Editor.Rows.Select(r => r.Id));
         Editor.SearchText = "";
         Assert.Equal(_t.App.Commands.Commands.Count, Editor.Rows.Count);
     }

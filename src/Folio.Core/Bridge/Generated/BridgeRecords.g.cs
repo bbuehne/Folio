@@ -852,7 +852,7 @@ public sealed record RenderCompletedPayload
 }
 
 /// <summary>
-/// <c>diff.open</c> (H-&gt;W request, M3, ADR 0350): show the Monaco diff editor for the open document, the text on disk (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and <c>doc.changed</c> work as usual, and accepting a change is an ordinary undoable edit that comes back as <c>doc.changed</c> (origin <c>user</c>). Opening again replaces the shown disk text. A large <c>diskText</c> is chunked like <c>doc.open</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page).
+/// <c>diff.open</c> (H-&gt;W request, M3, ADR 0350): show the Monaco diff editor for the open document, the text on disk (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and <c>doc.changed</c> work as usual, and accepting a change is an ordinary undoable edit that comes back as <c>doc.changed</c> (origin <c>user</c>). Opening again replaces the shown disk text. A large <c>diskText</c> is chunked like <c>doc.open</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page), <c>bad_request</c> (<c>kind</c> is <c>reload</c>).
 /// </summary>
 public sealed record DiffOpenPayload
 {
@@ -870,6 +870,12 @@ public sealed record DiffOpenPayload
     /// </summary>
     [JsonPropertyName("diskLabel")]
     public string? DiskLabel { get; init; }
+
+    /// <summary>
+    /// What <c>diskText</c> is (ADR 0868). Absent: <c>disk</c>. <c>history</c>: an older version from local history, with <c>diskLabel</c> naming it; the page words its actions as reverting. <c>reload</c> is the page's own view and is refused with <c>bad_request</c>.
+    /// </summary>
+    [JsonPropertyName("kind")]
+    public DiffKind? Kind { get; init; }
 }
 
 /// <summary>

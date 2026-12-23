@@ -752,6 +752,36 @@ public sealed partial class HtmlPreviewTests : IDisposable
         Assert.True(html.Session.ScriptsDisabled);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_diff_with_the_buffer_is_visible_in_Rendered_mode_and_closing_it_gives_the_page_back(bool olderVersion) => _ui.RunAsync(async () =>
+    {
+        // The diff lives in the editor page, which Rendered mode hides (ADR 0868; before, the banner's Show diff stayed invisible here).
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, TabEditor editor, HtmlPreviewView html) = await OpenRenderedAsync(shell, CopyHtmlFixture("static.html"));
+        Assert.Equal((false, true), editor.Panes);
+        string before = tab.Document.Text.Replace("<title>", "<title>Older ", StringComparison.Ordinal);
+        Assert.NotEqual(before, tab.Document.Text);
+        for (int i = 0; !editor.Session.IsDocumentOpen && i < 400; i++) await Task.Delay(50, TestContext.Current.CancellationToken); // the page behind the HTML view
+
+        Assert.True(olderVersion
+            ? await tab.PageLink!.OpenComparisonAsync(before, "14:02", TestContext.Current.CancellationToken)
+            : await tab.PageLink!.OpenDiffAsync(before, "On disk", TestContext.Current.CancellationToken));
+
+        Assert.Equal((true, false), editor.Panes);
+        shell.Panel.UpdateLayout();
+        Assert.Equal(shell.Panel.ActualWidth, shell.Panel.ColumnDefinitions[0].ActualWidth, 1.0);
+        await UntilEditorAsync(editor, "document.getElementById('folio-diff').dataset.folioDiffHunks === '1' && document.getElementById('folio-diff').offsetWidth > 0", "the diff to show its change");
+
+        tab.PageLink.CloseDiff();
+        for (int i = 0; tab.IsDiffViewOpen && i < 200; i++) await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        Assert.Equal((false, true), editor.Panes);
+        shell.Panel.UpdateLayout();
+        Assert.True(html.ActualWidth > 0);
+    });
+
     private static async Task UntilEditorAsync(TabEditor editor, string condition, string what)
     {
         long t0 = Stopwatch.GetTimestamp();

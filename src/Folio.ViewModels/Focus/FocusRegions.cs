@@ -244,7 +244,7 @@ public static class FocusRegions
         if (tab is not null)
         {
             bool html = tab.Format.HasIsolatedRenderedView;
-            bool version = tab.IsHistoryViewOpen; // a version of local history shows the page alone (ADR 0833)
+            bool version = tab.IsHistoryViewOpen || tab.IsDiffViewOpen; // a version or a diff shows the page alone (ADR 0833, 0868)
             bool pageShown = pageLive && (!html || version || tab.ViewMode != ViewMode.Rendered);
             if (pageShown)
             {

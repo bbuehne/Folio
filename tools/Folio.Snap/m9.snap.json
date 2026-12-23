@@ -42,6 +42,36 @@
       ]
     },
     {
+      // Compare with current (folio-d64.5, ADR 0868): the version at open against the text in the tab after two rewrites by another
+      // program. The buttons put single changes back into the buffer; the panel counts the changes.
+      "name": "history-compare",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.history" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Opened", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "even when skimming content.", "replaceWith": "even when skimming content, and agents should keep it short." },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Changed outside Folio", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Urgent info that", "replaceWith": "Info that" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": ", -", "timeoutSeconds": 30 },
+        { "step": "select", "id": "HistoryItem", "nameContains": "Opened", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "HistoryCompareCurrent", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "HistoryViewStatus", "nameContains": "Comparing with your text: 2 changes", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Show What Changed (ADR 0868) without an outside write: the status bar says why there is nothing to show.
+      "name": "what-changed-none",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.showWhatChanged" },
+        { "step": "waitElement", "id": "StatusWhatChanged", "nameContains": "No change from outside Folio", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
       // Settings > Files > Local history: the switch, the three limits and the Stored history card (space used, folder,
       // Clear history), after one file was opened so the space used is not zero.
       "name": "settings-local-history",

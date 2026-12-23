@@ -110,3 +110,19 @@ refactored; the macOS column is a direction to verify in the port spike, not a c
 rule (needs a per-volume query: a port task). Windows-only path text outside comparisons (`/` to `\` in `LogPrivacy` and the LaTeX
 build folder name, drive and UNC logic in `PathPolicy`, reserved device names) is untouched. `Folio.Core.TabColors.ProjectRoot`
 (ADR 0823) stays a separate root rule.
+
+**Amendment 2026-12-23 (folio-kgc.3): the Unicode form of a name on macOS.** APFS finds a file by either spelling of an accented
+letter ("é" as one character, NFC, or as "e" and an accent, NFD) and keeps the one it was created with. Checked on APFS with 20 pairs
+of names. As text the two differ, so one file could get two tabs, two histories and two sets of comments.
+
+- `PathCase.InsensitiveAnyForm` is the rule of macOS and iOS: both sides decomposed, then without case. Windows and Linux keep theirs,
+  and a test pins two keys stored on Windows.
+- A `StringComparison` cannot express it, so `PathIdentity.Comparison` and `ComparisonFor` are gone. In their place: `Equals`, `Comparer`,
+  `IsSameOrBelow`, and `Below`, which gives the part of a path below a folder. A path is never cut at the length of another one: the
+  same folder can have two lengths.
+- The path is not rewritten: it is shown, stored and opened as the disk or the user spelled it. (Rejected: composing every path where it enters
+  Core. A network volume may know only the other spelling, and one missed entrance would be a silent difference.)
+- Not followed: APFS also takes "ß" for "ss", "ﬁ" for "fi" and "ſ" for "s". Volumes that tell the forms apart (some network volumes) are compared
+  by the same rule, as case-sensitive ones are.
+- Known gap: `GitIndex.Ranges` is looked up by the exact spelling. When a folder is NFD on disk and NFC in the git index, files deleted
+  from it may be missing from the git status of that folder.

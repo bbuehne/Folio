@@ -273,7 +273,7 @@ public sealed class WorkspaceFileEnumerator
             {
                 foreach (WorkspaceEntry entry in entries)
                 {
-                    if (!entry.IsDirectory && string.Equals(entry.Name, ".gitignore", PathIdentity.Comparison))
+                    if (!entry.IsDirectory && PathIdentity.Equals(entry.Name, ".gitignore"))
                     {
                         rules = PushIfPresent(rules, Path.Combine(dirPath, entry.Name), Join(prefix, dirRelative));
                         break;

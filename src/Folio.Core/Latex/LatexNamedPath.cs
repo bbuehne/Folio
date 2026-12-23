@@ -60,5 +60,5 @@ internal static class LatexNamedPath
 
     private static bool SameRoot(string path, string folder) =>
         Path.GetPathRoot(folder) is { Length: > 0 } root
-        && string.Equals(Path.GetPathRoot(path)?.TrimEnd('\\'), root.TrimEnd('\\'), PathIdentity.Comparison);
+        && PathIdentity.Equals(Path.GetPathRoot(path)?.TrimEnd('\\'), root.TrimEnd('\\'));
 }

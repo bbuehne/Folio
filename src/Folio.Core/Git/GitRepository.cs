@@ -69,8 +69,7 @@ public sealed record GitRepository(string WorkTree, string GitDirectory, string 
             return string.Empty;
         }
 
-        string prefix = Path.EndsInDirectorySeparator(WorkTree) ? WorkTree : WorkTree + Path.DirectorySeparatorChar;
-        return full.StartsWith(prefix, PathIdentity.Comparison) ? full[prefix.Length..].Replace(Path.DirectorySeparatorChar, '/') : null;
+        return PathIdentity.Below(full, WorkTree)?.Replace(Path.DirectorySeparatorChar, '/');
     }
 
     /// <summary>

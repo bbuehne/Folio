@@ -208,7 +208,7 @@ public static partial class LinkResolver
 
         string documentRoot = Path.GetPathRoot(folder) ?? string.Empty;
         string targetRoot = Path.GetPathRoot(full) ?? string.Empty;
-        if (documentRoot.Length == 0 || !string.Equals(documentRoot, targetRoot, PathIdentity.Comparison))
+        if (documentRoot.Length == 0 || !PathIdentity.Equals(documentRoot, targetRoot))
         {
             return LinkTarget.Refuse("the link leaves the document's drive or share");
         }

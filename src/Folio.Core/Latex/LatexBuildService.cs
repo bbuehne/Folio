@@ -688,7 +688,7 @@ public sealed class LatexBuildService : ILatexBuildService
                         return;
                     }
 
-                    if (string.Equals(root.RootPath, Root.RootPath, PathIdentity.Comparison))
+                    if (PathIdentity.Equals(root.RootPath, Root.RootPath))
                     {
                         Root = root;
                         return;

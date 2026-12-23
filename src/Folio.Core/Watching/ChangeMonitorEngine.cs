@@ -31,7 +31,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private readonly ILogger _log;
 
     private readonly StringComparer _paths;
-    private readonly StringComparison _pathComparison;
+    private readonly PathCase _pathCase;
     private readonly Dictionary<string, FileEntry> _files;
     private readonly Dictionary<(string Directory, bool Recursive), FolderEntry> _folders;
     private readonly Dictionary<(string Directory, bool Recursive), WatcherSlot> _slots;
@@ -76,7 +76,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         _cancellation = cancellation;
 
         // Every path key of the monitor uses one case rule: the platform's unless the options name another (tests, ports).
-        _pathComparison = PathIdentity.ComparisonFor(options.PathCase);
+        _pathCase = options.PathCase;
         _paths = PathIdentity.ComparerFor(options.PathCase);
         _files = new(_paths);
         var slotKeys = new SlotKeyComparer(_paths);
@@ -902,7 +902,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         return _folders.Values.Where(f => Contains(f, key));
     }
 
-    private bool IsUnder(string path, string root) => PathPolicy.IsUnder(path, root, _pathComparison);
+    private bool IsUnder(string path, string root) => PathIdentity.IsSameOrBelow(path, root, _pathCase);
 
     // A recursive watch covers everything below its folder; a children-only watch only the folder's direct children.
     private bool Contains(FolderEntry folder, string key) =>
@@ -1130,9 +1130,9 @@ internal sealed class ChangeMonitorEngine : IDisposable
         var moved = new Dictionary<string, FileStat>(_paths);
         foreach ((string key, FileStat value) in folder.Snapshot)
         {
-            if (key.Length > oldKey.Length && IsUnder(key, oldKey))
+            if (PathIdentity.Below(key, oldKey, _pathCase, Path.DirectorySeparatorChar) is { } rest)
             {
-                moved[newKey + key[oldKey.Length..]] = value;
+                moved[Path.Join(newKey, rest)] = value;
             }
         }
 

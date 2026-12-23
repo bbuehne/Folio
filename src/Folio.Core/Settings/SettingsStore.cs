@@ -566,7 +566,7 @@ public sealed class SettingsStore : IDisposable
         }
     }
 
-    private bool IsSettingsFile(string? name) => string.Equals(name, _fileName, PathIdentity.Comparison);
+    private bool IsSettingsFile(string? name) => PathIdentity.Equals(name, _fileName);
 
     private void Schedule(bool resetRetries)
     {

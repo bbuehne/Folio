@@ -21,6 +21,17 @@ public sealed class IgnoreRules
     /// <summary>No rules: nothing is ignored.</summary>
     public static IgnoreRules Empty { get; } = new([]);
 
+    /// <summary>True when the full path <paramref name="path"/> names a file git reads ignore rules from: a <c>.gitignore</c>, or
+    /// <c>.git/info/exclude</c>.</summary>
+    public static bool IsIgnoreFile(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return PathIdentity.Equals(Path.GetFileName(path), ".gitignore")
+            || (PathIdentity.Equals(Path.GetFileName(path), "exclude")
+                && Path.GetDirectoryName(path) is { } info && PathIdentity.Equals(Path.GetFileName(info), "info")
+                && PathIdentity.Equals(Path.GetFileName(Path.GetDirectoryName(info)), ".git"));
+    }
+
     /// <summary>The files, shallowest (lowest precedence) first.</summary>
     public IReadOnlyList<GitIgnoreFile> Files => _files;
 
@@ -65,11 +76,9 @@ public sealed class IgnoreRules
             {
                 fromBase = path;
             }
-            else if (path.Length > file.BaseDirectory.Length
-                && path[file.BaseDirectory.Length] == '/'
-                && path.StartsWith(file.BaseDirectory, PathIdentity.Comparison))
+            else if (PathIdentity.Below(path, file.BaseDirectory, PathIdentity.PlatformCase, '/') is { } rest)
             {
-                fromBase = path[(file.BaseDirectory.Length + 1)..];
+                fromBase = rest;
             }
             else
             {

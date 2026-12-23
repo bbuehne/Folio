@@ -438,7 +438,7 @@ public sealed class RecentStore : IDisposable
     private int MaxFor(RecentKind kind) => kind == RecentKind.File ? _maxFiles : _maxFolders;
 
     private static int IndexOf(List<RecentEntry> list, string normalizedPath) =>
-        list.FindIndex(e => string.Equals(e.Path, normalizedPath, PathIdentity.Comparison));
+        list.FindIndex(e => PathIdentity.Equals(e.Path, normalizedPath));
 
     private static void Trim(List<RecentEntry> list, int maxUnpinned)
     {

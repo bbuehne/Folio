@@ -6,7 +6,7 @@ namespace Folio.Core.Recent;
 public static class RecentPath
 {
     /// <summary>
-    /// Returns the canonical form used as identity (compared with <see cref="PathIdentity.Comparison"/>, the platform's case
+    /// Returns the canonical form used as identity (compared with <see cref="PathIdentity.Comparer"/>, the platform's case
     /// rule). On Windows: forward slashes become backslashes, the <c>\\?\</c> prefix is removed from drive and UNC paths (and
     /// <c>\\?\UNC\server\share</c> becomes <c>\\server\share</c>), <c>.</c> and <c>..</c> are resolved, and trailing
     /// separators are dropped except on a root such as <c>C:\</c>. Other <c>\\?\</c> forms (for example volume GUIDs)

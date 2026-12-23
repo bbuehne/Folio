@@ -88,7 +88,7 @@ public static class DefaultApps
     {
         try
         {
-            return string.Equals(Path.GetFullPath(a.Trim('"')), Path.GetFullPath(b), PathIdentity.Comparison);
+            return PathIdentity.Equals(Path.GetFullPath(a.Trim('"')), Path.GetFullPath(b));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

@@ -146,7 +146,7 @@ public sealed partial class CommentStore
                 {
                     unreadable++;
                 }
-                else if (stored.Path is { } path && stored.Comments.Count > 0 && PathPolicy.IsUnder(path, root, PathIdentity.Comparison))
+                else if (stored.Path is { } path && stored.Comments.Count > 0 && PathIdentity.IsSameOrBelow(path, root))
                 {
                     files.Add(new CommentedFile(path, stored.Comments, stored.Revision));
                 }

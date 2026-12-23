@@ -372,7 +372,7 @@ public sealed class ProjectIdentityTests : IDisposable
     public void Comparison_FollowsThePlatformsCaseRule_InOnePlace()
     {
         Assert.Equal(
-            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? PathCase.Insensitive : PathCase.Sensitive,
+            OperatingSystem.IsWindows() ? PathCase.Insensitive : OperatingSystem.IsMacOS() ? PathCase.InsensitiveAnyForm : PathCase.Sensitive,
             PathIdentity.PlatformCase);
 
         // Windows and macOS (default APFS): case-insensitive; Linux: case-sensitive.
@@ -381,8 +381,8 @@ public sealed class ProjectIdentityTests : IDisposable
         Assert.True(PathIdentity.Equals("/home/me/Repo", "/home/me/Repo", PathCase.Sensitive));
         Assert.True(PathIdentity.Equals(null, null));
         Assert.False(PathIdentity.Equals(@"C:\a", null));
-        Assert.Equal(StringComparison.OrdinalIgnoreCase, PathIdentity.ComparisonFor(PathCase.Insensitive));
-        Assert.Equal(StringComparison.Ordinal, PathIdentity.ComparisonFor(PathCase.Sensitive));
+        Assert.Same(StringComparer.OrdinalIgnoreCase, PathIdentity.ComparerFor(PathCase.Insensitive));
+        Assert.Same(StringComparer.Ordinal, PathIdentity.ComparerFor(PathCase.Sensitive));
 
         var groups = new Dictionary<string, int>(PathIdentity.ComparerFor(PathCase.Insensitive)) { [@"C:\Repo"] = 1 };
         Assert.True(groups.ContainsKey(@"C:\REPO"));

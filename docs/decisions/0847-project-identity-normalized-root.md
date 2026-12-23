@@ -73,8 +73,8 @@ tab-color rule, where a linked worktree is its own root; it is not changed here)
 6. **Reads** share every file (`FileShare.ReadWrite | Delete`), read at most 32 KiB of `.git`/`commondir`, and never write. A relative
    input to `Find`/`TryCompute` is taken from the process's current folder.
 7. **Comparison:** `PathIdentity.PlatformCase` (insensitive on Windows, macOS, iOS; sensitive elsewhere), `PathIdentity.Equals`,
-   `Comparison`, `Comparer`, and `ComparisonFor`/`ComparerFor(PathCase)` for another platform's roots; ordinal ignore-case, no Unicode
-   normalization. `ProjectIdentity.Equals` normalizes both sides and compares by that rule. Case-sensitive macOS volumes are not told
+   `Comparer`, and `ComparerFor(PathCase)` for another platform's roots; ordinal ignore-case, on macOS and iOS also in either Unicode
+   form (ADR 0842, amendment 2026-12-23). `ProjectIdentity.Equals` normalizes both sides and compares by that rule. Case-sensitive macOS volumes are not told
    apart yet (folio-ltg.4). `Folio.Core.Recent.RecentPath.Normalize` (ADR 0059) is nearly the same text normalization (no drive
    upper-casing, Windows only): folding it in is part of folio-ltg.4.
 8. **Session bridge:** `hello.root` in protocol 3 (ADR 0840 amendment folio-ltg.15); the Inbox model exposes

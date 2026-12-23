@@ -5,6 +5,7 @@ using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.History;
+using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
 using Folio.ViewModels.History;
@@ -344,7 +345,7 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
 
     private bool IsUnderSkippedFolder(string fullPath)
     {
-        string relative = Path.GetRelativePath(_root!, fullPath);
+        string relative = RelativeToRoot(fullPath);
         string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return segments.Take(segments.Length - 1).Any(s => WorkspaceDefaults.ExcludedDirectoryNames.Contains(s, StringComparer.OrdinalIgnoreCase));
     }
@@ -366,7 +367,11 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
     }
 
     private string RelativeOf(string fullPath) =>
-        IsUnderRoot(fullPath) ? Path.GetRelativePath(_root!, fullPath) : fullPath;
+        IsUnderRoot(fullPath) ? RelativeToRoot(fullPath) : fullPath;
+
+    // For a path under the root; the two may spell a folder differently.
+    private string RelativeToRoot(string fullPath) =>
+        PathIdentity.Below(PathPolicy.Normalize(fullPath), PathPolicy.Normalize(_root!)) ?? fullPath;
 
     private void Record(string fullPath, ActivityKind kind, string? renamedFrom, DateTimeOffset time, long? size)
     {

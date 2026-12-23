@@ -66,9 +66,9 @@ public static class LogPrivacy
 
         foreach ((string variable, string root) in OwnRoots.Value)
         {
-            if (path.StartsWith(root + Path.DirectorySeparatorChar, PathIdentity.Comparison))
+            if (PathIdentity.Below(path, root) is { } rest)
             {
-                return variable + path[root.Length..];
+                return variable + Path.DirectorySeparatorChar + rest;
             }
         }
 

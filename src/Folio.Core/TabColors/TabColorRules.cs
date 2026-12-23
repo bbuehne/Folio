@@ -91,7 +91,7 @@ public static class TabColorRules
         bool bestIsFile = false;
         foreach (TabColorRule rule in rules)
         {
-            bool isFile = string.Equals(rule.Path, file, PathIdentity.Comparison);
+            bool isFile = PathIdentity.Equals(rule.Path, file);
             if (isFile)
             {
                 best = rule;
@@ -118,17 +118,12 @@ public static class TabColorRules
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(path);
-        if (path.Length <= folder.Length || !path.StartsWith(folder, PathIdentity.Comparison))
-        {
-            return false;
-        }
-
-        return folder.EndsWith(Path.DirectorySeparatorChar) || path[folder.Length] == Path.DirectorySeparatorChar;
+        return PathIdentity.Below(path, folder) is not null;
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folderOrFile"/> or inside it (both normalized).</summary>
     public static bool IsSameOrInside(string folderOrFile, string path) =>
-        string.Equals(folderOrFile, path, PathIdentity.Comparison) || Contains(folderOrFile, path);
+        PathIdentity.IsSameOrBelow(path, folderOrFile);
 
     /// <summary>The normalized form of a path used as a rule's identity, or null when it is not a usable absolute path.</summary>
     public static string? NormalizePath(string? path) => RecentPath.TryNormalize(path);

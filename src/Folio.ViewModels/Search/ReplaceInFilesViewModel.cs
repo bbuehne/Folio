@@ -673,9 +673,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
     private string RelativeOf(string fullPath)
     {
         string? root = _host.Root;
-        return root is not null && fullPath.StartsWith(root, PathIdentity.Comparison)
-            ? Path.GetRelativePath(root, fullPath).Replace('\\', '/')
-            : fullPath;
+        return root is not null && PathIdentity.Below(fullPath, root) is { } relative ? relative.Replace('\\', '/') : fullPath;
     }
 
     private void Reset()

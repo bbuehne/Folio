@@ -694,7 +694,7 @@ public sealed class GitReader
         }
 
         private static bool IsBelow(string path, string folder) =>
-            path.Length > folder.Length && path[folder.Length] == '/' && path.StartsWith(folder, PathIdentity.Comparison);
+            PathIdentity.Below(path, folder, PathIdentity.PlatformCase, '/') is not null;
 
         private GitFileStatus? StatusOf(GitIndex index, GitIndexEntry entry, StagedChanges staged, FileEntry? file, GitPathRules rules, ref long budget)
         {

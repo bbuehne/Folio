@@ -59,7 +59,7 @@ public sealed class WorkspaceTreeLister
     private readonly IWorkspaceFileSystem _fileSystem;
     private readonly WorkspaceFileEnumerator _enumerator;
     private readonly Lock _gate = new();
-    private readonly StringComparison _pathComparison;
+    private readonly PathCase _pathCase;
     private readonly Dictionary<string, FolderRules> _rulesByFolder;
     private (IgnoreRules Rules, string Prefix)? _ancestor;
 
@@ -73,7 +73,7 @@ public sealed class WorkspaceTreeLister
         _fileSystem = fileSystem ?? PhysicalWorkspaceFileSystem.Instance;
         _enumerator = new WorkspaceFileEnumerator(_fileSystem);
         PathCase rule = pathCase ?? PathIdentity.PlatformCase;
-        _pathComparison = PathIdentity.ComparisonFor(rule);
+        _pathCase = rule;
         _rulesByFolder = new(PathIdentity.ComparerFor(rule));
     }
 
@@ -212,15 +212,12 @@ public sealed class WorkspaceTreeLister
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
-        if (string.Equals(full, Root, _pathComparison))
+        if (PathIdentity.Equals(full, Root, _pathCase))
         {
             return string.Empty;
         }
 
-        string rootWithSeparator = Root.EndsWith(Path.DirectorySeparatorChar) ? Root : Root + Path.DirectorySeparatorChar;
-        return full.StartsWith(rootWithSeparator, _pathComparison)
-            ? full[rootWithSeparator.Length..].Replace(Path.DirectorySeparatorChar, '/')
-            : null;
+        return PathIdentity.Below(full, Root, _pathCase, Path.DirectorySeparatorChar)?.Replace(Path.DirectorySeparatorChar, '/');
     }
 
     private static bool IsUnderExcludedName(string relativeFolder, HashSet<string> excludedNames) =>

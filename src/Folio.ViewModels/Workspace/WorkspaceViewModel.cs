@@ -286,7 +286,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         string[] segments = relative.Split('/');
         for (int i = 0; i < segments.Length; i++)
         {
-            found = level.FirstOrDefault(item => item.IsEntry && string.Equals(item.Name, segments[i], PathIdentity.Comparison));
+            found = level.FirstOrDefault(item => item.IsEntry && PathIdentity.Equals(item.Name, segments[i]));
             if (found is null)
             {
                 return null;
@@ -498,7 +498,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             return;
         }
 
-        bool rules = IsIgnoreFile(change.Path) || (change.OldPath is { } old && IsIgnoreFile(old));
+        bool rules = IgnoreRules.IsIgnoreFile(change.Path) || (change.OldPath is { } old && IgnoreRules.IsIgnoreFile(old));
         // Quick Open's index leaves the skipped folders out, so a children-only event (folio-y2u.10) does not touch it.
         if (!change.ChildrenOnly)
         {
@@ -589,10 +589,6 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         done.SetResult();
         return done;
     }
-
-    private static bool IsIgnoreFile(string path) =>
-        string.Equals(Path.GetFileName(path), ".gitignore", PathIdentity.Comparison)
-        || path.EndsWith(Path.Combine(".git", "info", "exclude"), PathIdentity.Comparison);
 
     // The workspace watch does not descend into the default skipped folders (node_modules, .git, bin, obj), which can be huge and
     // busy (ADR 0523); an expanded one gets a children-only watch instead (SyncChildWatches, folio-y2u.10). The folder itself is
@@ -786,7 +782,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         WorkspaceItemViewModel? node = null;
         foreach (string segment in relative.Split('/'))
         {
-            node = level.FirstOrDefault(i => i.IsFolder && string.Equals(i.Name, segment, PathIdentity.Comparison));
+            node = level.FirstOrDefault(i => i.IsFolder && PathIdentity.Equals(i.Name, segment));
             if (node is not { IsLoaded: true })
             {
                 return; // Not listed yet: it is listed fresh when expanded.

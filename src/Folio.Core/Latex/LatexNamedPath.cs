@@ -7,6 +7,7 @@ namespace Folio.Core.Latex;
 /// Resolves a path that a LaTeX document, or the output of its compile, names (ADR 0202, addendum 2026-12-21). Such a path may be on a
 /// local drive, or on the same drive or share as the document. Any other network place (a UNC path, a mapped drive) and every
 /// device form (<c>\\?\</c>, <c>\\.\</c>) is refused from its text alone: Folio asks neither the file system nor the network about it.
+/// On macOS that is every place of <see cref="MacPlaces"/> the document is not in itself.
 /// </summary>
 internal static class LatexNamedPath
 {
@@ -30,7 +31,9 @@ internal static class LatexNamedPath
         {
             string full = Path.GetFullPath(name, folder);
             // A device name (NUL) becomes \\.\NUL.
-            refused = OperatingSystem.IsWindows() && full.StartsWith(@"\\", StringComparison.Ordinal) && !SameRoot(full, folder);
+            refused = OperatingSystem.IsWindows()
+                ? full.StartsWith(@"\\", StringComparison.Ordinal) && !SameRoot(full, folder)
+                : MacPlaces.IsElsewhere(full, folder);
             return refused ? null : full;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)

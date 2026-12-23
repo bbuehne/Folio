@@ -52,7 +52,7 @@ public sealed record LinkTarget(LinkTargetKind Kind, Uri? Uri = null, string? Pa
 /// shell. Nothing else ever reaches the shell (no <c>file:</c>, no custom protocols, no executables).</item>
 /// <item>A relative path (with optional <c>?query</c>, dropped, and <c>#fragment</c>): resolved against the document's
 /// folder and opened in Folio. It may climb out of the folder (<c>../other.md</c> is a normal link between notes),
-/// but must stay on the document's drive or share.</item>
+/// but must stay on the document's drive or share, and on a Mac out of the places of <see cref="MacPlaces"/>.</item>
 /// <item>Refused: everything else, including root-absolute (<c>/x</c>), drive (<c>C:\x</c>, <c>C:x</c>), UNC
 /// (<c>\\server</c>, <c>//server</c>) and device paths, NUL and control characters, alternate data streams
 /// (<c>a.md:stream</c>), and every relative link of an untitled document (it has no folder).</item>
@@ -211,6 +211,12 @@ public static partial class LinkResolver
         if (documentRoot.Length == 0 || !string.Equals(documentRoot, targetRoot, PathIdentity.Comparison))
         {
             return LinkTarget.Refuse("the link leaves the document's drive or share");
+        }
+
+        // On a Mac every path has the root "/".
+        if (!OperatingSystem.IsWindows() && MacPlaces.IsElsewhere(full, folder))
+        {
+            return LinkTarget.Refuse("the link leads to a device or another computer");
         }
 
         if (full.EndsWith(Path.DirectorySeparatorChar) || full.EndsWith('.') || full.EndsWith(' '))

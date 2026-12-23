@@ -10,12 +10,12 @@ namespace Folio.Core.Tests.Mcp;
 /// <summary>The folio mcp tools against a fake Folio (ADR 0710, 0712): arguments are untrusted, results and errors have one shape.</summary>
 public sealed class FolioMcpToolsTests
 {
-    private const string Notes = @"C:\docs\notes.md";
+    private static readonly string Notes = SamplePaths.Notes;
 
     private readonly FakeDisplay _display = new();
     private readonly ConcurrentQueue<string> _existsChecks = new();
     private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase) { Notes };
-    private readonly HashSet<string> _folders = new(StringComparer.OrdinalIgnoreCase) { @"C:\docs" };
+    private readonly HashSet<string> _folders = new(StringComparer.OrdinalIgnoreCase) { SamplePaths.Folder };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,7 +33,7 @@ public sealed class FolioMcpToolsTests
         });
 
     private Task<CallToolResult> CallAsync(string name, string arguments = "{}") =>
-        Tools.CallAsync(name, JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(arguments), Ct);
+        Tools.CallAsync(name, JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(SamplePaths.Arguments(arguments)), Ct);
 
     private static JsonElement Structured(CallToolResult result)
     {
@@ -119,6 +119,8 @@ public sealed class FolioMcpToolsTests
     [InlineData("""{"path":"..\\..\\notes.md"}""")]
     [InlineData("""{"path":"\\\\attacker\\share\\notes.md"}""")]
     [InlineData("""{"path":"//attacker/share/notes.md"}""")]
+    [InlineData("""{"path":"/net/attacker/notes.md"}""")]
+    [InlineData("""{"path":"/dev/tty"}""")]
     [InlineData("""{"path":"\\\\?\\C:\\docs\\notes.md"}""")]
     [InlineData("""{"path":"C:\\docs\\notes.md:hidden"}""")]
     [InlineData("""{"path":"C:\\docs\\*.md"}""")]
@@ -311,7 +313,7 @@ public sealed class FolioMcpToolsTests
         var tools = Tools;
 
         CallToolResult result = await tools.CallAsync(
-            "screenshot", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"path":"C:/docs/sub/../notes.md","view":"rendered"}"""), "claude-code 2.1", Ct);
+            "screenshot", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(SamplePaths.Arguments("""{"path":"C:/docs/sub/../notes.md","view":"rendered"}""")), "claude-code 2.1", Ct);
 
         Assert.NotEqual(true, result.IsError);
         DisplayScreenshotCommand command = Assert.Single(_display.Screenshots);

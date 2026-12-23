@@ -39,7 +39,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await _server!.DisposeAsync();
 
-    private static string Request(string type, string payload) => $$"""{"v":1,"type":"{{type}}","payload":{{payload}}}""";
+    private static string Request(string type, string payload) => $$"""{"v":1,"type":"{{type}}","payload":{{SamplePaths.Arguments(payload)}}}""";
 
     private async Task<string> RawErrorCodeAsync(string json)
     {
@@ -62,10 +62,10 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
         _display.Opened = new DisplayOpened(FakeDisplay.Tab, true, RenderWaitOutcome.TimedOut);
 
         DisplayOpened opened = await Client.OpenAsync(
-            new DisplayOpenCommand(@"C:\docs\sub\..\notes.md", 42, DisplayViewMode.Split, TimeSpan.FromMilliseconds(1500)), Ct);
+            new DisplayOpenCommand(Path.Combine(SamplePaths.Folder, "sub", "..", "notes.md"), 42, DisplayViewMode.Split, TimeSpan.FromMilliseconds(1500)), Ct);
 
         DisplayOpenCommand received = Assert.Single(_display.Opens);
-        Assert.Equal(new DisplayOpenCommand(@"C:\docs\notes.md", 42, DisplayViewMode.Split, TimeSpan.FromMilliseconds(1500)), received);
+        Assert.Equal(new DisplayOpenCommand(SamplePaths.Notes, 42, DisplayViewMode.Split, TimeSpan.FromMilliseconds(1500)), received);
         Assert.True(opened.AlreadyOpen);
         Assert.Equal(RenderWaitOutcome.TimedOut, opened.RenderWait);
         AssertTab(FakeDisplay.Tab, opened.Tab);
@@ -91,9 +91,9 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     [Fact]
     public async Task RenderReport_RoundTripsTheProblems()
     {
-        DisplayRenderReport result = await Client.RenderReportAsync(@"C:\docs\notes.md", TimeSpan.FromSeconds(3), Ct);
+        DisplayRenderReport result = await Client.RenderReportAsync(SamplePaths.Notes, TimeSpan.FromSeconds(3), Ct);
 
-        Assert.Equal((@"C:\docs\notes.md", TimeSpan.FromSeconds(3)), Assert.Single(_display.Reports));
+        Assert.Equal((SamplePaths.Notes, TimeSpan.FromSeconds(3)), Assert.Single(_display.Reports));
         Assert.Equal(RenderWaitOutcome.Complete, result.RenderWait);
         Assert.Equal("complete", result.Report.State);
         Assert.Equal(4, result.Report.Version);
@@ -110,7 +110,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
             [.. Enumerable.Range(1, DisplayProtocol.MaxProblems + 5).Select(i => new RenderProblem("math", i, longText, longText))],
             2, null);
 
-        DisplayRenderReport result = await Client.RenderReportAsync(@"C:\docs\notes.md", TimeSpan.Zero, Ct);
+        DisplayRenderReport result = await Client.RenderReportAsync(SamplePaths.Notes, TimeSpan.Zero, Ct);
 
         Assert.Equal(DisplayProtocol.MaxProblems, result.Report.Problems.Count);
         Assert.Equal(7, result.Report.ProblemsOmitted);
@@ -123,7 +123,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     {
         _display.ReportWait = RenderWaitOutcome.NotWaited;
 
-        DisplayRenderReport result = await Client.RenderReportAsync(@"C:\docs\notes.md", TimeSpan.Zero, Ct);
+        DisplayRenderReport result = await Client.RenderReportAsync(SamplePaths.Notes, TimeSpan.Zero, Ct);
 
         Assert.Equal(RenderWaitOutcome.NotWaited, result.RenderWait);
     }
@@ -131,11 +131,11 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     [Fact]
     public async Task Close_And_Reveal_RoundTrip()
     {
-        await Client.CloseAsync(@"C:\docs\notes.md", Ct);
-        DisplayTab tab = await Client.RevealAsync(@"C:\docs\notes.md", 9, Ct);
+        await Client.CloseAsync(SamplePaths.Notes, Ct);
+        DisplayTab tab = await Client.RevealAsync(SamplePaths.Notes, 9, Ct);
 
-        Assert.Equal(@"C:\docs\notes.md", Assert.Single(_display.Closes));
-        Assert.Equal((@"C:\docs\notes.md", 9), Assert.Single(_display.Reveals));
+        Assert.Equal(SamplePaths.Notes, Assert.Single(_display.Closes));
+        Assert.Equal((SamplePaths.Notes, 9), Assert.Single(_display.Reveals));
         AssertTab(FakeDisplay.Tab, tab);
     }
 
@@ -148,7 +148,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     {
         _display.Failure = new DisplayException(code, "It was left open.");
 
-        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(() => Client.CloseAsync(@"C:\docs\notes.md", Ct));
+        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(() => Client.CloseAsync(SamplePaths.Notes, Ct));
 
         Assert.Equal(code, ex.Code);
         Assert.Equal("It was left open.", ex.RemoteMessage);
@@ -160,11 +160,11 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     {
         byte[] png = FakeDisplay.OnePixelPng;
         _display.Shot = new DisplayScreenshot(FakeDisplay.Tab, png, 1, 1, 3000, 3000);
-        var command = new DisplayScreenshotCommand(@"C:\docs\sub\..\notes.md", null, DisplayViewMode.Split, "0123456789abcdef0123456789abcdef", "claude-code 2.1");
+        var command = new DisplayScreenshotCommand(Path.Combine(SamplePaths.Folder, "sub", "..", "notes.md"), null, DisplayViewMode.Split, "0123456789abcdef0123456789abcdef", "claude-code 2.1");
 
         DisplayScreenshot shot = await Client.ScreenshotAsync(command, Ct);
 
-        Assert.Equal(command with { Path = @"C:\docs\notes.md" }, Assert.Single(_display.Screenshots));
+        Assert.Equal(command with { Path = SamplePaths.Notes }, Assert.Single(_display.Screenshots));
         Assert.Equal(png, shot.Png);
         Assert.Equal((1, 1, 3000, 3000), (shot.Width, shot.Height, shot.CapturedWidth, shot.CapturedHeight));
         AssertTab(FakeDisplay.Tab, shot.Tab);

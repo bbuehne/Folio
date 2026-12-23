@@ -279,6 +279,8 @@ public sealed class DocumentTabViewModelTests
     [InlineData("a.HTML", true)]
     [InlineData("a.tex", true)] // the compiled PDF (ADR 0201, 0203); ADR 0200 had made LaTeX text-only
     [InlineData("a.csv", true)]
+    [InlineData("a.log", true)]
+    [InlineData("a.JSONL", true)]
     [InlineData("a.txt", false)]
     [InlineData("a.json", false)]
     [InlineData("a.unknownext", false)]

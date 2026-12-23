@@ -276,7 +276,7 @@ internal static class WorkspaceCommands
             },
             () => Active() is { CanHoldUpdates: true }));
 
-        // Follow end (folio-a0n.3, ADR 0846): a per-tab toggle, on by default for .log files. No gesture, like the watch modes.
+        // Follow end (folio-a0n.3, ADR 0846): a per-tab toggle, on by default for logs. No gesture, like the watch modes.
         registry.Register(new FolioCommand(CommandIds.ViewFollowEnd, "Follow End", View, null,
             (_, _) =>
             {

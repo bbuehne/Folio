@@ -200,4 +200,26 @@ public class PreviewTests
         // Sorting is a view operation: showing and using the table never writes the file.
         Assert.Equal(before, File.ReadAllBytes(file));
     }
+
+    /// <summary>A .log tab opens as rows (folio-d64.8, ADR 0874), and a line another program adds becomes a row without a reload by hand.</summary>
+    [Fact]
+    public void A_log_opens_as_rows_and_shows_a_line_that_is_added()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("workspace", "server.log");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "server.log");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Filter the log");
+
+        File.AppendAllText(file, "smoketest-added-line" + Environment.NewLine);
+        byte[] after = File.ReadAllBytes(file);
+        AutomationElement added = FolioApp.WaitForPageElementText(host, "folio-preview", "smoketest-added-line");
+        Assert.False(added.IsOffscreen); // Follow end is on for logs: the end is in view
+
+        Assert.Equal(after, File.ReadAllBytes(file)); // Folio itself wrote nothing
+    }
 }

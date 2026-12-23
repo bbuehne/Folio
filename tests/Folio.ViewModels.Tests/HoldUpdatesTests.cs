@@ -448,6 +448,29 @@ public sealed class HoldUpdatesTests : IDisposable
         Assert.NotNull(tab.ExternalChange.AppendBase); // the log is followed cheaply again
     }
 
+    /// <summary>The log view shows what the tab's text holds (ADR 0874), so a held text is a held view: no added line reaches it.</summary>
+    [Theory]
+    [InlineData("run.log")]
+    [InlineData("run.jsonl")]
+    public async Task A_followed_log_gets_no_new_lines_on_hold_and_all_of_them_at_once_after_it(string name)
+    {
+        DocumentTabViewModel tab = await OpenAsync(name, "a\n");
+        Assert.Equal(Documents.ViewMode.Rendered, tab.ViewMode);
+        Assert.True(tab.FollowEnd);
+        var causes = new List<DocumentChangeCause>();
+        tab.DocumentChanged += (_, e) => causes.Add(e.Cause);
+
+        await WriteAsync(tab, "a\nb\n");
+        await WriteAsync(tab, "a\nb\nc\n");
+        Assert.Empty(causes);
+        Assert.Equal("a\n", tab.Document.Text);
+
+        tab.SetHold(false);
+        Assert.Equal([DocumentChangeCause.ExternalReload], causes);
+        Assert.Equal("a\nb\nc\n", tab.Document.Text);
+        Assert.True(tab.FollowEnd);
+    }
+
     [Fact]
     public async Task Show_What_Changed_compares_with_the_waiting_version_and_loads_nothing()
     {

@@ -51,7 +51,7 @@ public sealed record FollowSwitchedEventArgs(DocumentTabViewModel Tab, string Pa
 /// <para>While the window's shown tab is on hold (ADR 0872) the user is reading it: nothing is switched to, and a write that came
 /// meanwhile is dropped, so ending the hold shows that tab's own newest text and not another file.</para>
 /// <para>Files open in another window are not switched to (that window's selection is the user's there). A file that is not open is
-/// opened only when Folio knows its format (<see cref="FormatInfo.IsKnownExtension"/>), so an agent's build output or images never
+/// opened only when Folio knows its format (<see cref="FormatInfo.IsKnownExtension"/>) and it is not a log, so an agent's build output, logs or images never
 /// open tabs. UI thread only; the timer's callback is posted through <see cref="IUiDispatcher"/>.</para>
 /// </remarks>
 public sealed class FollowModeViewModel : ObservableObject, IDisposable
@@ -237,9 +237,9 @@ public sealed class FollowModeViewModel : ObservableObject, IDisposable
 
         if (tab is null)
         {
-            if (!FormatInfo.IsKnownExtension(Path.GetFileName(target)))
+            if (!FormatInfo.IsKnownExtension(Path.GetFileName(target)) || FormatInfo.FromPath(target).Kind == FormatKind.Log)
             {
-                return;
+                return; // a log is written all the time, and nobody asked to read it (ADR 0874)
             }
 
             _switching = true;

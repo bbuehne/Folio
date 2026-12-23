@@ -544,9 +544,18 @@ public sealed class CommandTests
         Assert.Equal(FormatKind.Html, FormatInfo.FromPath("a.htm").Kind);
         Assert.Equal(FormatKind.LaTeX, FormatInfo.FromPath("paper.tex").Kind);
         Assert.Equal("tsv", FormatInfo.FromPath("a.tsv").LanguageId);
+        Assert.Equal((FormatKind.Log, "log", ".log"), Log("run.LOG"));
+        Assert.Equal((FormatKind.Log, "jsonl", ".jsonl"), Log("run.jsonl"));
+        Assert.Equal((FormatKind.Log, "jsonl", ".jsonl"), Log("run.ndjson"));
         Assert.Equal(FormatKind.Text, FormatInfo.FromPath("a.weird").Kind);
         Assert.Equal(FormatKind.Text, FormatInfo.FromPath(null).Kind);
         Assert.Equal(".md", FormatInfo.Untitled.DefaultExtension);
+
+        static (FormatKind Kind, string Language, string Extension) Log(string name)
+        {
+            FormatInfo info = FormatInfo.FromPath(name);
+            return (info.Kind, info.LanguageId, info.DefaultExtension);
+        }
     }
 
     // ---- Format Markdown Table (folio-7aq.15, ADR 0243) ----

@@ -21,6 +21,7 @@ public sealed class LiveTextGuardTests
     [
         "Controls/DefaultAppBanner",
         "Controls/ExternalChangeBanner",
+        "Controls/OpenRequestBar",
         "Controls/RecoveryBanner",
         "Controls/ScreenshotPermissionBar",
         "Controls/SessionPermissionBar",

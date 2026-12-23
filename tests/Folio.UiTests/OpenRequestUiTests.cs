@@ -32,9 +32,10 @@ public class OpenRequestUiTests
         using FolioApp app = FolioApp.Launch(workspace.Args(first));
         Window window = app.WaitForWindow();
         FolioApp.WaitForTabs(window, "first.md");
-        Assert.Null(FolioApp.TryRegion(window, "OpenRequestBar"));
+        Assert.False(IsBarShown(window)); // a hidden bar stays in the tree, marked off screen
 
         Assert.Equal((ExitCodes.Success, "file.asked"), await AskAsync(workspace, project, "one.md"));
+        Assert.True(Retry.WhileFalse(() => IsBarShown(window), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Success, "the question must appear");
         AutomationElement bar = FolioApp.WaitForRegion(window, "OpenRequestBar");
         Assert.Contains("one.md", bar.Name, StringComparison.Ordinal);
         Assert.Contains("Test program", bar.Name, StringComparison.Ordinal);
@@ -44,7 +45,7 @@ public class OpenRequestUiTests
         // The opening buttons are off for a moment after the question appears.
         FolioApp.WaitForElement(bar, "OpenRequest_AllowFolder", e => e.IsEnabled).Patterns.Invoke.Pattern.Invoke();
         FolioApp.WaitForTabs(window, "first.md", "one.md");
-        Assert.True(Retry.WhileNotNull(() => FolioApp.TryRegion(window, "OpenRequestBar"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Success, "the question must go after the answer");
+        Assert.True(Retry.WhileTrue(() => IsBarShown(window), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Success, "the question must go after the answer");
         using (JsonDocument settings = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SettingsFile, Ct)))
         {
             JsonElement folder = Assert.Single(settings.RootElement.GetProperty("connections").GetProperty("openRequestFolders").EnumerateArray());
@@ -55,10 +56,12 @@ public class OpenRequestUiTests
         await Task.Delay(TimeSpan.FromSeconds(1.2), Ct);
         Assert.Equal((ExitCodes.Success, "file.asked"), await AskAsync(workspace, project, "two.md"));
         FolioApp.WaitForTabs(window, "first.md", "one.md", "two.md");
-        Assert.Null(FolioApp.TryRegion(window, "OpenRequestBar"));
+        Assert.False(IsBarShown(window));
         Assert.Equal("one\n", await File.ReadAllTextAsync(Path.Combine(project, "one.md"), Ct));
         Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
     }
+
+    private static bool IsBarShown(Window window) => FolioApp.HasVisibleChild(window, "OpenRequestBar");
 
     private static async Task<(int ExitCode, string? Type)> AskAsync(TestWorkspace workspace, string project, string path)
     {

@@ -55,7 +55,7 @@ public static class LogPrivacy
 
     /// <summary>
     /// One of Folio's own folders or files with the user's folder replaced by its variable
-    /// (<c>%LOCALAPPDATA%\Folio\Logs</c>); the hash of the path when it is anywhere else. Never for a user's document.
+    /// (<c>%LOCALAPPDATA%\Folio\Logs</c>, on macOS <c>~/Library/Logs/Folio</c>); the hash of the path when it is anywhere else. Never for a user's document.
     /// </summary>
     public static string OwnPath(string? path)
     {
@@ -84,6 +84,14 @@ public static class LogPrivacy
 
     private static readonly Lazy<(string Variable, string Root)[]> OwnRoots = new(static () =>
     {
+        if (AppPaths.MacLibrary(Environment.GetFolderPath) is { } library)
+        {
+            return
+            [
+                .. new[] { "Application Support", "Logs", "Caches" }.Select(folder => ($"~/Library/{folder}/Folio", Path.Combine(library, folder, "Folio"))),
+            ];
+        }
+
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         return

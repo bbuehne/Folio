@@ -346,7 +346,7 @@ public sealed class SaveOverNewerVersionTests : IDisposable
     [Fact]
     public async Task A_version_written_before_an_in_place_write_stays_on_disk_and_the_save_asks()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses mklink /H.");
+        Assert.SkipUnless(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), "Folio reads hard links on Windows and macOS only.");
         DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
         HardLink(_t.Temp.File("docs/link.md"), tab.FilePath!);
         Type(tab, "mine ");
@@ -365,7 +365,7 @@ public sealed class SaveOverNewerVersionTests : IDisposable
     [Fact]
     public async Task Autosave_in_place_over_a_version_written_after_the_check_skips()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses mklink /H.");
+        Assert.SkipUnless(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), "Folio reads hard links on Windows and macOS only.");
         DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
         HardLink(_t.Temp.File("docs/link.md"), tab.FilePath!);
         Type(tab, "mine ");
@@ -426,7 +426,12 @@ public sealed class SaveOverNewerVersionTests : IDisposable
 
     private static void HardLink(string link, string target)
     {
-        using Process p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{target}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        ProcessStartInfo start = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{target}\"")
+            : new ProcessStartInfo("/bin/ln", [target, link]);
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        using Process p = Process.Start(start)!;
         p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         Assert.True(File.Exists(link));

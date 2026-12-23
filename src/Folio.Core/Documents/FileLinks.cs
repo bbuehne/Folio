@@ -9,18 +9,23 @@ namespace Folio.Core.Documents;
 internal static partial class FileLinks
 {
     /// <summary>
-    /// Number of hard links (names) the file has, or 1 when it cannot be determined (non-Windows,
+    /// Number of hard links (names) the file has, or 1 when it cannot be determined (neither Windows nor macOS,
     /// or the file cannot be opened for reading). Opens the file with full sharing and closes it at once.
     /// </summary>
     public static int GetLinkCount(string path)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !MacFileSystem.IsSupported)
         {
             return 1;
         }
 
         try
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                return MacFileSystem.GetLinkCount(path);
+            }
+
             using SafeFileHandle handle = File.OpenHandle(
                 path, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
             return GetLinkCountWindows(handle);
@@ -33,18 +38,24 @@ internal static partial class FileLinks
 
     /// <summary>
     /// The file's identity (volume serial number and file index): two paths with the same identity are the same file, whatever
-    /// names, hard links or 8.3 aliases lead to it. False when it cannot be determined (non-Windows, cannot be opened).
+    /// names, hard links or 8.3 aliases lead to it. False when it cannot be determined (neither Windows nor macOS, cannot be opened).
     /// </summary>
     public static bool TryGetIdentity(string path, out (uint Volume, ulong Index) identity)
     {
         identity = default;
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !MacFileSystem.IsSupported)
         {
             return false;
         }
 
         try
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                identity = MacFileSystem.GetIdentity(path);
+                return true;
+            }
+
             using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
             if (!GetFileInformationByHandle(handle, out ByHandleFileInformation info))
             {

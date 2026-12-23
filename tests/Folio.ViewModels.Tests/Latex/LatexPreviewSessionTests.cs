@@ -25,6 +25,9 @@ namespace Folio.ViewModels.Tests.Latex;
 /// </summary>
 public sealed class LatexPreviewSessionTests : IDisposable
 {
+    /// <summary>The real pin with a fixed size: the pinned download is a different one on macOS, and the texts below show its size.</summary>
+    private static readonly TectonicRelease TestRelease = TectonicRelease.Pinned with { Size = 21_060_223 };
+
     private readonly TempDir _dir = new();
     private readonly FakeDialogs _dialogs = new();
     private readonly FakeDispatcher _dispatcher = new();
@@ -290,11 +293,11 @@ public sealed class LatexPreviewSessionTests : IDisposable
         await _tectonic.CalledAsync(1);
         Assert.Equal("LaTeX: downloading Tectonic…", tab.LatexStatusDisplay);
 
-        _tectonic.Report(new TectonicInstallProgress(TectonicInstallPhase.Downloading, 10_500_000, TectonicRelease.Pinned.Size));
+        _tectonic.Report(new TectonicInstallProgress(TectonicInstallPhase.Downloading, 10_500_000, TestRelease.Size));
         Assert.Equal("Downloading Tectonic: 10.5 MB of 21.1 MB", Engine.ProgressText);
         Assert.Equal("Downloading Tectonic: 10.5 MB of 21.1 MB", session.StatusText);
         Assert.InRange(Engine.ProgressFraction, 0.49, 0.51);
-        _tectonic.Report(new TectonicInstallProgress(TectonicInstallPhase.Verifying, TectonicRelease.Pinned.Size, TectonicRelease.Pinned.Size));
+        _tectonic.Report(new TectonicInstallProgress(TectonicInstallPhase.Verifying, TestRelease.Size, TestRelease.Size));
         Assert.Equal("Checking the download…", session.StatusText);
 
         _tectonic.Finish();
@@ -898,7 +901,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
         private TaskCompletionSource<string>? _install;
         private IProgress<TectonicInstallProgress>? _progress;
 
-        public TectonicRelease Release => TectonicRelease.Pinned;
+        public TectonicRelease Release => TestRelease;
 
         public bool Installed { get; set; }
 

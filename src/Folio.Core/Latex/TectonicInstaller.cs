@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using Folio.Core.Logging;
@@ -16,7 +17,7 @@ public interface ITectonicProvider
     bool IsInstalled { get; }
 
     /// <summary>
-    /// Returns the full path of <c>tectonic.exe</c>, downloading and verifying the pinned release first when it is not
+    /// Returns the full path of the Tectonic executable, downloading and verifying the pinned release first when it is not
     /// installed. One download at a time across windows and Folio processes; a caller that waited for another's download
     /// gets the result without downloading again.
     /// </summary>
@@ -39,7 +40,7 @@ public enum TectonicInstallPhase
     /// <summary>Checking size and SHA-256.</summary>
     Verifying,
 
-    /// <summary>Unpacking the verified zip.</summary>
+    /// <summary>Unpacking the verified archive.</summary>
     Extracting,
 
     /// <summary>Installed and ready.</summary>
@@ -209,7 +210,7 @@ public sealed class TectonicInstaller : ITectonicProvider
     private async Task InstallAsync(IProgress<TectonicInstallProgress>? progress, CancellationToken cancellationToken)
     {
         string token = Guid.NewGuid().ToString("N")[..12];
-        string download = Path.Combine(_layout.BinDirectory, $"{Release.Version}.download-{token}.zip");
+        string download = Path.Combine(_layout.BinDirectory, $"{Release.Version}.download-{token}{(Release.IsTarGz ? ".tar.gz" : ".zip")}");
         string extract = Path.Combine(_layout.BinDirectory, $"{Release.Version}.extract-{token}");
         string target = _layout.VersionDirectory(Release);
         long started = _time.GetTimestamp();
@@ -326,24 +327,63 @@ public sealed class TectonicInstaller : ITectonicProvider
         }
     }
 
-    /// <summary>Extracts only the executable from the verified zip into a new folder.</summary>
-    private void Extract(string zipPath, string folder)
+    /// <summary>Extracts only the executable from the verified archive into a new folder.</summary>
+    private void Extract(string archivePath, string folder)
     {
         Directory.CreateDirectory(folder);
-        using var stream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        using var stream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        string executable = Path.Combine(folder, Release.ExecutableName);
+        if (Release.IsTarGz)
+        {
+            ExtractFromTarGz(stream, executable);
+            return;
+        }
+
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, Release.ExecutableName, StringComparison.OrdinalIgnoreCase))
-            ?? throw new TectonicInstallException(
-                $"The LaTeX engine download (Tectonic {Release.Version}) passed its checks but does not contain {Release.ExecutableName}.");
-        entry.ExtractToFile(Path.Combine(folder, Release.ExecutableName), overwrite: false);
+            ?? throw ExecutableMissing();
+        entry.ExtractToFile(executable, overwrite: false);
     }
+
+    private void ExtractFromTarGz(Stream archive, string executable)
+    {
+        using var gzip = new GZipStream(archive, CompressionMode.Decompress);
+        using var tar = new TarReader(gzip);
+        while (tar.GetNextEntry() is { } entry)
+        {
+            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                || entry.DataStream is not { } content
+                || !string.Equals(entry.Name, Release.ExecutableName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            using (var file = new FileStream(executable, FileMode.CreateNew, FileAccess.Write, IO.SharedFile.Sharing))
+            {
+                content.CopyTo(file);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // Not the mode in the archive: it must be runnable, and only the user may change it.
+                File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            return;
+        }
+
+        throw ExecutableMissing();
+    }
+
+    private TectonicInstallException ExecutableMissing() =>
+        new($"The LaTeX engine download (Tectonic {Release.Version}) passed its checks but does not contain {Release.ExecutableName}.");
 
     /// <summary>Removes downloads and extractions left by an install that was killed (we hold the lock, so none is live).</summary>
     private void RemoveLeftovers()
     {
         try
         {
-            foreach (string file in Directory.EnumerateFiles(_layout.BinDirectory, "*.download-*.zip"))
+            foreach (string file in Directory.EnumerateFiles(_layout.BinDirectory, "*.download-*"))
             {
                 TryDeleteFile(file);
             }

@@ -59,7 +59,7 @@ public sealed record TabColorResolution(TabColor? Color, TabColorSource Source, 
         };
 
     private static string RepositoryName(string? root) =>
-        root is null ? string.Empty : System.IO.Path.GetFileName(root.TrimEnd('\\')) is { Length: > 0 } name ? name : root;
+        root is null ? string.Empty : System.IO.Path.GetFileName(root.TrimEnd(System.IO.Path.DirectorySeparatorChar)) is { Length: > 0 } name ? name : root;
 }
 
 /// <summary>
@@ -112,7 +112,7 @@ public static class TabColorRules
 
     /// <summary>
     /// True when <paramref name="path"/> is strictly inside <paramref name="folder"/>. Both must already be normalized
-    /// (<see cref="NormalizePath"/>). A root such as <c>C:\</c> contains everything on it.
+    /// (<see cref="NormalizePath"/>). A root such as <c>C:\</c> or <c>/</c> contains everything on it.
     /// </summary>
     public static bool Contains(string folder, string path)
     {
@@ -123,7 +123,7 @@ public static class TabColorRules
             return false;
         }
 
-        return folder.EndsWith('\\') || path[folder.Length] == '\\';
+        return folder.EndsWith(Path.DirectorySeparatorChar) || path[folder.Length] == Path.DirectorySeparatorChar;
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folderOrFile"/> or inside it (both normalized).</summary>

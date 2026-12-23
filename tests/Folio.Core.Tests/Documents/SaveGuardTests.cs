@@ -101,12 +101,12 @@ public sealed class SaveGuardTests
     [InlineData(true)] // written while the backup copy was made
     public async Task InPlace_WritesNothingOverAnUnexpectedVersion(bool late)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses mklink /H.");
+        Assert.SkipUnless(HardLinks.AreSupported, HardLinks.SkipReason);
         using var temp = new TempDirectory();
         using var data = new TempDirectory();
         string path = temp.File("a.md");
         await File.WriteAllTextAsync(path, late ? "one\n" : "theirs\n", Ct);
-        HardLink(temp.File("link.md"), path);
+        HardLinks.Create(temp.File("link.md"), path);
         var guard = new SaveGuard([Hash("one\n")], new KeptVersionStore(data.File("kept")))
         {
             BeforeCommit = late ? () => WriteShared(path, "theirs\n") : null,
@@ -190,13 +190,5 @@ public sealed class SaveGuardTests
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
         stream.Write(Encoding.UTF8.GetBytes(text));
-    }
-
-    private static void HardLink(string link, string target)
-    {
-        using Process p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{target}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
-        p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        Assert.True(File.Exists(link));
     }
 }

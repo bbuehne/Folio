@@ -28,6 +28,8 @@
     <Compile Include="..\..\tools\Folio.Snap\WindowSizing.cs" Link="WindowSizing.cs" />
     <!-- The integrated-GPU pin guard (folio-wax, ADR 0852), one source file shared with Folio.Snap and Folio.App.Wpf.Tests. -->
     <Compile Include="..\..\tools\Folio.Snap\GpuPinGuard.cs" Link="GpuPinGuard.cs" />
+    <!-- Throwaway repositories made with the real git (folio-d64.7). -->
+    <Compile Include="..\Folio.Core.Tests\Git\TempGit.cs" Link="TempGit.cs" />
   </ItemGroup>
 
   <!-- Core's public session API seeds and reads session/hot-exit state in the test's private data dir (folio-72m.20). -->

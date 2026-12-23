@@ -72,6 +72,28 @@
       ]
     },
     {
+      // Show Changes Since Last Commit (ADR 0873) for a file outside any repository (Snap's copies are in a temp folder): the reason in the status bar.
+      "name": "changes-since-commit-none",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.showChangesSinceCommit" },
+        { "step": "waitElement", "id": "StatusWhatChanged", "nameContains": "not in a Git repository", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Settings > Files > Git: the switch for Git status (ADR 0873).
+      "name": "settings-git-status",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_files", "timeoutSeconds": 20 },
+        { "step": "scrollIntoView", "id": "Setting_GitStatus", "timeoutSeconds": 20 }
+      ]
+    },
+    {
       // Settings > Files > Local history: the switch, the three limits and the Stored history card (space used, folder,
       // Clear history), after one file was opened so the space used is not zero.
       "name": "settings-local-history",

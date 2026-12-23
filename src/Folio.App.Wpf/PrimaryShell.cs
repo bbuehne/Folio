@@ -282,6 +282,8 @@ internal sealed class PrimaryShell
         // Review comments (ADR 0869): in <data>\comments, shared with "folio mcp" processes; the change monitor above follows that folder.
         appViewModel.AttachComments(
             Folio.Core.Comments.CommentStore.For(_paths, loggerFactory: _logging.LoggerFactory), _logging.LoggerFactory.CreateLogger("Folio.Comments"));
+        // Git status and changes since the last commit (ADR 0873): reads the repositories of open files and folders; starts no program.
+        appViewModel.AttachGit(log: _logging.LoggerFactory.CreateLogger("Folio.Git"));
         var workspaceShell = new Services.WorkspaceShellService(() => windowManager.MostRecentWindow);
         appViewModel.AttachWorkspaceServices(workspaceShell, Folio.Core.Workspace.ShellRecycleBin.Instance);
         // The notice after a crash or an editor restart (ADR 0800); shows the crash report or the log in File Explorer.

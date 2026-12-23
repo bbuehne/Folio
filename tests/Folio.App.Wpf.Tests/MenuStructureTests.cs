@@ -54,7 +54,7 @@ public sealed partial class MenuStructureTests
         [
             ">Menu_Changes_WatchMode", "view.holdUpdates", "|",
             "view.followChanges", "view.followEnd", "|",
-            "view.nextChange", "view.previousChange", "view.clearChangeMarks", "view.showWhatChanged",
+            "view.nextChange", "view.previousChange", "view.clearChangeMarks", "view.showWhatChanged", "view.showChangesSinceCommit",
         ]),
         ("Menu_Tools", "_Tools",
         [

@@ -37,6 +37,8 @@ value per exe path under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, n
 ## Consequences
 
 - The Windows Graphics setting stays the owner's to change; the guard only reads and tells.
+  **Update 2026-12-23 (owner, q77):** `tools/gpu-pin/Update-GpuPin.ps1` copies the choice to a new version, by hand or from a scheduled task at
+  sign-in that the owner installs. It never replaces a choice, and the guard stays: WebView2 can update while someone is signed in.
 - Version-only matching: it cannot know the pin names the integrated GPU, only that it matches the earlier entries (6).
 - Not verified: the guard throwing inside a real xUnit fixture run (WebView2 tests were not run for this change, by design).
 

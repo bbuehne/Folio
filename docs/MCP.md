@@ -2,7 +2,7 @@
 
 `folio mcp` runs a small [Model Context Protocol](https://modelcontextprotocol.io) server that lets an AI agent such as
 Claude Code show files to you in Folio and find out what went wrong when they render. It only **displays** files: it
-never edits, saves or deletes anything. To change a file the agent edits it on disk, and Folio shows the change live.
+never edits, saves or deletes your documents. To change a file the agent edits it on disk, and Folio shows the change live.
 
 ## Add Folio to Claude Code
 
@@ -26,6 +26,8 @@ Other MCP clients: configure a stdio server with the command `folio` and the arg
 | `reveal` | Selects the tab of an open file and moves the caret to a line. |
 | `close` | Closes the tab of a file. A tab with unsaved changes is never closed and nothing is discarded: the call fails with `unsaved_changes` and the tab stays open for you. |
 | `screenshot` | Returns a PNG picture of what a tab shows now: the page of the tab (rendered view, editor, or both in split view; an HTML document's isolated view as shown). Choose the tab by `path`, by `window` (its selected tab), or neither (the selected tab of the most recently active window). Optional `view` (`raw`, `rendered` or `split`) only checks what the tab shows; it never switches it. **Folio asks you first** (see below). |
+| `list_comments` | Lists the open comments you wrote on passages of a document, or of every document below a folder, with where each passage is in the file now. Optional: `include_resolved`. Works when Folio is not running. |
+| `reply_to_comment` | Adds the agent's answer to one of your comments and, with `resolve`, marks it as resolved. It cannot create, change, delete or reopen comments. |
 
 Errors come back as tool results the agent can read, for example `not_open: 'C:\docs\a.md' is not open in Folio. Use open
 to show it first.`
@@ -57,7 +59,7 @@ but restoring a minimized window is up to you.
 
 ## What it will not do
 
-- **No editing or saving.** None of the tools writes to a file. Closing never discards unsaved edits.
+- **No editing or saving.** None of the tools writes to a document; replies to comments go into Folio's own data folder. Closing never discards unsaved edits.
 - **No keyboard focus.** Folio does not take the foreground when an agent opens a file: a new window appears without
   activation, a minimized window is restored without activation, and a window behind others stays there. When `open`
   has to start Folio, the windows of your last session come back the same way, behind your work, and any notice about

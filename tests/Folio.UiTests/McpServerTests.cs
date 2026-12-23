@@ -63,11 +63,15 @@ public class McpServerTests
             {
                 Assert.Equal("folio", client.ServerInfo?.Name);
                 IList<McpClientTool> tools = await client.ListToolsAsync(cancellationToken: Ct);
-                Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], tools.Select(t => t.Name));
+                Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot", "list_comments", "reply_to_comment"], tools.Select(t => t.Name));
 
                 // Nothing runs for this data directory yet: list_tabs says so and does not start Folio.
                 JsonElement before = await CallAsync(client, "list_tabs", []);
                 Assert.False(before.GetProperty("folio_running").GetBoolean());
+
+                // Comments come from the store in this data directory, which holds none, and need no running Folio (ADR 0869).
+                JsonElement comments = await CallAsync(client, "list_comments", new() { ["path"] = fixture });
+                Assert.Equal(0, comments.GetProperty("files").GetArrayLength());
 
                 // open starts a background Folio and returns once the document has rendered.
                 JsonElement opened = await CallAsync(client, "open", new() { ["path"] = fixture, ["view"] = "rendered", ["wait_for_render_ms"] = 60000 });

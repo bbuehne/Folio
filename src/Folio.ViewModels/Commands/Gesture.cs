@@ -5,7 +5,8 @@ namespace Folio.ViewModels.Commands;
 /// (ADR 0025, 0866): modifiers in the fixed order <c>Ctrl</c>, <c>Alt</c>, <c>Shift</c>, <c>Win</c>, then the
 /// key, joined with <c>+</c>, for example <c>Ctrl+Shift+S</c>, <c>Ctrl+Tab</c>, <c>Alt+F4</c>. Key names are
 /// a letter or digit, <c>F1</c> to <c>F24</c>, or one of the names in <see cref="NamedKeys"/>. The shells and
-/// the web page translate to their own key types.
+/// the web page translate to their own key types. On a Mac the same names stand for its own keys: <c>Ctrl</c> is Command, <c>Alt</c> is
+/// Option and <c>Win</c> is Control (ADR 0871), so one settings.json works on both.
 /// </summary>
 public static class Gesture
 {
@@ -28,9 +29,10 @@ public static class Gesture
 
     /// <summary>
     /// Reads a gesture a person may have typed into settings.json: letter case, spaces around the parts, the order of the modifiers and
-    /// "Control" do not matter. Null when it is not a gesture. The result is canonical.
+    /// "Control" do not matter. Null when it is not a gesture. The result is canonical. On a Mac "Cmd", "Command", "Opt" and "Option" are
+    /// read too; "Control" stays another word for "Ctrl", because the same file means the same on both.
     /// </summary>
-    public static string? Normalize(string? text)
+    public static string? Normalize(string? text, ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -41,7 +43,12 @@ public static class Gesture
         var modifiers = new HashSet<string>(StringComparer.Ordinal);
         foreach (string part in parts[..^1])
         {
-            string name = part.Equals("Control", StringComparison.OrdinalIgnoreCase) ? "Ctrl" : part;
+            string name = (part.ToUpperInvariant(), platform) switch
+            {
+                ("CONTROL", _) or ("CMD" or "COMMAND", ShortcutPlatform.Mac) => "Ctrl",
+                ("OPT" or "OPTION", ShortcutPlatform.Mac) => "Alt",
+                _ => part,
+            };
             if (Array.Find(Modifiers, m => m.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } modifier || !modifiers.Add(modifier))
             {
                 return null;
@@ -67,12 +74,50 @@ public static class Gesture
         return gesture.EndsWith("Equals", StringComparison.Ordinal) ? string.Concat(gesture.AsSpan(0, gesture.Length - "Equals".Length), "Plus") : gesture;
     }
 
-    /// <summary>The gesture as it is printed on keys: "Ctrl+," for <c>Ctrl+Comma</c>.</summary>
-    public static string ToDisplayText(string gesture)
+    /// <summary>
+    /// The gesture as it is printed on keys: "Ctrl+," for <c>Ctrl+Comma</c>. On a Mac the symbols of its menus in their order: "⇧⌘S"
+    /// for <c>Ctrl+Shift+S</c>.
+    /// </summary>
+    public static string ToDisplayText(string gesture, ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         ArgumentNullException.ThrowIfNull(gesture);
         string[] parts = gesture.Split('+');
-        parts[^1] = parts[^1] switch
+        if (platform == ShortcutPlatform.Mac)
+        {
+            return ToMacText(parts);
+        }
+
+        parts[^1] = KeyText(parts[^1]);
+        return string.Join('+', parts);
+    }
+
+    private static string ToMacText(string[] parts)
+    {
+        string[] modifiers = parts[..^1];
+        bool question = parts[^1] == "Slash" && modifiers.Contains("Shift"); // menus say "⌘?"
+        string key = parts[^1] switch
+        {
+            "Slash" when question => "?",
+            "Enter" => "Return",
+            "Backspace" => "Delete", // what is printed on the key
+            "Delete" => "Forward Delete",
+            "PageUp" => "Page Up",
+            "PageDown" => "Page Down",
+            "Up" => "↑",
+            "Down" => "↓",
+            "Left" => "←",
+            "Right" => "→",
+            var other => KeyText(other),
+        };
+        return (modifiers.Contains("Win") ? "⌃" : string.Empty)
+            + (modifiers.Contains("Alt") ? "⌥" : string.Empty)
+            + (modifiers.Contains("Shift") && !question ? "⇧" : string.Empty)
+            + (modifiers.Contains("Ctrl") ? "⌘" : string.Empty)
+            + key;
+    }
+
+    private static string KeyText(string key) =>
+        key switch
         {
             "Comma" => ",",
             "Period" => ".",
@@ -86,10 +131,8 @@ public static class Gesture
             "Backquote" => "`",
             "OpenBracket" => "[",
             "CloseBracket" => "]",
-            var other => other,
+            _ => key,
         };
-        return string.Join('+', parts);
-    }
 
     private static bool Validate(string? gesture, bool throwOnError)
     {

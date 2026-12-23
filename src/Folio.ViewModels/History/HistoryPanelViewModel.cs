@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
 using Folio.Core.History;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
 
@@ -310,7 +311,7 @@ public sealed class HistoryPanelViewModel : ObservableObject
             (false, _) => string.Empty,
             (true, null) => "Comparing with your text...",
             (true, 0) => "Comparing with your text: no differences",
-            (true, { } count) => $"Comparing with your text: {count} {(count == 1 ? "change" : "changes")} (F8 for the next, Alt+Enter puts one back)",
+            (true, { } count) => $"Comparing with your text: {count} {(count == 1 ? "change" : "changes")} (F8 for the next, {Gesture.ToDisplayText("Alt+Enter", _tab.ShortcutPlatform)} puts one back)",
         };
         UpdateViewStatus();
     }
@@ -695,7 +696,7 @@ public sealed class HistoryPanelViewModel : ObservableObject
             PageEditOutcome outcome = await _tab.RestoreVersionAsync(expected, target).ConfigureAwait(true);
             StatusText = outcome switch
             {
-                PageEditOutcome.Applied => $"Restored the version from {item.Label} as an unsaved change.{chosen.Note} Save to keep it; Ctrl+Z undoes it.",
+                PageEditOutcome.Applied => $"Restored the version from {item.Label} as an unsaved change.{chosen.Note} Save to keep it; {Gesture.ToDisplayText("Ctrl+Z", _tab.ShortcutPlatform)} undoes it.",
                 PageEditOutcome.Overtaken => "Not restored: the document changed meanwhile. Your edit is kept.",
                 PageEditOutcome.Busy => "Not restored: the editor was busy. Try again.",
                 _ => "Not restored: the editor did not take the change. Nothing was changed.",

@@ -321,7 +321,8 @@ public sealed record HtmlViewSettings(bool ScriptsEnabledByDefault, bool AllowRe
 
 /// <summary>
 /// Translates the command registry's gestures (ADR 0064: <c>Ctrl+Shift+S</c>) to the page's chord format
-/// (ADR 0123: <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyS</c>).
+/// (ADR 0123: <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyS</c>). For a Mac <c>Win+</c>, its
+/// Control key, can come after them (ADR 0871).
 /// </summary>
 public static class EditorShortcuts
 {
@@ -377,8 +378,8 @@ public static class EditorShortcuts
 
     /// <summary>
     /// The forwarded table for <paramref name="commands"/>: every command whose shortcut has Ctrl or Alt, or is a
-    /// function key. Bare keys and Shift-only chords are typing and stay with Monaco; Windows-key chords belong to the
-    /// OS and are never intercepted by the page. When the user moved or removed the shortcut of a zoom command, the page's own zoom keys
+    /// function key (on a Mac also Control). Bare keys and Shift-only chords are typing and stay with Monaco; Windows-key chords belong
+    /// to the OS and are never intercepted by the page. When the user moved or removed the shortcut of a zoom command, the page's own zoom keys
     /// for it are listed without a command id, so the page leaves them to the editor (ADR 0866).
     /// </summary>
     public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands)
@@ -388,7 +389,7 @@ public static class EditorShortcuts
         var released = new List<string>();
         foreach (FolioCommand command in commands)
         {
-            if (command.Shortcut is { } gesture && ToChord(gesture) is { } chord)
+            if (command.Shortcut is { } gesture && ToChord(gesture, command.Platform) is { } chord)
             {
                 result.Add(new ForwardedShortcut { Chord = chord, CommandId = command.Id });
             }
@@ -406,7 +407,7 @@ public static class EditorShortcuts
     }
 
     /// <summary>The page chord for a canonical gesture, or null when the page must not forward it.</summary>
-    public static string? ToChord(string gesture)
+    public static string? ToChord(string gesture, ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         if (!Gesture.IsValid(gesture))
         {
@@ -415,7 +416,7 @@ public static class EditorShortcuts
 
         string[] parts = gesture.Split('+');
         string key = parts[^1];
-        bool ctrl = false, alt = false, shift = false;
+        bool ctrl = false, alt = false, shift = false, win = false;
         foreach (string modifier in parts[..^1])
         {
             switch (modifier)
@@ -423,18 +424,21 @@ public static class EditorShortcuts
                 case "Ctrl": ctrl = true; break;
                 case "Alt": alt = true; break;
                 case "Shift": shift = true; break;
-                default: return null; // Win
+                default: // Win
+                    if (platform != ShortcutPlatform.Mac) return null;
+                    win = true;
+                    break;
             }
         }
 
         string? code = KeyCode(key);
         bool functionKey = key.Length > 1 && key[0] == 'F' && char.IsAsciiDigit(key[1]);
-        if (code is null || (!ctrl && !alt && !functionKey))
+        if (code is null || (!ctrl && !alt && !win && !functionKey))
         {
             return null;
         }
 
-        return $"{(ctrl ? "Ctrl+" : "")}{(alt ? "Alt+" : "")}{(shift ? "Shift+" : "")}{code}";
+        return $"{(ctrl ? "Ctrl+" : "")}{(alt ? "Alt+" : "")}{(shift ? "Shift+" : "")}{(win ? "Win+" : "")}{code}";
     }
 
     private static string? KeyCode(string key)

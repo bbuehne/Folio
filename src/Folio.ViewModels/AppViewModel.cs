@@ -45,7 +45,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private readonly RecentStore _recent;
     private readonly ObservableCollection<WindowViewModel> _windows = [];
     private readonly List<WindowViewModel> _mostRecentFirst = [];
-    private readonly CommandRegistry _commands = new();
+    private readonly CommandRegistry _commands;
     private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(PathIdentity.Comparer);
     private int _untitledCounter;
     private SessionCoordinator? _session;
@@ -71,14 +71,23 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private TabColorService _tabColors = new(TabColorStore.InMemory());
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
+    /// <param name="dialogs">Questions and errors.</param>
+    /// <param name="dispatcher">The UI thread.</param>
+    /// <param name="clipboard">The clipboard.</param>
+    /// <param name="themeService">The theme in effect.</param>
+    /// <param name="windowManager">Creates the shell's windows.</param>
+    /// <param name="recent">Recent files and folders.</param>
+    /// <param name="shortcuts">Whose keyboard the shortcuts follow (ADR 0871). The Mac shell passes <see cref="ShortcutPlatform.Mac"/>.</param>
     public AppViewModel(
         IDialogService dialogs,
         IUiDispatcher dispatcher,
         IClipboard clipboard,
         IThemeService themeService,
         IWindowManager windowManager,
-        RecentStore recent)
+        RecentStore recent,
+        ShortcutPlatform shortcuts = ShortcutPlatform.Windows)
     {
+        _commands = new CommandRegistry(shortcuts);
         Dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));

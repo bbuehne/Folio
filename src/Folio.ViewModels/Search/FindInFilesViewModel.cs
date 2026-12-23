@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Search;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
@@ -22,6 +23,9 @@ internal interface IFindInFilesHost
 
     /// <summary>Where Replace in Files keeps originals for Undo (ADR 0825); null: no Undo.</summary>
     Folio.Core.Search.ReplaceUndoStore? UndoStore => null;
+
+    /// <summary>Whose keyboard the keys named in messages are from (ADR 0871).</summary>
+    ShortcutPlatform ShortcutPlatform => ShortcutPlatform.Windows;
 
     /// <summary>Folder names every search skips (<c>search.excludedFolders</c>), read when a search starts; the default four unless the host has settings.</summary>
     IReadOnlyList<string> ExcludedFolders => Folio.Core.Workspace.WorkspaceDefaults.ExcludedDirectoryNames;

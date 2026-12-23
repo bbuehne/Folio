@@ -6,6 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, HistoryStatePayload, ThemeInfo, ViewMode } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { REDO } from './keys';
 
 const NEWER = ['one', 'TWO', 'three', 'four', 'FIVE', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'EXTRA', 'sixteen', ''].join('\n');
 const OLDER = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', ''].join('\n');
@@ -117,13 +118,13 @@ test.describe('history diff view', () => {
     for (const side of [original, modified]) {
       await side.click();
       await page.keyboard.type('XYZ');
-      await page.keyboard.press('Control+a');
+      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.press('Delete');
       await page.keyboard.press('Backspace');
       await page.keyboard.press('Enter');
-      await page.keyboard.press('Control+x');
-      await page.keyboard.press('Control+z');
-      await page.keyboard.press('Control+y');
+      await page.keyboard.press('ControlOrMeta+x');
+      await page.keyboard.press('ControlOrMeta+z');
+      await page.keyboard.press(REDO);
     }
 
     expect({ original: await original.innerText(), modified: await modified.innerText() }).toEqual(before);
@@ -405,7 +406,7 @@ test.describe('history version view', () => {
     const before = await lines.innerText();
     await lines.click();
     await page.keyboard.type('XYZ');
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Delete');
     expect(await lines.innerText()).toBe(before);
     expect(await page.locator('#folio-history textarea').evaluate((e) => (e as HTMLTextAreaElement).readOnly)).toBe(true);

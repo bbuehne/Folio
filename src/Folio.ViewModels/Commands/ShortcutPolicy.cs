@@ -14,7 +14,7 @@ public readonly record struct ShortcutCheck(bool IsRefused, string? Message)
 /// neither the shell nor a page could bind, and the fixed keys of the registry (<see cref="FolioCommand.ScopedGesture"/>) and of the
 /// editor page. Allowed with a warning are keys the editor or the menu bar uses for something a user may miss.
 /// </summary>
-public static class ShortcutPolicy
+public static partial class ShortcutPolicy
 {
     /// <summary>The access keys of the main menu's top level (Alt+F opens File). A shell test compares them with the menu.</summary>
     public const string MenuAccessKeys = "FEVCTWH";
@@ -87,10 +87,15 @@ public static class ShortcutPolicy
     };
 
     /// <summary>Checks <paramref name="gesture"/> (canonical form) against the rules and the fixed keys of <paramref name="commands"/>.</summary>
-    public static ShortcutCheck Check(string gesture, IEnumerable<FolioCommand> commands)
+    public static ShortcutCheck Check(string gesture, IEnumerable<FolioCommand> commands, ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         ArgumentNullException.ThrowIfNull(commands);
         Gesture.Validate(gesture);
+        return platform == ShortcutPlatform.Mac ? CheckMac(gesture, commands) : CheckWindows(gesture, commands);
+    }
+
+    private static ShortcutCheck CheckWindows(string gesture, IEnumerable<FolioCommand> commands)
+    {
         string[] parts = gesture.Split('+');
         string key = parts[^1];
         bool ctrl = parts[..^1].Contains("Ctrl"), alt = parts[..^1].Contains("Alt"), win = parts[..^1].Contains("Win");
@@ -110,9 +115,9 @@ public static class ShortcutPolicy
             return Refuse(windows);
         }
 
-        if (commands.FirstOrDefault(c => Gesture.Same(c.ScopedGesture, gesture)) is { } owner)
+        if (FixedOwner(gesture, commands, shown) is { } owned)
         {
-            return Refuse($"{shown} is fixed: it is \"{owner.DisplayName}\"{(owner.GestureScope is { } scope ? " " + scope : string.Empty)}.");
+            return owned;
         }
 
         if (Fixed.TryGetValue(gesture, out string? page))
@@ -120,7 +125,7 @@ public static class ShortcutPolicy
             return Refuse(page);
         }
 
-        bool function = key.Length > 1 && key[0] == 'F' && char.IsAsciiDigit(key[1]);
+        bool function = IsFunctionKey(key);
         if (!ctrl && !alt && !function)
         {
             return Refuse($"{shown} is needed for typing and moving around. Add Ctrl or Alt.");
@@ -138,6 +143,13 @@ public static class ShortcutPolicy
 
         return Editor.TryGetValue(gesture, out string? editing) ? Warn($"{shown} {editing}. With this change it no longer does.") : ShortcutCheck.Fine;
     }
+
+    private static ShortcutCheck? FixedOwner(string gesture, IEnumerable<FolioCommand> commands, string shown) =>
+        commands.FirstOrDefault(c => Gesture.Same(c.ScopedGesture, gesture)) is { } owner
+            ? Refuse($"{shown} is fixed: it is \"{owner.DisplayName}\"{(owner.GestureScope is { } scope ? " " + scope : string.Empty)}.")
+            : null;
+
+    private static bool IsFunctionKey(string key) => key.Length > 1 && key[0] == 'F' && char.IsAsciiDigit(key[1]);
 
     private static ShortcutCheck Refuse(string message) => new(true, message);
 

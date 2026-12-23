@@ -866,6 +866,7 @@ public sealed partial class WindowViewModel : ObservableObject
     {
         ThrowIfClosed();
         tab.OtherTabLocator = _app.ActivateExisting;
+        tab.ShortcutPlatform = _app.Commands.Platform;
         tab.PrintServicesLocator = () => _app.PrintServices;
         tab.HtmlDocumentExportLocator = () => _app.HtmlDocumentExportServices;
         tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom; // ADR 0734; the app keeps it current
@@ -944,6 +945,8 @@ public sealed partial class WindowViewModel : ObservableObject
         public Folio.Core.Search.ReplaceUndoStore? UndoStore => window._app.ReplaceUndoStore;
 
         public IReadOnlyList<string> ExcludedFolders => window._app.ExcludedFolders;
+
+        public Commands.ShortcutPlatform ShortcutPlatform => window._app.Commands.Platform;
     }
 
     /// <summary>The workspace's view of this window and the app.</summary>

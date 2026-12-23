@@ -23,6 +23,14 @@ describe('chords', () => {
     expect(chordOf(key('KeyE', { metaKey: true }))).toBeUndefined();
   });
 
+  it('on a Mac Command is Ctrl and Control comes last as Win', () => {
+    expect(chordOf(key('KeyS', { metaKey: true }), true)).toBe('Ctrl+KeyS');
+    expect(chordOf(key('KeyH', { metaKey: true, ctrlKey: true }), true)).toBe('Ctrl+Win+KeyH');
+    expect(chordOf(key('Tab', { ctrlKey: true, shiftKey: true }), true)).toBe('Shift+Win+Tab');
+    expect(chordOf(key('MetaLeft', { metaKey: true }), true)).toBeUndefined();
+    expect(normalizeChord('win+ctrl+KeyH')).toBe('Ctrl+Win+KeyH');
+  });
+
   it('normalizes host chords and drops malformed ones', () => {
     expect(normalizeChord('shift+ctrl+KeyP')).toBe('Ctrl+Shift+KeyP');
     expect(normalizeChord('Ctrl+')).toBeUndefined();
@@ -91,10 +99,10 @@ describe('installKeyboardRouter', () => {
     dispose = undefined;
   });
 
-  function install(): { commands: string[]; zooms: ZoomKey[]; setShortcuts: (s: { chord: string; commandId: string }[]) => void } {
+  function install(mac = false): { commands: string[]; zooms: ZoomKey[]; setShortcuts: (s: { chord: string; commandId: string }[]) => void } {
     const commands: string[] = [];
     const zooms: ZoomKey[] = [];
-    const router = installKeyboardRouter(window, { onCommand: (c) => commands.push(c), onZoom: (z) => zooms.push(z) });
+    const router = installKeyboardRouter(window, { onCommand: (c) => commands.push(c), onZoom: (z) => zooms.push(z), mac });
     dispose = () => {
       router.dispose();
     };
@@ -170,6 +178,18 @@ describe('installKeyboardRouter', () => {
     expect(press('KeyO', { ctrlKey: true }).reachedTarget).toBe(true);
     expect(press('KeyK', { ctrlKey: true, altKey: true }).reachedTarget).toBe(false);
     expect(commands).toEqual(['file.save']);
+  });
+
+  it('on a Mac forwards and zooms with Command, and leaves Control to the editor (ADR 0871)', () => {
+    const { commands, zooms, setShortcuts } = install(true);
+    setShortcuts([{ chord: 'Ctrl+KeyS', commandId: 'file.save' }, { chord: 'Win+Tab', commandId: 'tab.next' }]);
+    expect(press('KeyS', { metaKey: true }).reachedTarget).toBe(false);
+    expect(press('Tab', { ctrlKey: true }).reachedTarget).toBe(false);
+    expect(press('KeyS', { ctrlKey: true }).reachedTarget).toBe(true);
+    expect(press('Equal', { metaKey: true }).reachedTarget).toBe(false);
+    expect(press('Digit0', { ctrlKey: true }).reachedTarget).toBe(true);
+    expect(commands).toEqual(['file.save', 'tab.next']);
+    expect(zooms).toEqual(['in']);
   });
 
   it('leaves a zoom key without a command id to the editor (ADR 0866)', () => {

@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, RenderCompletedPayload, ViewStatePayload } from '../../src/bridge/protocol';
 import { DEFAULT_HELLO, openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_END } from './keys';
 
 const SAMPLE_CSV = readFileSync(resolve(import.meta.dirname, '../../../../fixtures/data/sample.csv'), 'utf8');
 const SAMPLE_TSV = readFileSync(resolve(import.meta.dirname, '../../../../fixtures/data/sample.tsv'), 'utf8');
@@ -160,7 +161,7 @@ test.describe('CSV table view', () => {
     await openEditorPage(page);
     await open(page, 'a,b\n1,2\n', 'split');
     await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await page.keyboard.type('3,4');
     await waitRendered(page, 1);
     await expect(page.locator('#folio-preview tbody tr')).toHaveCount(2);

@@ -88,14 +88,14 @@ test.describe('image view', () => {
 
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.locator(SCALE)).toHaveText('110%');
-    await page.keyboard.press('Control+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
     await expect(page.locator(SCALE)).toHaveText('125%');
     await page.locator(`${PANE} .folio-image-stage`).hover();
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, 100);
     await page.keyboard.up('Control');
     await expect(page.locator(SCALE)).toHaveText('110%');
-    await page.keyboard.press('Control+0');
+    await page.keyboard.press('ControlOrMeta+0');
     await expect(page.locator(SCALE)).toHaveText('100%');
 
     // The arrow keys scroll it.

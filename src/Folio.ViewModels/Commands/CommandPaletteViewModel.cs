@@ -20,9 +20,9 @@ public sealed record PaletteItem(FolioCommand Command, bool IsEnabled)
     /// <summary>The shortcut as people write it ("Ctrl+Shift+S", "Ctrl+,"), or an empty string.</summary>
     public string GestureText => Command switch
     {
-        { Shortcut: { } g } => FormatGesture(g),
-        { ScopedGesture: { } s, GestureScope: { } scope } => $"{FormatGesture(s)} ({scope})",
-        { ScopedGesture: { } s } => FormatGesture(s),
+        { Shortcut: { } g } => FormatGesture(g, Command.Platform),
+        { ScopedGesture: { } s, GestureScope: { } scope } => $"{FormatGesture(s, Command.Platform)} ({scope})",
+        { ScopedGesture: { } s } => FormatGesture(s, Command.Platform),
         _ => string.Empty,
     };
 
@@ -31,7 +31,7 @@ public sealed record PaletteItem(FolioCommand Command, bool IsEnabled)
         $"{Category}: {DisplayName}" + (GestureText.Length > 0 ? $", {GestureText}" : string.Empty) + (IsEnabled ? string.Empty : ", unavailable");
 
     /// <summary>Turns the neutral key names of <see cref="Gesture"/> into the characters printed on keys.</summary>
-    public static string FormatGesture(string gesture) => Gesture.ToDisplayText(gesture);
+    public static string FormatGesture(string gesture, ShortcutPlatform platform = ShortcutPlatform.Windows) => Gesture.ToDisplayText(gesture, platform);
 }
 
 /// <summary>

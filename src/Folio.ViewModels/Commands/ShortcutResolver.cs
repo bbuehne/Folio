@@ -35,7 +35,7 @@ public static class ShortcutResolver
     }
 
     /// <summary>Resolves the shortcuts of <paramref name="commands"/>.</summary>
-    public static ResolvedShortcuts Resolve(IEnumerable<FolioCommand> commands, ShortcutOverrides overrides)
+    public static ResolvedShortcuts Resolve(IEnumerable<FolioCommand> commands, ShortcutOverrides overrides, ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(overrides);
@@ -66,10 +66,10 @@ public static class ShortcutResolver
                 continue;
             }
 
-            string? gesture = wanted.IsText ? Gesture.Normalize(wanted.Value) : null;
+            string? gesture = wanted.IsText ? Gesture.Normalize(wanted.Value, platform) : null;
             string? refusal = gesture is null
                 ? "it is not a shortcut Folio can read"
-                : ShortcutPolicy.Check(gesture, all) is { IsRefused: true } check ? check.Message : null;
+                : ShortcutPolicy.Check(gesture, all, platform) is { IsRefused: true } check ? check.Message : null;
             if (refusal is not null)
             {
                 problems.Add(new ShortcutProblem(command.Id, $"\"{Shorten(wanted.Value)}\" cannot be used for \"{command.DisplayName}\", so it keeps its default: {refusal.TrimEnd('.')}."));
@@ -100,7 +100,7 @@ public static class ShortcutResolver
 
             problems.Add(new ShortcutProblem(
                 command.Id,
-                $"{Gesture.ToDisplayText(gesture)} is also set for \"{owners[Gesture.Identity(gesture)].DisplayName}\", which keeps it. \"{command.DisplayName}\" has no shortcut."));
+                $"{Gesture.ToDisplayText(gesture, platform)} is also set for \"{owners[Gesture.Identity(gesture)].DisplayName}\", which keeps it. \"{command.DisplayName}\" has no shortcut."));
         }
     }
 

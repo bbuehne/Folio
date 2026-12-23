@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, RenderCompletedPayload, ViewStatePayload } from '../../src/bridge/protocol';
 import { DEFAULT_HELLO, openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_START } from './keys';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures/markdown');
 const fixture = (name: string): string => readFileSync(resolve(FIXTURES, name), 'utf8');
@@ -53,7 +54,7 @@ async function caretToLineEnd(page: Page, line: number): Promise<void> {
   // A fixed point in the editor pane: `.view-lines` of a document with long lines is wider than the
   // pane, and clicking its centre would land outside the editor.
   await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press(DOCUMENT_START);
   for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('End');
 }

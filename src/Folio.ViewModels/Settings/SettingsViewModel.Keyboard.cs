@@ -15,7 +15,7 @@ public sealed partial class SettingsViewModel
         if (_services.Commands is { } commands)
         {
             Shortcuts = new ShortcutEditorViewModel(
-                commands.Commands, () => _shown.Keyboard.Shortcuts, CommitShortcuts, _dialogs, () => !_disposed && IsEditable, _services.CharacterTypedBy);
+                commands.Commands, () => _shown.Keyboard.Shortcuts, CommitShortcuts, _dialogs, () => !_disposed && IsEditable, _services.CharacterTypedBy, commands.Platform);
         }
     }
 

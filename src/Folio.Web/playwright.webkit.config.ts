@@ -3,13 +3,14 @@
  * It is Playwright's own WebKit build: close to the system's WKWebView, not the same. Run after `pnpm run build` with
  * `pnpm run test:e2e:webkit`; install the browser once with `pnpm exec playwright install webkit`.
  *
- * On 2026-12-23 378 of 384 passed on macOS. The six that fail, none looked into further than this:
+ * On 2026-12-23, with the Mac shortcuts (ADR 0871), 8 of about 495 failed on macOS, none because of the shortcut table:
  * - charts, "a runaway spec": the test's regular expression ends by itself in WebKit, so nothing has to be stopped.
- * - copyRichText, "Ctrl+C in the preview": the browser's own copy key is Cmd+C on macOS.
  * - monaco, "theme.changed" and "settings.changed", and reload, "a reader scrolled away": they read Monaco's elements, which
  *   differ where it types into a textarea.
- * - reload, "is reachable and usable from the keyboard": WebKit on macOS does not stop at buttons with Tab by default. Whether
- *   the app's web view should is a question for the shell.
+ * - reload, "is reachable and usable from the keyboard", and issues, "from id to id": WebKit on macOS does not stop at buttons
+ *   and links with Tab by default. Whether the app's web view should is a question for the shell.
+ * - log, Escape in the filter: the page relies on the browser to empty the box.
+ * - image, an arrow key right after a zoom: timing.
  */
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config';
@@ -27,8 +28,5 @@ export default defineConfig({
     ...base.use,
     browserName: 'webkit',
     channel: undefined,
-    // Monaco picks its key bindings by the user agent, and the tests press the Windows ones: Folio has no macOS shortcuts yet
-    // (folio-kgc.4). Take this line out with them.
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
   },
 });

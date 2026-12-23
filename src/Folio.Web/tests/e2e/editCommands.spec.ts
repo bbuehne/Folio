@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload, EditorEditResult, ViewStatePayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { DOCUMENT_END, DOCUMENT_START } from './keys';
 
 function docOpen(overrides: Partial<DocOpenPayload> = {}): DocOpenPayload {
   return { docId: 'd1', displayName: 'edit.md', languageId: 'markdown', newLineEol: 'lf', content: 'one\ntwo\n', version: 1, readOnly: false, ...overrides };
@@ -45,7 +46,7 @@ async function openAt(page: Page, payload: DocOpenPayload): Promise<void> {
 async function select(page: Page, ranges: [number, number, number, number][]): Promise<void> {
   // Click into the text, then extend with the keyboard: the same selection a user makes, no Monaco globals needed.
   await page.locator('.monaco-editor .view-lines').click();
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press(DOCUMENT_START);
   const [first] = ranges;
   if (first === undefined) return;
   for (let i = 1; i < first[0]; i++) await page.keyboard.press('ArrowDown');
@@ -60,7 +61,7 @@ test.describe('Edit menu commands through the bridge', () => {
     await expect.poll(() => lastEditState(page)).toMatchObject({ pane: 'editor', canUndo: false, canRedo: false, readOnly: false });
 
     await page.locator('.monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     expect(await edit(page, { command: 'paste', text: 'three\r\nfour' })).toEqual({ target: 'editor' });
     expect(await text(page)).toBe('one\ntwo\nthree\nfour'); // CRLF from the clipboard became the document's LF
     const pasted = (await changes(page)).filter((c) => c.origin === 'user');
@@ -82,7 +83,7 @@ test.describe('Edit menu commands through the bridge', () => {
     await select(page, [[1, 1, 1, 6]]);
     expect(await edit(page, { command: 'copy' })).toEqual({ target: 'editor', text: 'alpha' });
 
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.press('ArrowDown');
     expect(await edit(page, { command: 'copy' })).toEqual({ target: 'editor', text: 'beta\r\n' });
 
@@ -107,8 +108,8 @@ test.describe('Edit menu commands through the bridge', () => {
   test('paste spreads one line per cursor, as Monaco does for text from another program', async ({ page }) => {
     await openAt(page, docOpen({ content: 'x\ny\n' }));
     await page.locator('.monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.press('Control+Alt+ArrowDown'); // a second cursor below (Monaco's Add Cursor Below)
+    await page.keyboard.press(DOCUMENT_START);
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown'); // a second cursor below (Monaco's Add Cursor Below)
     expect(await edit(page, { command: 'paste', text: 'A\r\nB' })).toEqual({ target: 'editor' });
     expect(await text(page)).toBe('Ax\nBy\n');
     expect((await changes(page)).filter((c) => c.origin === 'user')).toHaveLength(1);

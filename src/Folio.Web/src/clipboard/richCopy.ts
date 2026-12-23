@@ -19,6 +19,7 @@
 import { BridgeRequestError } from '../bridge/client';
 import type { ClipboardRichSelectionResult, ContentPolicy, RichClipboardBlock } from '../bridge/protocol';
 import { newNonce } from '../export/assemble';
+import { shownKeys } from '../platform';
 import { themeAt } from '../render/themeAt';
 import { CAPTURE_ATTRIBUTE, measureBlock, placePictures } from './blockPictures';
 import { cleanSelection } from './clean';
@@ -337,10 +338,10 @@ export class PreviewContextMenu {
       menu.append(item);
     };
 
-    add('Copy', 'Ctrl+C', this.#actions.hasSelection(), () => {
+    add('Copy', shownKeys('Ctrl+C'), this.#actions.hasSelection(), () => {
       this.#actions.copy();
     });
-    add('Select All', 'Ctrl+A', true, () => {
+    add('Select All', shownKeys('Ctrl+A'), true, () => {
       this.#actions.selectAll();
     });
     // No shortcut beside it: the person can change it, and the page does not know the names of the keys (ADR 0866).

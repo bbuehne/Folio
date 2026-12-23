@@ -33,6 +33,9 @@ public interface ICommandRegistry
     /// <summary>Re-evaluates every command's enabled state and notifies listeners of each.</summary>
     void NotifyAllEnabledChanged();
 
+    /// <summary>Whose keyboard the shortcuts are for (ADR 0871).</summary>
+    ShortcutPlatform Platform { get; }
+
     /// <summary>The user's shortcuts as last applied, and what of them could not be used (ADR 0866).</summary>
     ResolvedShortcuts Shortcuts { get; }
 
@@ -45,11 +48,15 @@ public interface ICommandRegistry
 }
 
 /// <summary>The default <see cref="ICommandRegistry"/>.</summary>
-public sealed class CommandRegistry : ICommandRegistry
+/// <param name="platform">Whose keyboard the shortcuts are for.</param>
+public sealed class CommandRegistry(ShortcutPlatform platform = ShortcutPlatform.Windows) : ICommandRegistry
 {
     private readonly Dictionary<string, FolioCommand> _byId = new(StringComparer.Ordinal);
     private IReadOnlyList<FolioCommand>? _sorted;
     private ShortcutOverrides _overrides = ShortcutOverrides.Empty;
+
+    /// <inheritdoc />
+    public ShortcutPlatform Platform { get; } = platform;
 
     /// <summary>Shows a command failure (from <see cref="System.Windows.Input.ICommand.Execute"/>) to the user; assigned to every command registered afterwards.</summary>
     internal Func<FolioCommand, Exception, Task>? FailureReporter { get; set; }
@@ -69,6 +76,7 @@ public sealed class CommandRegistry : ICommandRegistry
         }
 
         command.FailureReporter = FailureReporter;
+        command.UsePlatform(Platform);
         _sorted = null;
         if (_overrides.Count > 0)
         {
@@ -87,7 +95,7 @@ public sealed class CommandRegistry : ICommandRegistry
     {
         ArgumentNullException.ThrowIfNull(overrides);
         _overrides = overrides;
-        ResolvedShortcuts resolved = ShortcutResolver.Resolve(_byId.Values, overrides);
+        ResolvedShortcuts resolved = ShortcutResolver.Resolve(_byId.Values, overrides, Platform);
         bool changed = !resolved.Problems.SequenceEqual(Shortcuts.Problems);
         Shortcuts = resolved;
         foreach (FolioCommand command in _byId.Values)

@@ -5,6 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { DOCUMENT_START } from './keys';
 
 function docOpen(content: string, overrides: Partial<DocOpenPayload> = {}): DocOpenPayload {
   return { docId: 'd1', displayName: 'note.md', languageId: 'markdown', newLineEol: 'lf', content, version: 1, readOnly: false, ...overrides };
@@ -35,7 +36,7 @@ async function changes(page: Page): Promise<DocChangedPayload[]> {
 
 /** Puts the caret at line/column (1-based) and extends the selection `count` characters to the right. */
 async function select(page: Page, line: number, column: number, count = 0): Promise<void> {
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press(DOCUMENT_START);
   for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
   for (let i = 1; i < column; i++) await page.keyboard.press('ArrowRight');
@@ -64,25 +65,25 @@ test.describe('Ctrl+B, Ctrl+I, Ctrl+K', () => {
   test('bold wraps the selection, reports a user edit and undoes in one step', async ({ page }) => {
     await open(page, 'say hello there\n');
     await select(page, 1, 5, 5);
-    await page.keyboard.press('Control+b');
+    await page.keyboard.press('ControlOrMeta+b');
     expect(await text(page)).toBe('say **hello** there\n');
     const events = await changes(page);
     expect(events).toHaveLength(1);
     expect(events[0]?.origin).toBe('user');
     // The selection stays on the word, so the toggle reverses.
-    await page.keyboard.press('Control+b');
+    await page.keyboard.press('ControlOrMeta+b');
     expect(await text(page)).toBe('say hello there\n');
-    await page.keyboard.press('Control+b');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe('say hello there\n');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe('say **hello** there\n');
   });
 
   test('italic works on the word at the caret and stays out of the way of typing', async ({ page }) => {
     await open(page, 'say hello there\n');
     await select(page, 1, 8);
-    await page.keyboard.press('Control+i');
+    await page.keyboard.press('ControlOrMeta+i');
     expect(await text(page)).toBe('say *hello* there\n');
     await page.keyboard.type('X');
     expect(await text(page)).toBe('say *helXlo* there\n');
@@ -91,18 +92,18 @@ test.describe('Ctrl+B, Ctrl+I, Ctrl+K', () => {
   test('works on several cursors with one undo', async ({ page }) => {
     await open(page, 'one\ntwo\nthree\n');
     await select(page, 1, 1, 3);
-    await page.keyboard.press('Control+Alt+ArrowDown');
-    await page.keyboard.press('Control+Alt+ArrowDown');
-    await page.keyboard.press('Control+b');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+    await page.keyboard.press('ControlOrMeta+b');
     expect(await text(page)).toBe('**one**\n**two**\n**thr**ee\n');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe('one\ntwo\nthree\n');
   });
 
   test('Ctrl+K makes a link and the url placeholder is selected for typing', async ({ page }) => {
     await open(page, 'see the docs now\n');
     await select(page, 1, 5, 8);
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ControlOrMeta+k');
     expect(await text(page)).toBe('see [the docs](url) now\n');
     await page.keyboard.type('https://example.com/d');
     expect(await text(page)).toBe('see [the docs](https://example.com/d) now\n');
@@ -111,16 +112,16 @@ test.describe('Ctrl+B, Ctrl+I, Ctrl+K', () => {
   test('Ctrl+K keeps its Monaco chords in a language that is not Markdown', async ({ page }) => {
     await open(page, 'plain text\n', { languageId: 'plaintext', displayName: 'a.txt' });
     await select(page, 1, 1, 5);
-    await page.keyboard.press('Control+k');
-    await page.keyboard.press('Control+b');
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.press('ControlOrMeta+b');
     expect(await text(page)).toBe('plain text\n');
   });
 
   test('does nothing in a read-only document', async ({ page }) => {
     await open(page, 'say hello\n', { readOnly: true });
     await select(page, 1, 5, 5);
-    await page.keyboard.press('Control+b');
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('ControlOrMeta+k');
     expect(await text(page)).toBe('say hello\n');
     expect(await changes(page)).toEqual([]);
   });
@@ -133,7 +134,7 @@ test.describe('paste', () => {
     await paste(page, { text: 'https://example.com/d' });
     expect(await text(page)).toBe('see [the docs](https://example.com/d) now\n');
     expect(await changes(page)).toHaveLength(1);
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe('see the docs now\n');
   });
 
@@ -166,7 +167,7 @@ test.describe('paste', () => {
     expect(asked).toHaveLength(1);
     // Only the document id travels: no pixels cross the bridge.
     expect(asked[0]?.payload).toEqual({ docId: 'd1' });
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe('before\nafter\n');
   });
 
@@ -205,7 +206,7 @@ test.describe('table formatter (editor.action)', () => {
     const events = await changes(page);
     expect(events).toHaveLength(1);
     expect(events[0]?.origin).toBe('user');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     expect(await text(page)).toBe(`intro\n\n${TABLE}\nafter\n`);
   });
 

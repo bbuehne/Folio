@@ -8,6 +8,7 @@
  * take any key, including zoom; an entry without a command id gives a zoom key back to the editor (ADR 0866).
  */
 import type { ForwardedShortcut } from '../bridge/protocol';
+import { hasCtrl, hasWin, isMac } from '../platform';
 
 /** The `KeyboardEvent` fields a chord is built from. */
 export interface KeyLike {
@@ -32,11 +33,12 @@ const MODIFIER_CODES = new Set([
 /**
  * The chord of a key event in the `ForwardedShortcut.chord` format:
  * `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`. Undefined for a bare modifier, an empty code (IME)
- * or a Windows-key chord (the OS owns those).
+ * or a Windows-key chord (the OS owns those). On a Mac `Ctrl+` is Command, and Control is `Win+` after the other
+ * modifiers (ADR 0871).
  */
-export function chordOf(e: KeyLike): string | undefined {
-  if (e.code === '' || MODIFIER_CODES.has(e.code) || e.metaKey) return undefined;
-  return `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.code}`;
+export function chordOf(e: KeyLike, mac: boolean = isMac): string | undefined {
+  if (e.code === '' || MODIFIER_CODES.has(e.code) || (!mac && e.metaKey)) return undefined;
+  return `${hasCtrl(e, mac) ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${mac && hasWin(e, mac) ? 'Win+' : ''}${e.code}`;
 }
 
 /** Normalizes a chord from the host: modifier order and case do not matter, the code does. */
@@ -45,8 +47,8 @@ export function normalizeChord(chord: string): string | undefined {
   const code = parts.pop();
   if (code === undefined || code === '') return undefined;
   const mods = new Set(parts.map((p) => p.toLowerCase()));
-  for (const m of mods) if (m !== 'ctrl' && m !== 'alt' && m !== 'shift') return undefined;
-  return `${mods.has('ctrl') ? 'Ctrl+' : ''}${mods.has('alt') ? 'Alt+' : ''}${mods.has('shift') ? 'Shift+' : ''}${code}`;
+  for (const m of mods) if (m !== 'ctrl' && m !== 'alt' && m !== 'shift' && m !== 'win') return undefined;
+  return `${mods.has('ctrl') ? 'Ctrl+' : ''}${mods.has('alt') ? 'Alt+' : ''}${mods.has('shift') ? 'Shift+' : ''}${mods.has('win') ? 'Win+' : ''}${code}`;
 }
 
 /** Chord to command id; later entries for the same chord win. An empty id means the editor has the chord, not the page's zoom keys. */
@@ -124,6 +126,8 @@ export interface KeyboardRouterOptions {
   onCommand: (commandId: string) => void;
   /** Called for a zoom key or Ctrl+wheel. */
   onZoom: (key: ZoomKey) => void;
+  /** Whose keyboard it is; this computer's by default. */
+  mac?: boolean;
 }
 
 /**
@@ -135,7 +139,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing) return;
-    const chord = chordOf(e);
+    const chord = chordOf(e, options.mac);
     if (chord === undefined) return;
     const commandId = table.get(chord);
     if (commandId === '') return;

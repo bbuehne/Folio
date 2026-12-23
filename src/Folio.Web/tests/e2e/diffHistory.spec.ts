@@ -110,7 +110,7 @@ test.describe('comparing the buffer with an older version', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ baseVersion: 1, version: 2, origin: 'user' });
     expect(sent[0]?.changes).toEqual([{ range: { startLine: 5, startColumn: 1, endLine: 5, endColumn: 5 }, text: 'five' }]);
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await hunks(page, 3);
     expect(await text(page)).toBe(NOW);
     expect((await changes(page)).at(-1)).toMatchObject({ origin: 'undo' });
@@ -229,7 +229,7 @@ test.describe('comparing the buffer with an older version', () => {
     expect(sent.every((c) => c.range.startLine === c.range.endLine)).toBe(true);
     expect((await text(page)) === `${before.join('\n')}\n`).toBe(true);
     await page.locator('#folio-diff .modified-in-monaco-diff-editor .view-lines').click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-hunks', String(count), { timeout: 20_000 });
     expect((await text(page)) === `${now.join('\n')}\n`).toBe(true);
   });

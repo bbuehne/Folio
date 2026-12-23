@@ -163,6 +163,9 @@ test.describe('changed-region highlight in the raw view', () => {
 
 test.describe('scroll and cursor stay put across a reload', () => {
   /** Opens with paragraph `top` at the top of the viewport and the caret on paragraph `caret`. */
+  /** Monaco's own for a font of 14 px: 1.35 times it, on macOS 1.5 times. */
+  const LINE_HEIGHT = process.platform === 'darwin' ? 21 : 19;
+
   async function openScrolled(page: Page, top: number, caret: number): Promise<{ firstLine: number; scrollTop: number }> {
     await open(
       page,
@@ -171,7 +174,7 @@ test.describe('scroll and cursor stay put across a reload', () => {
           cursor: { line: lineOf(caret), column: 1 },
           selections: [{ anchor: { line: lineOf(caret), column: 1 }, active: { line: lineOf(caret), column: 1 } }],
           firstVisibleLine: lineOf(top),
-          scrollTop: (lineOf(top) - 1) * 19,
+          scrollTop: (lineOf(top) - 1) * LINE_HEIGHT,
           zoom: 1,
           viewMode: 'raw',
         },
@@ -191,7 +194,7 @@ test.describe('scroll and cursor stay put across a reload', () => {
     const after = await viewState(page);
     // The same paragraph is still the first one in view, three lines further down, at the same pixel offset within the view.
     expect(after.firstVisibleLine).toBe(before.firstLine + 3);
-    expect(Math.abs(after.scrollTop - (before.scrollTop + 3 * 19))).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.scrollTop - (before.scrollTop + 3 * LINE_HEIGHT))).toBeLessThanOrEqual(2);
     expect(after.cursor).toEqual({ line: lineOf(52) + 3, column: 1 });
     expect(await modelText(page)).toContain('Paragraph 52 text.');
   });

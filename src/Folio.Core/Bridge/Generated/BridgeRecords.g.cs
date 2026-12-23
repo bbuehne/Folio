@@ -261,7 +261,7 @@ public sealed record EditorSettings
 }
 
 /// <summary>
-/// A key chord the page forwards as <c>command.invoke</c> instead of handling it (ADR 0025). <c>chord</c> is <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyP</c>. An empty <c>commandId</c> leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866).
+/// A key chord the page forwards as <c>command.invoke</c> instead of handling it (ADR 0025). <c>chord</c> is <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyP</c>. On a Mac <c>Ctrl</c> is the Command key, and <c>Win+</c> for its Control key can come before the code (ADR 0871). An empty <c>commandId</c> leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866).
 /// </summary>
 public sealed record ForwardedShortcut
 {

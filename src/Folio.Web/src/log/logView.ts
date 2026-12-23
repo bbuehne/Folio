@@ -12,6 +12,7 @@
  */
 import type { LineRange } from '../editor/changedRegions';
 import { stepRun } from '../editor/changeMarks';
+import { hasCtrl, hasWin } from '../platform';
 import { cut, displayText } from './display';
 import { type JsonSummary, prettyJson, summarize } from './jsonLine';
 import { LEVEL_LABELS } from './levels';
@@ -710,8 +711,8 @@ export class LogView {
 
   #onKey(e: KeyboardEvent): boolean {
     const row = e.target instanceof Element ? this.#rowOf(e.target) : undefined;
-    if (e.isComposing || row === undefined || e.altKey || e.metaKey) return false;
-    if (e.ctrlKey) {
+    if (e.isComposing || row === undefined || e.altKey || hasWin(e)) return false;
+    if (hasCtrl(e)) {
       if (e.key.toLowerCase() !== 'a' || e.shiftKey) return false;
       this.selectAll();
       return true;

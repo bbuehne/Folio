@@ -97,3 +97,7 @@ non-English letters are written as they are, for every setting. The file is neve
 - Beads folio-cb6, folio-lxc
 - `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`: https://learn.microsoft.com/dotnet/api/system.text.encodings.web.javascriptencoder.unsaferelaxedjsonescaping
 - `ToUnicodeEx`: https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-tounicodeex
+
+## Amendment 2026-12-23 (folio-kgc.4)
+
+The Mac has its table and rules: ADR 0871. Its Control key is `Win` in a stored gesture.

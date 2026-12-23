@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { DOCUMENT_START } from './keys';
 
 function docOpen(content: string, overrides: Partial<DocOpenPayload> = {}): DocOpenPayload {
   return { docId: 'd1', displayName: 'tasks.md', languageId: 'markdown', newLineEol: 'lf', content, version: 1, readOnly: false, ...overrides };
@@ -74,10 +75,10 @@ test.describe('toggling from the preview', () => {
     await expect.poll(() => text(page)).toBe(DOC.replace('[ ] one', '[x] one').replace('[ ] nested', '[x] nested'));
 
     await page.locator('#folio-editor .monaco-editor .view-lines').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => text(page)).toBe(DOC.replace('[ ] one', '[x] one'));
     await expect(boxes(page).nth(3)).not.toBeChecked();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => text(page)).toBe(DOC);
     await expect(boxes(page).nth(0)).not.toBeChecked();
   });
@@ -110,10 +111,10 @@ test.describe('toggling from the preview', () => {
   test('every cursor and selection stays where it was', async ({ page }) => {
     await open(page, DOC);
     await page.locator('#folio-editor .monaco-editor .view-lines').click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.press('Control+Alt+ArrowDown');
-    await page.keyboard.press('Control+Alt+ArrowDown');
-    await page.keyboard.press('Control+Alt+ArrowDown'); // cursors at column 1 of lines 1 to 4
+    await page.keyboard.press(DOCUMENT_START);
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown'); // cursors at column 1 of lines 1 to 4
     await boxes(page).nth(0).click();
     await expect.poll(() => text(page)).toBe(DOC.replace('[ ] one', '[x] one'));
     // Back into the editor without moving the cursors: typing now shows where each one is.

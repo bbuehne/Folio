@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Paths;
 using Folio.Core.Search;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
 
@@ -171,8 +172,10 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
 
     /// <summary>The undo button's tooltip: which files it restores.</summary>
     public string UndoToolTip => _undoIsForPrevious
-        ? "This replace changed nothing. Restores the files on disk the replace before it changed, unless they changed since. Open tabs: use Ctrl+Z in the tab."
-        : "Restores the files on disk this replace changed, unless they changed since. Open tabs: use Ctrl+Z in the tab.";
+        ? $"This replace changed nothing. Restores the files on disk the replace before it changed, unless they changed since. Open tabs: use {UndoKey} in the tab."
+        : $"Restores the files on disk this replace changed, unless they changed since. Open tabs: use {UndoKey} in the tab.";
+
+    private string UndoKey => Gesture.ToDisplayText("Ctrl+Z", _host.ShortcutPlatform);
 
     /// <summary>Completes when no planning or writing runs (tests).</summary>
     internal Task WhenIdle => _idle.Task;
@@ -279,7 +282,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         int tabs = rows.Count(r => r.CanReplace && r.IsOpenInTab);
         Note = tabs == 0
             ? "Nothing is written until you choose Replace. Files keep their encoding and line endings."
-            : $"Nothing is written until you choose Replace. {FindInFilesViewModel.Count(tabs, "file is", "files are")} open in a tab: the tab is changed (Ctrl+Z undoes it), not the file.";
+            : $"Nothing is written until you choose Replace. {FindInFilesViewModel.Count(tabs, "file is", "files are")} open in a tab: the tab is changed ({UndoKey} undoes it), not the file.";
         ProgressText = string.Empty;
         OnCheckedChanged();
         Stage = ReplaceStage.Preview;
@@ -620,7 +623,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         PageEditOutcome outcome = await tab.ApplyReplaceInFilesAsync(planned, target!).ConfigureAwait(true);
         return outcome switch
         {
-            PageEditOutcome.Applied => new ReplaceSummaryItem(row.FullPath, row.RelativePath, FileReplaceResult.Replaced, edits.Count, null, true),
+            PageEditOutcome.Applied => new ReplaceSummaryItem(row.FullPath, row.RelativePath, FileReplaceResult.Replaced, edits.Count, null, true) { UndoKey = UndoKey },
             PageEditOutcome.Overtaken => Skip("The tab changed while replacing (your edit was kept): search again."),
             _ => new ReplaceSummaryItem(row.FullPath, row.RelativePath, FileReplaceResult.Failed, 0, "The editor did not take the change; nothing was changed.", true),
         };

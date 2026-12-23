@@ -13,6 +13,7 @@
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import { BridgeRequestError } from '../bridge/client';
 import type { DiffCloseReason, DiffKind, DiffOpenPayload, DiffOpenResult, DiffStatePayload } from '../bridge/protocol';
+import { shownKeys } from '../platform';
 import type { ViewLayout } from '../views/viewLayout';
 import { editCalls, hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
 import { keepLeftSideWrap } from './diffWrap';
@@ -54,20 +55,20 @@ const KIND_TEXT: Record<DiffKind, KindText> = {
   disk: {
     title: 'Changes',
     pane: 'Changes on disk compared with your buffer',
-    accept: ['Accept change', 'Take the disk version of the current change into your buffer (Alt+Enter)'],
-    acceptAll: ['Accept all', 'Take the disk version of every change into your buffer (Alt+Shift+Enter)'],
+    accept: ['Accept change', `Take the disk version of the current change into your buffer (${shownKeys('Alt+Enter')})`],
+    acceptAll: ['Accept all', `Take the disk version of every change into your buffer (${shownKeys('Alt+Shift+Enter')})`],
   },
   reload: {
     title: 'What changed',
     pane: 'The text before the reload compared with your buffer',
-    accept: ['Revert change', 'Put the text from before the reload back into your buffer for the current change; you can undo it (Alt+Enter)'],
-    acceptAll: ['Revert all', 'Put the text from before the reload back into your buffer for every change; you can undo it (Alt+Shift+Enter)'],
+    accept: ['Revert change', `Put the text from before the reload back into your buffer for the current change; you can undo it (${shownKeys('Alt+Enter')})`],
+    acceptAll: ['Revert all', `Put the text from before the reload back into your buffer for every change; you can undo it (${shownKeys('Alt+Shift+Enter')})`],
   },
   history: {
     title: 'Compare with your buffer',
     pane: 'An older version compared with your buffer',
-    accept: ['Revert change', 'Put the text of the older version (left) back into your buffer for the current change; you can undo it (Alt+Enter)'],
-    acceptAll: ['Revert all', 'Put the text of the older version (left) back into your buffer for every change; you can undo it (Alt+Shift+Enter)'],
+    accept: ['Revert change', `Put the text of the older version (left) back into your buffer for the current change; you can undo it (${shownKeys('Alt+Enter')})`],
+    acceptAll: ['Revert all', `Put the text of the older version (left) back into your buffer for every change; you can undo it (${shownKeys('Alt+Shift+Enter')})`],
   },
 };
 

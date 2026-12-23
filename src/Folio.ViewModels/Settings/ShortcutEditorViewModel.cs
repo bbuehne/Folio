@@ -49,7 +49,7 @@ public sealed class ShortcutRowViewModel : ObservableObject
     }
 
     /// <summary>The shortcut as printed on the keys, or "None".</summary>
-    public string ShortcutText => _gesture is null ? "None" : Commands.Gesture.ToDisplayText(_gesture);
+    public string ShortcutText => _gesture is null ? "None" : Commands.Gesture.ToDisplayText(_gesture, Command.Platform);
 
     /// <summary>True when the user set or removed this command's shortcut.</summary>
     public bool IsChanged
@@ -78,7 +78,7 @@ public sealed class ShortcutRowViewModel : ObservableObject
     internal bool Matches(string search)
     {
         // "Ctrl+S" is that key, not every shortcut that starts so; "Ctrl+Shift" is not a whole shortcut and is looked for as text.
-        if (search.Contains('+', StringComparison.Ordinal) && Commands.Gesture.Normalize(search) is { } gesture)
+        if (search.Contains('+', StringComparison.Ordinal) && Commands.Gesture.Normalize(search, Command.Platform) is { } gesture)
         {
             return Commands.Gesture.Same(gesture, _gesture);
         }
@@ -102,6 +102,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     private readonly IDialogService _dialogs;
     private readonly Func<bool> _canEdit;
     private readonly Func<string, string?>? _characterTypedBy;
+    private readonly ShortcutPlatform _platform;
     private readonly ShortcutRowViewModel[] _all;
     private ResolvedShortcuts _resolved = ResolvedShortcuts.Empty;
     private ShortcutRowViewModel? _selected;
@@ -117,13 +118,15 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     /// <param name="dialogs">Asks before Reset all.</param>
     /// <param name="canEdit">False while settings.json cannot be written.</param>
     /// <param name="characterTypedBy">The character a gesture with Ctrl+Alt types on the current keyboard layout (AltGr), or null.</param>
+    /// <param name="platform">Whose keyboard the shortcuts are for.</param>
     internal ShortcutEditorViewModel(
         IReadOnlyList<FolioCommand> commands,
         Func<ShortcutOverrides> stored,
         Func<Func<ShortcutOverrides, ShortcutOverrides>, bool> commit,
         IDialogService dialogs,
         Func<bool> canEdit,
-        Func<string, string?>? characterTypedBy)
+        Func<string, string?>? characterTypedBy,
+        ShortcutPlatform platform = ShortcutPlatform.Windows)
     {
         _commands = commands;
         _stored = stored;
@@ -131,6 +134,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
         _dialogs = dialogs;
         _canEdit = canEdit;
         _characterTypedBy = characterTypedBy;
+        _platform = platform;
         _all = [.. commands.Select(c => new ShortcutRowViewModel(c))];
         ChangeCommand = new RelayCommand(StartRecording, () => CanChange && !IsBusy);
         RemoveCommand = new RelayCommand(Remove, () => CanChange && !IsBusy && _selected!.Gesture is not null);
@@ -263,7 +267,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
             return;
         }
 
-        ShortcutCheck check = ShortcutPolicy.Check(gesture, _commands);
+        ShortcutCheck check = ShortcutPolicy.Check(gesture, _commands, _platform);
         if (check.IsRefused)
         {
             Show(StatusText, check.Message + " Press another key, or Escape to cancel.");
@@ -293,7 +297,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     internal void Sync()
     {
         ShortcutOverrides stored = _stored();
-        _resolved = ShortcutResolver.Resolve(_commands, stored);
+        _resolved = ShortcutResolver.Resolve(_commands, stored, _platform);
         foreach (ShortcutRowViewModel row in _all)
         {
             row.Gesture = _resolved.Effective[row.Id] ?? row.Command.ScopedGesture;
@@ -319,7 +323,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
 
         string text = $"{(changed.Length == 1 ? "1 shortcut goes" : $"{changed.Length} shortcuts go")} back to the default:"
             + Environment.NewLine + Environment.NewLine
-            + string.Join(Environment.NewLine, changed.Take(12).Select(r => $"- {r.Name}: {r.ShortcutText} to {(r.Command.DefaultGesture is { } g ? Gesture.ToDisplayText(g) : "None")}"))
+            + string.Join(Environment.NewLine, changed.Take(12).Select(r => $"- {r.Name}: {r.ShortcutText} to {(r.Command.DefaultGesture is { } g ? Gesture.ToDisplayText(g, _platform) : "None")}"))
             + (changed.Length > 12 ? Environment.NewLine + $"- and {changed.Length - 12} more" : string.Empty);
         if (await _dialogs.ConfirmAsync(new ConfirmRequest("Reset all shortcuts", text, "Reset all")).ConfigureAwait(true)
             && _canEdit() && _commit(WithoutKnown))
@@ -364,7 +368,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     private void Propose(ShortcutRowViewModel row, string gesture, bool isReset = false)
     {
         ShortcutRowViewModel? owner = OwnerOf(gesture, row);
-        string shown = Gesture.ToDisplayText(gesture);
+        string shown = Gesture.ToDisplayText(gesture, _platform);
         var consequences = new List<string>();
         if (owner is not null)
         {
@@ -373,7 +377,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
 
         if (!isReset)
         {
-            if (ShortcutPolicy.Check(gesture, _commands).Message is { } warning)
+            if (ShortcutPolicy.Check(gesture, _commands, _platform).Message is { } warning)
             {
                 consequences.Add(warning);
             }
@@ -419,7 +423,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
             return;
         }
 
-        End($"{Gesture.ToDisplayText(gesture)} is now the shortcut of \"{row.Name}\"." + (owner is null ? string.Empty : $" \"{owner.Name}\" has no shortcut."));
+        End($"{Gesture.ToDisplayText(gesture, _platform)} is now the shortcut of \"{row.Name}\"." + (owner is null ? string.Empty : $" \"{owner.Name}\" has no shortcut."));
     }
 
     /// <summary>
@@ -428,7 +432,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     /// </summary>
     private ShortcutOverrides Assign(ShortcutOverrides overrides, FolioCommand target, string gesture)
     {
-        ResolvedShortcuts now = ShortcutResolver.Resolve(_commands, overrides);
+        ResolvedShortcuts now = ShortcutResolver.Resolve(_commands, overrides, _platform);
         foreach (FolioCommand other in _commands)
         {
             if (ReferenceEquals(other, target) || !ShortcutResolver.IsEditable(other))
@@ -436,7 +440,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
                 continue;
             }
 
-            string? claimed = overrides.Find(other.Id) is { } entry ? entry.IsText ? Gesture.Normalize(entry.Value) : null : other.DefaultGesture;
+            string? claimed = overrides.Find(other.Id) is { } entry ? entry.IsText ? Gesture.Normalize(entry.Value, _platform) : null : other.DefaultGesture;
             if (Gesture.Same(claimed, gesture) || Gesture.Same(now.Effective[other.Id], gesture))
             {
                 overrides = other.DefaultGesture is null ? overrides.Without(other.Id) : overrides.With(other.Id, ShortcutOverrides.None);

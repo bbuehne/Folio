@@ -760,7 +760,7 @@ public sealed class SessionStore : IDisposable
     {
         long total = references.Values
             .DistinctBy(r => r.FileName, PathIdentity.Comparer)
-            .Where(r => !string.Equals(r.FileName, candidate.FileName, PathIdentity.Comparison))
+            .Where(r => !PathIdentity.Equals(r.FileName, candidate.FileName))
             .Sum(r => r.Length);
         if (total + candidate.Length <= _options.MaxTotalBufferBytes)
         {

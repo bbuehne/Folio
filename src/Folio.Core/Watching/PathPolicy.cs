@@ -104,10 +104,4 @@ public static class PathPolicy
 
         return path.Length > 2 && (path[0] is '\\' or '/') && (path[1] is '\\' or '/');
     }
-
-    /// <summary>True when <paramref name="path"/> is <paramref name="root"/> or below it, compared with <paramref name="comparison"/>.</summary>
-    internal static bool IsUnder(string path, string root, StringComparison comparison) =>
-        path.Length > root.Length
-            ? path.StartsWith(root, comparison) && (path[root.Length] == Path.DirectorySeparatorChar || root.EndsWith(Path.DirectorySeparatorChar))
-            : string.Equals(path, root, comparison);
 }

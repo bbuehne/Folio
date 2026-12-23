@@ -39,7 +39,7 @@ internal sealed class GitIndex
         WrittenUtc = writtenUtc;
         Length = length;
         _exact = new Dictionary<string, int>(entries.Length, StringComparer.Ordinal);
-        _folded = PathIdentity.PlatformCase == PathCase.Insensitive ? new Dictionary<string, int>(entries.Length, PathIdentity.Comparer) : null;
+        _folded = PathIdentity.PlatformCase != PathCase.Sensitive ? new Dictionary<string, int>(entries.Length, PathIdentity.Comparer) : null;
         _folders = new HashSet<string>(PathIdentity.Comparer);
         Ranges = new Dictionary<string, (int Start, int Count)>(StringComparer.Ordinal);
         for (int i = 0; i < entries.Length; i++)

@@ -186,7 +186,7 @@ public sealed class TabColorStore : IDisposable
     public int MoveRules(string oldPath, string newPath)
     {
         if (TabColorRules.NormalizePath(oldPath) is not { } from || TabColorRules.NormalizePath(newPath) is not { } to
-            || string.Equals(from, to, PathIdentity.Comparison))
+            || PathIdentity.Equals(from, to))
         {
             return 0;
         }

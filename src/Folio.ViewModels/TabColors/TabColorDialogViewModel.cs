@@ -218,7 +218,7 @@ public sealed partial class TabColorDialogViewModel : ObservableObject
                 string level = levels[i];
                 bool isFile = i == levels.Count - 1;
                 string label = i == 0 ? level : System.IO.Path.GetFileName(level);
-                bool isRepo = RepositoryRoot is not null && string.Equals(level, RepositoryRoot, PathIdentity.Comparison);
+                bool isRepo = RepositoryRoot is not null && PathIdentity.Equals(level, RepositoryRoot);
                 Segments.Add(new TabColorSegmentViewModel(level, label, i + 1, levels.Count, isFile, isRepo));
             }
 
@@ -367,7 +367,7 @@ public sealed partial class TabColorDialogViewModel : ObservableObject
                 ? " This tab will have no color."
                 : after.Source == TabColorSource.Automatic
                     ? $" This tab will be {TabColorPalette.Get(c).Name} (automatic, not saved)."
-                    : after.RulePath is { } p && !string.Equals(p, segment.Path, PathIdentity.Comparison)
+                    : after.RulePath is { } p && !PathIdentity.Equals(p, segment.Path)
                         ? $" This tab will be {TabColorPalette.Get(c).Name}, from {LabelOf(p)}{(IsDeeper(p, segment.Path) ? ", which is closer to the file" : string.Empty)}."
                         : $" This tab will be {TabColorPalette.Get(c).Name}.";
             return action + result;
@@ -514,7 +514,7 @@ public sealed partial class TabColorDialogViewModel : ObservableObject
     }
 
     private string LabelOf(string path) =>
-        Segments.FirstOrDefault(s => string.Equals(s.Path, path, PathIdentity.Comparison)) is { } segment
+        Segments.FirstOrDefault(s => PathIdentity.Equals(s.Path, path)) is { } segment
             ? segment.IsFile ? "this file's own color" : segment.Label
             : path;
 
@@ -527,7 +527,7 @@ public sealed partial class TabColorDialogViewModel : ObservableObject
             return TabColorResolution.None;
         }
 
-        List<TabColorRule> rules = [.. _service.Store.Rules.Where(r => !string.Equals(r.Path, segment.Path, PathIdentity.Comparison))];
+        List<TabColorRule> rules = [.. _service.Store.Rules.Where(r => !PathIdentity.Equals(r.Path, segment.Path))];
         if (_selectedSwatch.Color is { } c)
         {
             rules.Add(new TabColorRule(segment.Path, c));

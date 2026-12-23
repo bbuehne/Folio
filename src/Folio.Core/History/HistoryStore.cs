@@ -1175,7 +1175,7 @@ public sealed partial class HistoryStore : IHistoryStore
     private bool TryDeleteOwn(FileSystemInfo item, string folder)
     {
         if (item is not FileInfo
-            || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(item.FullName)), folder, PathIdentity.Comparison))
+            || !PathIdentity.Equals(Path.GetDirectoryName(Path.GetFullPath(item.FullName)), folder))
         {
             return false;
         }

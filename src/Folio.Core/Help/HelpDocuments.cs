@@ -68,8 +68,7 @@ public sealed class HelpDocuments(AppPaths paths, string applicationDirectory)
 
         try
         {
-            string folder = Path.GetFullPath(_paths.HelpDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return Path.GetFullPath(path).StartsWith(folder, PathIdentity.Comparison);
+            return PathIdentity.Below(Path.GetFullPath(path), Path.GetFullPath(_paths.HelpDirectory)) is not null;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

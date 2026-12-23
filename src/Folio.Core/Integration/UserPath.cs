@@ -104,7 +104,7 @@ public static class PathList
     }
 
     private static bool Same(string segment, string entry) =>
-        string.Equals(Normalize(segment), Normalize(entry), PathIdentity.Comparison);
+        PathIdentity.Equals(Normalize(segment), Normalize(entry));
 
     private static string Normalize(string value)
     {

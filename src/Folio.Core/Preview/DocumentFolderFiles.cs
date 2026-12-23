@@ -221,7 +221,7 @@ public static class DocumentFolderFiles
         }
 
         string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, PathIdentity.Comparison))
+        if (PathIdentity.Below(full, root) is null)
         {
             return DocumentFileResult.Refuse("outside the document folder");
         }

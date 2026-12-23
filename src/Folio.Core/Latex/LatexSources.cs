@@ -321,9 +321,9 @@ public static partial class LatexSources
                 continue;
             }
 
-            if (full.StartsWith(outDir + Path.DirectorySeparatorChar, PathIdentity.Comparison))
+            if (PathIdentity.Below(full, outDir) is { } rest)
             {
-                full = Path.GetFullPath(Path.Combine(baseDir, full[(outDir.Length + 1)..]));
+                full = Path.GetFullPath(Path.Combine(baseDir, rest));
             }
 
             if (File.Exists(full) && !result.Contains(full, PathIdentity.Comparer))
@@ -366,7 +366,7 @@ public static partial class LatexSources
 
             foreach (string candidate in candidates.Order(StringComparer.OrdinalIgnoreCase))
             {
-                if (string.Equals(candidate, texPath, PathIdentity.Comparison))
+                if (PathIdentity.Equals(candidate, texPath))
                 {
                     continue;
                 }

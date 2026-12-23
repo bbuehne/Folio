@@ -248,7 +248,7 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider
         {
             var files = new DirectoryInfo(_directory)
                 .EnumerateFiles($"{_options.FileNamePrefix}-*.log")
-                .Where(f => !string.Equals(f.FullName, keepPath, PathIdentity.Comparison))
+                .Where(f => !PathIdentity.Equals(f.FullName, keepPath))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .ThenByDescending(f => f.Name, StringComparer.Ordinal)
                 .ToList();

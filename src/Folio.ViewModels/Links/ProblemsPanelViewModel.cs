@@ -225,7 +225,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
     /// <summary>The active tab or its file changed: the Backlinks section follows it.</summary>
     internal void OnActiveDocumentChanged()
     {
-        if (_disposed || string.Equals(_lastBacklinksFor, _host.ActiveFilePath, PathIdentity.Comparison) && _lastBacklinksFor is not null)
+        if (_disposed || PathIdentity.Equals(_lastBacklinksFor, _host.ActiveFilePath) && _lastBacklinksFor is not null)
         {
             return;
         }
@@ -420,8 +420,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
         }
 
         string name = Path.GetFileName(active);
-        string root = index.Root + Path.DirectorySeparatorChar;
-        if (!active.StartsWith(root, PathIdentity.Comparison))
+        if (PathIdentity.Below(active, index.Root) is null)
         {
             return $"{name} is not in the open folder; links to it are not tracked.";
         }

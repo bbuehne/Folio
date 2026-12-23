@@ -308,13 +308,16 @@ public static class ProjectIdentity
         {
             string name = names[i];
             string? stored = null;
+
+            // The listing's own filter compares the characters as they are, so a name with an accent needs the whole folder on a Mac.
+            string pattern = PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm && !Ascii.IsValid(name) ? "*" : name;
             if (name.AsSpan().IndexOfAny('*', '?') < 0)
             {
                 try
                 {
-                    foreach (FileSystemInfo info in new DirectoryInfo(current).EnumerateFileSystemInfos(name, options))
+                    foreach (FileSystemInfo info in new DirectoryInfo(current).EnumerateFileSystemInfos(pattern, options))
                     {
-                        if (string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase))
+                        if (PathIdentity.Equals(info.Name, name))
                         {
                             stored = info.Name;
                             break;

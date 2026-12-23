@@ -122,7 +122,7 @@ public static class CrashReport
         {
             foreach (FileInfo old in new DirectoryInfo(crashDirectory)
                 .EnumerateFiles(FilePattern)
-                .Where(f => !string.Equals(f.FullName, keep, PathIdentity.Comparison))
+                .Where(f => !PathIdentity.Equals(f.FullName, keep))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .ThenByDescending(f => f.Name, StringComparer.Ordinal)
                 .Skip(MaxReports - 1))

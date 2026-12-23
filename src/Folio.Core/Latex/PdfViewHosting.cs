@@ -115,8 +115,7 @@ public static class PdfViewHosting
 
         string root = Path.GetFullPath(pageFolder);
         string full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
-        string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, PathIdentity.Comparison))
+        if (PathIdentity.Below(full, root) is null)
         {
             return PdfViewRequest.Refuse("outside the page's folder");
         }

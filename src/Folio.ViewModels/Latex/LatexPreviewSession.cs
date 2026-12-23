@@ -786,7 +786,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         line = Math.Max(1, line);
-        if (_tab.FilePath is { } own && string.Equals(Path.GetFullPath(own), Path.GetFullPath(path), PathIdentity.Comparison))
+        if (_tab.FilePath is { } own && PathIdentity.Equals(Path.GetFullPath(own), Path.GetFullPath(path)))
         {
             _tab.ShowEditorForReveal();
             _tab.RequestReveal(line);
@@ -863,7 +863,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     private void EnsureBuild(string path, string why)
     {
-        if (string.Equals(_buildPath, path, PathIdentity.Comparison))
+        if (PathIdentity.Equals(_buildPath, path))
         {
             return;
         }

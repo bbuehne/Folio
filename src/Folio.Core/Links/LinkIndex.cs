@@ -191,7 +191,7 @@ public sealed class LinkIndex : IDisposable
                 return;
             }
 
-            bool ignoreFile = IsIgnoreFile(change.Path) || (change.OldPath is { } old && IsIgnoreFile(old));
+            bool ignoreFile = IgnoreRules.IsIgnoreFile(change.Path) || (change.OldPath is { } old && IgnoreRules.IsIgnoreFile(old));
             bool listChanges = ignoreFile || change.IsDirectory || change.Kind != FolderEntryChangeKind.Changed;
             bool document = !change.IsDirectory && IsDocument(change.Path);
             if (!listChanges && !document)
@@ -704,10 +704,6 @@ public sealed class LinkIndex : IDisposable
     private static bool IsHtml(string path) =>
         Path.GetExtension(path) is { } ext
         && (ext.Equals(".html", StringComparison.OrdinalIgnoreCase) || ext.Equals(".htm", StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsIgnoreFile(string path) =>
-        string.Equals(Path.GetFileName(path), ".gitignore", PathIdentity.Comparison)
-        || path.EndsWith(Path.Combine(".git", "info", "exclude"), PathIdentity.Comparison);
 
     private void SetBusyLocked()
     {

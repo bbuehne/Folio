@@ -147,7 +147,7 @@ public sealed partial class LatexBuildFolderPruner
             cancellationToken.ThrowIfCancellationRequested();
             string full = Path.GetFullPath(child.FullName);
             if (!IsBuildFolderName(child.Name)
-                || !string.Equals(Path.GetDirectoryName(full), builds, PathIdentity.Comparison)
+                || !PathIdentity.Equals(Path.GetDirectoryName(full), builds)
                 || child.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 ignored++; // not one of ours, or a link someone put here: never followed, never deleted
@@ -218,7 +218,7 @@ public sealed partial class LatexBuildFolderPruner
             (DirectoryInfo dir, bool top) = pending.Pop();
             foreach (FileSystemInfo entry in dir.EnumerateFileSystemInfos("*", Everything))
             {
-                if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, PathIdentity.Comparison))
+                if (top && entry is FileInfo && PathIdentity.Equals(entry.Name, LockFileName))
                 {
                     continue;
                 }
@@ -318,7 +318,7 @@ public sealed partial class LatexBuildFolderPruner
         int failures = 0;
         foreach (FileSystemInfo entry in entries)
         {
-            if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, PathIdentity.Comparison))
+            if (top && entry is FileInfo && PathIdentity.Equals(entry.Name, LockFileName))
             {
                 continue; // held by us right now; deleted after release
             }

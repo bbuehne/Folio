@@ -317,8 +317,8 @@ public static partial class TectonicLogParser
         }
 
         bool sameFile = a.FullPath is not null && b.FullPath is not null
-            ? string.Equals(a.FullPath, b.FullPath, PathIdentity.Comparison)
-            : a.File is null || b.File is null || string.Equals(Path.GetFileNameWithoutExtension(a.File), Path.GetFileNameWithoutExtension(b.File), PathIdentity.Comparison);
+            ? PathIdentity.Equals(a.FullPath, b.FullPath)
+            : a.File is null || b.File is null || PathIdentity.Equals(Path.GetFileNameWithoutExtension(a.File), Path.GetFileNameWithoutExtension(b.File));
         if (!sameFile)
         {
             return false;

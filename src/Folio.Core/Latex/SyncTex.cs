@@ -606,7 +606,7 @@ public static class SyncTexReader
                 continue;
             }
 
-            if (IsUnder(full, root) || options.ProjectFiles.Contains(full, PathIdentity.Comparer))
+            if (PathIdentity.Below(full, root) is not null || options.ProjectFiles.Contains(full, PathIdentity.Comparer))
             {
                 return full;
             }
@@ -628,12 +628,6 @@ public static class SyncTexReader
         {
             yield return trimmed + ".tex";
         }
-    }
-
-    private static bool IsUnder(string path, string folder)
-    {
-        string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
-        return path.StartsWith(prefix, PathIdentity.Comparison);
     }
 
     /// <summary>Reads lines of bytes, bounded in total and per line.</summary>

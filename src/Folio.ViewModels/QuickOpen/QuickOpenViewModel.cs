@@ -396,7 +396,7 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
         }
 
         // The highlight stays on its file when only the index changed (a file appeared); a new query starts at the top.
-        QuickOpenItem? keep = string.Equals(query, _appliedQuery, StringComparison.Ordinal) && _selected is { } current ? items.FirstOrDefault(i => string.Equals(i.FullPath, current.FullPath, PathIdentity.Comparison)) : null;
+        QuickOpenItem? keep = string.Equals(query, _appliedQuery, StringComparison.Ordinal) && _selected is { } current ? items.FirstOrDefault(i => PathIdentity.Equals(i.FullPath, current.FullPath)) : null;
         _appliedQuery = query;
         Items = items;
         SelectedItem = keep ?? items.FirstOrDefault();

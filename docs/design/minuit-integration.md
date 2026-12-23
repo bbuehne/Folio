@@ -63,3 +63,15 @@ Not decided by the owner and not built. Since section 1 was written, Minuit rele
 6. A `folio:` link stays out. If wanted, compare it with asking through the connector, behind a security ADR.
 
 **For the owner to decide:** whether and when to build it, the privacy text, and whether Minuit should be able to open files in Folio.
+
+### Changed later the same day: it must also work on the Mac, and perhaps iOS
+
+The Minuit session reports this as the owner's requirement. A connector on the same PC cannot meet it, so points 2 and 3 above are replaced;
+the rest stands. Still a discussion, nothing approved.
+
+- Folio gets a **list** (id, title, state, "as of" time, optional link), keeps a copy and looks ids up on the device.
+- **Possible sources:** the repository's own `.beads/issues.jsonl` (no network, as fresh as the last export or pull), or a list that Minuit
+  publishes to Eponine and Folio fetches over HTTPS (fresher, works on iOS; issue titles leave the PC). Folio's lean: the file first.
+- A fetching client inside Folio needs an amendment of [ADR 0841](../decisions/0841-extensions-are-out-of-process-connectors.md), a neutral format,
+  a read-only key separate from the Inbox's, and new privacy text. Off by default.
+- **Project:** beads' `project_id` where Folio can read it, else the person picks the project; an id that fits several projects stays plain.

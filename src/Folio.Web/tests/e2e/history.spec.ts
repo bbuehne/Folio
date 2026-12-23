@@ -107,6 +107,12 @@ test.describe('history diff view', () => {
     await openDiff(page, 3);
     const original = page.locator('#folio-history .original-in-monaco-diff-editor .view-lines');
     const modified = page.locator('#folio-history .modified-in-monaco-diff-editor .view-lines');
+    // The unchanged middle is folded a moment after the changes are known; the text is only settled after that.
+    for (const side of [original, modified]) {
+      await expect(side).toContainText('eight');
+      await expect(side).not.toContainText('nine');
+    }
+
     const before = { original: await original.innerText(), modified: await modified.innerText() };
     for (const side of [original, modified]) {
       await side.click();

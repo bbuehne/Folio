@@ -472,6 +472,36 @@ public sealed class CommandLineParserTests
         Assert.Contains("claude mcp add folio -- folio mcp", CommandLineParser.HelpText, StringComparison.Ordinal);
     }
 
+    // ---- folio --ask-open (folio-15c4, ADR 0881) --------------------------------------------------------------------
+
+    [Fact]
+    public void AskOpen_AsTheFirstArgument_PassesOnARequest_WithNothingToOpen()
+    {
+        LaunchOptions options = Ok("--ask-open", "--data-dir", @"D:\folio-data");
+
+        Assert.True(options.AskOpen);
+        Assert.Empty(options.Targets);
+        Assert.Equal(@"D:\folio-data", options.DataDir);
+        Assert.False(options.BackgroundPrimary);
+        Assert.Null(Ok("--ask-open").DataDir);
+        Assert.False(Ok("notes.md").AskOpen);
+        Assert.Contains("--ask-open", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--ask-open", "notes.md")]
+    [InlineData("--ask-open", "--wait")]
+    [InlineData("--ask-open", "--automation")]
+    [InlineData("--ask-open", "--", "notes.md")]
+    [InlineData("--ask-open=1")]
+    [InlineData("--new-window", "--ask-open")]
+    [InlineData("notes.md", "--ask-open")]
+    [InlineData("mcp", "--ask-open")]
+    public void AskOpen_StandsAlone(params string[] args)
+    {
+        Fails(args);
+    }
+
     // ---- folio bridge (folio-ltg.1, ADR 0840) -----------------------------------------------------------------------
 
     [Fact]

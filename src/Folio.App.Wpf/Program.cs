@@ -126,6 +126,12 @@ internal static class Program
             return SessionBridge.SessionBridgeLaunch.Run(options, paths, logging, log);
         }
 
+        if (options.AskOpen)
+        {
+            // folio --ask-open (ADR 0881): passes one connector request to a running Folio; never the primary itself.
+            return OpenRequests.AskOpenLaunch.Run(paths, log);
+        }
+
         if (options.Wait)
         {
             // A --wait launch is never the primary (ADR 0150): it starts one in the background when none runs, then

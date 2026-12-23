@@ -19,7 +19,7 @@
 
 `folio --ask-open [--data-dir PATH]` reads **one line** of JSON from standard input, writes **one line** of JSON to standard output and exits. Nothing from the request is
 ever on a command line. It never starts Folio. UTF-8, one object, at most 16 KiB. Unknown, duplicate and missing fields are refused.
-It answers within 2 seconds; a caller should give it a few and then treat it as refused.
+It waits at most 2 seconds for the line and then at most 2 seconds for Folio, so a caller can give it 5 and then treat it as refused.
 
 **It is an option and not a word like `folio bridge` on purpose.** Every released Folio refuses an unknown option: exit code 2, a line on standard error, nothing on
 standard output, no window. An unknown *word* would be taken for a file's name. So a caller needs no version check.
@@ -61,9 +61,9 @@ No is not reported either; later requests get `busy` for a while, for every fold
 
 ### 3. What Folio does with it, in this order
 
-1. **Switch:** `connections.openRequests`, off by default, in Settings > Connections: "Programs may ask to open a project file". The Inbox's switch does not include it.
-2. **Rate:** at most one request a second is taken, one question is open at a time in the whole app, and for 30 seconds after a No none is taken. Nothing is queued.
-3. **Form:** the rules of section 1, without touching the disk. Then the answer is sent.
+1. **Form:** the rules of section 1, without touching the disk; `folio --ask-open` checks them, and Folio checks them again.
+2. **Switch:** `connections.openRequests`, off by default, in Settings > Connections: "Programs may ask to open a project file". The Inbox's switch does not include it.
+3. **Rate:** at most one request a second is taken, one question is open at a time in the whole app, and for 30 seconds after a No none is taken. Nothing is queued. Then the answer is sent.
 4. **Folder:** links in the folder's own path are followed first, and everything below uses the folder they lead to: it is on a fixed or removable drive of this computer (not a mapped network drive), holds a `.git` or `.beads` entry itself, and is not a drive's root, the user's
    profile folder or a folder above that. No program such as `git` is started to find out.
 5. **File:** an ordinary file, still inside that folder after every link on the way is followed. A link is read, not followed blindly: one that leads to another computer or

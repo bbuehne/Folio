@@ -32,6 +32,7 @@ public static class CommandLineParser
         Usage: folio [options] [--] [path ...]
                folio mcp [--data-dir PATH]
                folio bridge [--data-dir PATH] [--no-start]
+               folio --ask-open [--data-dir PATH]
 
         Opens files and folders in Folio. If Folio is already running for this user,
         the paths are sent to the running instance and open as tabs there.
@@ -62,6 +63,10 @@ public static class CommandLineParser
         Folio in the background when none runs; with --no-start it only connects to a
         running Folio and otherwise exits with 3.
 
+        folio --ask-open passes one request to open a project file, a line of JSON on
+        standard input, to a running Folio and writes a line of JSON back. Folio asks
+        you first, and only takes requests when you allow them in Settings, Connections.
+
         Exit codes:
           0  success
           2  invalid command line
@@ -69,6 +74,7 @@ public static class CommandLineParser
           4  the running instance rejected the request
           5  --wait: the running instance exited before the documents were closed
           6  --wait: stopped waiting (Ctrl+C); the documents stay open in Folio
+          7  --ask-open: not now; Folio is asking about, or just refused, another file
         """;
 
     private const string LineOption = "--line";
@@ -96,6 +102,10 @@ public static class CommandLineParser
     /// See <see cref="LaunchOptions.NoStart"/>.</summary>
     public const string NoStartOption = "--no-start";
 
+    /// <summary>First argument that passes on a connector's request (ADR 0881). An option and not a word: every older Folio refuses an
+    /// unknown option without opening anything, but would take a word for a file's name.</summary>
+    public const string AskOpenOption = "--ask-open";
+
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -122,7 +132,7 @@ public static class CommandLineParser
             return CommandLineParseResult.Version();
         }
 
-        if (args.Count > 0 && args[0] is McpCommand or BridgeCommand)
+        if (args.Count > 0 && args[0] is McpCommand or BridgeCommand or AskOpenOption)
         {
             return ParseSubcommand(args, workingDirectory);
         }
@@ -328,6 +338,11 @@ public static class CommandLineParser
             {
                 return CommandLineParseResult.Fail($"Invalid --data-dir: {pathError}");
             }
+        }
+
+        if (command == AskOpenOption)
+        {
+            return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir) { AskOpen = true });
         }
 
         return CommandLineParseResult.Run(command == McpCommand

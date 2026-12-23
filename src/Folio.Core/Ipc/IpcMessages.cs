@@ -341,4 +341,6 @@ internal sealed class DisplayScreenshotTakenPayload
 [JsonSerializable(typeof(DisplayRevealedPayload))]
 [JsonSerializable(typeof(DisplayScreenshotPayload))]
 [JsonSerializable(typeof(DisplayScreenshotTakenPayload))]
+[JsonSerializable(typeof(OpenRequests.OpenRequestPayload))]
+[JsonSerializable(typeof(OpenRequests.OpenRequestAnswerPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

@@ -39,6 +39,10 @@ public sealed class LaunchOptions
     /// Folio only. When none runs, the bridge reports <c>folioUnavailable</c> and exits 3 instead of starting one.</summary>
     public bool NoStart { get; init; }
 
+    /// <summary><c>folio --ask-open</c> (ADR 0881): pass one connector request from standard input to the running Folio and write its
+    /// answer. Only <c>--data-dir</c> may follow; there are no targets. Never starts Folio and is never the primary itself.</summary>
+    public bool AskOpen { get; init; }
+
     /// <summary><c>folio mcp</c> (ADR 0710): run the stdio MCP server instead of the app. Only <c>--data-dir</c> may follow;
     /// there are no targets. The process forwards tool calls to the primary (starting one in the background for <c>open</c>)
     /// and is never the primary itself.</summary>

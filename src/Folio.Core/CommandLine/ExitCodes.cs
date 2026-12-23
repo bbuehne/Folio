@@ -33,4 +33,8 @@ public static class ExitCodes
     /// <summary><c>--wait</c> only: the waiting launch was told to stop waiting (Ctrl+C or Ctrl+Break in its console,
     /// ADR 0150). The documents stay open in Folio; only the wait ends, and the caller (git) sees a failure.</summary>
     public const int WaitCancelled = 6;
+
+    /// <summary><c>--ask-open</c> only: Folio does not take the request now (too soon after another one, a question is open, or the
+    /// quiet time after a No; ADR 0881).</summary>
+    public const int Busy = 7;
 }

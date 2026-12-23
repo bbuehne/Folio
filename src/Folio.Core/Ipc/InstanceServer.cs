@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using Folio.Core.CommandLine;
+using Folio.Core.OpenRequests;
 
 namespace Folio.Core.Ipc;
 
@@ -29,6 +30,10 @@ public sealed class InstanceServerOptions
     /// <summary>When set, the server also accepts session connections (<see cref="InboxProtocol"/>, used by <c>folio bridge</c>,
     /// ADR 0840) and announces <see cref="InboxProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
     public InboxEndpoint? Inbox { get; init; }
+
+    /// <summary>When set, the server also takes connectors' requests to open a project file (ADR 0881) and announces
+    /// <see cref="OpenRequestProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
+    public OpenRequestEndpoint? OpenRequests { get; init; }
 
     /// <summary>For tests: creates a pipe instance (name, first instance). Null: <see cref="CurrentUserPipe.CreateServer"/>.</summary>
     internal Func<string, bool, NamedPipeServerStream>? CreatePipe { get; init; }
@@ -269,6 +274,11 @@ public sealed class InstanceServer : IAsyncDisposable
                     // then lives as long as the session (ADR 0840); the handshake timeout no longer applies.
                     await _server._options.Inbox!.HandleAsync(_channel, request, _shutdown).ConfigureAwait(false);
                 }
+                else if (request.Type == OpenRequestProtocol.AskOpen)
+                {
+                    // ReceiveRequestAsync only lets these through when the endpoint is set.
+                    await _server._options.OpenRequests!.HandleAsync(_channel, request).ConfigureAwait(false);
+                }
                 else
                 {
                     // ReceiveRequestAsync only lets automation requests through when automation is enabled.
@@ -395,6 +405,11 @@ public sealed class InstanceServer : IAsyncDisposable
             }
 
             if (_server._options.Inbox is not null && InboxProtocol.MessageTypes.IsRequest(message.Type))
+            {
+                return (hello.ClientProcessId, message);
+            }
+
+            if (_server._options.OpenRequests is not null && message.Type == OpenRequestProtocol.AskOpen)
             {
                 return (hello.ClientProcessId, message);
             }
@@ -563,6 +578,11 @@ public sealed class InstanceServer : IAsyncDisposable
             if (options.Inbox is not null)
             {
                 capabilities.Add(InboxProtocol.Capability);
+            }
+
+            if (options.OpenRequests is not null)
+            {
+                capabilities.Add(OpenRequestProtocol.Capability);
             }
 
             return [.. capabilities];

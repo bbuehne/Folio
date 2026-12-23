@@ -21,7 +21,8 @@ so names, schemas and errors must be exact, small and predictable.
 | `close` | `path` (required) | `{closed}` |
 | `reveal` | `path`, `line` (both required) | `{tab, line}` |
 
-`tab` is `{path, title, window_id, window, selected, view, views[], format, unsaved_changes, read_only}`. `render` is
+`tab` is `{path, title, window_id, window, selected, view, views[], format, unsaved_changes, read_only,
+updates_on_hold}` (`updates_on_hold` since ADR 0872). `render` is
 `complete`, `timeout` or `not_waited`.
 
 - **Strict arguments.** Unknown properties, wrong JSON types (a line given as `"3"` or `1.5`), out-of-range numbers and

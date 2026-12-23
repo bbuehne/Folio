@@ -1,3 +1,4 @@
+using Folio.Core.IO;
 using Folio.Core.Paths;
 
 namespace Folio.Core.Workspace;
@@ -170,13 +171,12 @@ public static class WorkspaceFileOperations
         {
             if (isDirectory)
             {
-                Directory.Move(source, target);
+                ExclusiveMove.MoveDirectory(source, target);
             }
             else
             {
-                // overwrite: false - MoveFileEx without MOVEFILE_REPLACE_EXISTING, so a file that appeared since the check is
-                // never replaced: the move fails instead.
-                File.Move(source, target, overwrite: false);
+                // A file that appeared since the check is never replaced: the move fails instead.
+                ExclusiveMove.MoveFile(source, target);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

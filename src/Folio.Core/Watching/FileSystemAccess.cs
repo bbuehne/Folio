@@ -146,8 +146,6 @@ internal interface IFileSystemAccess
 /// <summary>The real file system.</summary>
 internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
 {
-    private const int ErrorSharingViolation = 32;
-    private const int ErrorLockViolation = 33;
     private const int ChunkBytes = 1024 * 1024;
 
     public static PhysicalFileSystemAccess Instance { get; } = new();
@@ -308,7 +306,7 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         {
             return FileReadResult.NotFound;
         }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is ErrorSharingViolation or ErrorLockViolation)
+        catch (IOException ex) when (FileErrors.IsHeldByAnother(ex))
         {
             return new FileReadResult(ReadStatus.SharingViolation, null, ex.Message);
         }

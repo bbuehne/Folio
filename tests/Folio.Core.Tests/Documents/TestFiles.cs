@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using Xunit;
+
 namespace Folio.Core.Tests.Documents;
 
 /// <summary>Locates the repo's fixtures and provides throwaway folders (fixtures are never written, ADR 0006).</summary>
@@ -22,6 +25,27 @@ internal static class TestFiles
         }
 
         throw new InvalidOperationException("Could not find the repository root (fixtures/encoding/MANIFEST.json) above " + AppContext.BaseDirectory);
+    }
+}
+
+/// <summary>Creates hard links, which .NET cannot, with the system's own tool.</summary>
+internal static class HardLinks
+{
+    public const string SkipReason = "Folio reads hard links on Windows and macOS only.";
+
+    public static bool AreSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    public static void Create(string link, string target)
+    {
+        ProcessStartInfo start = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{target}\"")
+            : new ProcessStartInfo("/bin/ln", [target, link]);
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        using Process p = Process.Start(start)!;
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(File.Exists(link), "The hard link was not created.");
     }
 }
 

@@ -122,14 +122,35 @@ public sealed class AtomicFileTests
         Assert.Equal((1, 0), (calls, pauses.Count));
 
         calls = 0;
-        var sharing = new IOException("held", unchecked((int)0x80070020)); // ERROR_SHARING_VIOLATION
+        int held = OperatingSystem.IsWindows() ? unchecked((int)0x80070020) : OperatingSystem.IsMacOS() ? 35 : 11; // ERROR_SHARING_VIOLATION, EWOULDBLOCK
+        var sharing = new IOException("held", held);
         Assert.Same(sharing, Assert.Throws<IOException>(() => AtomicFile.RetryTransient(() => { calls++; throw sharing; }, pauses.Add)));
         Assert.Equal(AtomicFile.TransientAttempts, calls);
         Assert.Equal([TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)], pauses);
 
-        Assert.True(AtomicFile.IsTransientHold(new IOException("x", unchecked((int)0x80070497)))); // ERROR_UNABLE_TO_REMOVE_REPLACED
+        Assert.Equal(OperatingSystem.IsWindows(), AtomicFile.IsTransientHold(new IOException("x", unchecked((int)0x80070497)))); // ERROR_UNABLE_TO_REMOVE_REPLACED
         Assert.True(AtomicFile.IsTransientHold(new UnauthorizedAccessException()));
-        Assert.False(AtomicFile.IsTransientHold(new IOException("disk full", unchecked((int)0x80070070))));
+        Assert.False(AtomicFile.IsTransientHold(new IOException("disk full", OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28)));
+    }
+
+    [Fact]
+    public void AnExclusivelyOpenedFile_CountsAsHeldByAnother_AndAMissingOneDoesNot()
+    {
+        using var temp = new TempDirectory();
+        string path = temp.File("a.json");
+        File.WriteAllText(path, "x");
+        using var holder = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        IOException held = Assert.ThrowsAny<IOException>(() => new FileStream(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing).Dispose());
+
+        Assert.True(FileErrors.IsHeldByAnother(held), $"HResult 0x{held.HResult:X8}");
+        Assert.False(FileErrors.IsHeldByAnother(Assert.Throws<FileNotFoundException>(() => File.OpenRead(temp.File("missing")))));
+        if (!OperatingSystem.IsWindows())
+        {
+            // The Windows numbers are "broken pipe" and "argument out of domain" here.
+            Assert.False(FileErrors.IsHeldByAnother(new IOException("x", 32)));
+            Assert.False(FileErrors.IsHeldByAnother(new IOException("x", 33)));
+        }
     }
 
     [Fact]

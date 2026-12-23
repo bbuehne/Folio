@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace Folio.Core.IO;
 
 /// <summary>
@@ -38,7 +40,7 @@ internal static class AtomicFile
         string temp = Path.Combine(directory, $"{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            CreateFlushed(temp, bytes);
+            CreateFlushed(temp, bytes, permissionsOf: path);
             if (beforeCommit is not null && !beforeCommit())
             {
                 return false;
@@ -58,10 +60,23 @@ internal static class AtomicFile
     /// flushed to disk. If writing fails the partial file is removed; a removal that fails too is added to
     /// <paramref name="leftovers"/> when given.
     /// </summary>
-    public static void CreateFlushed(string path, ReadOnlySpan<byte> bytes, ICollection<string>? leftovers = null)
+    /// <param name="path">The file to create.</param>
+    /// <param name="bytes">Its content.</param>
+    /// <param name="leftovers">Collects a partial file that could not be removed.</param>
+    /// <param name="permissionsOf">
+    /// Not on Windows (a new file takes the folder's ACL there): the file whose permissions limit the new one from the start, so a
+    /// copy of a private file is never readable by others. Ignored when it does not exist.
+    /// </param>
+    public static void CreateFlushed(string path, ReadOnlySpan<byte> bytes, ICollection<string>? leftovers = null, string? permissionsOf = null)
     {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0 };
+        if (!OperatingSystem.IsWindows() && permissionsOf is not null && TryGetPermissions(permissionsOf) is { } mode)
+        {
+            options.UnixCreateMode = mode | UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
         // Creation is outside the try so a pre-existing file (CreateNew fails) is never deleted.
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 0);
+        using var stream = new FileStream(path, options);
         try
         {
             stream.Write(bytes);
@@ -72,6 +87,23 @@ internal static class AtomicFile
             stream.Dispose();
             TryDelete(path, leftovers);
             throw;
+        }
+    }
+
+    /// <summary>The read, write and execute permissions of a file, or null when it does not exist (any more).</summary>
+    [UnsupportedOSPlatform("windows")]
+    private static UnixFileMode? TryGetPermissions(string path)
+    {
+        const UnixFileMode Permissions = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        try
+        {
+            return File.GetUnixFileMode(path) & Permissions;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 
@@ -121,8 +153,8 @@ internal static class AtomicFile
     /// <summary>A failure that another process holding the file for a moment explains (see <see cref="RetryTransient"/>).</summary>
     internal static bool IsTransientHold(Exception ex) =>
         ex is UnauthorizedAccessException
-        || (ex is IOException and not FileNotFoundException and not DirectoryNotFoundException
-            && (ex.HResult & 0xFFFF) is 32 /* sharing violation */ or 33 /* lock violation */ or 1175 /* unable to remove replaced */);
+        || (ex is IOException io and not FileNotFoundException and not DirectoryNotFoundException
+            && (FileErrors.IsHeldByAnother(io) || (OperatingSystem.IsWindows() && (io.HResult & 0xFFFF) == 1175 /* unable to remove replaced */)));
 
     /// <summary>
     /// Moves <paramref name="temp"/> over <paramref name="target"/>. Another process may create or delete the
@@ -137,11 +169,17 @@ internal static class AtomicFile
             {
                 if (existed)
                 {
+                    if (MacFileSystem.IsSupported)
+                    {
+                        // File.Replace is a plain rename there and would drop them.
+                        MacFileSystem.CarryMetadata(target, temp, requireSameOwner: false);
+                    }
+
                     File.Replace(temp, target, destinationBackupFileName: null);
                 }
                 else
                 {
-                    File.Move(temp, target, overwrite: false);
+                    ExclusiveMove.MoveFile(temp, target);
                 }
 
                 return;

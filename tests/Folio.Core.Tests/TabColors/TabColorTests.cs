@@ -251,10 +251,28 @@ public sealed class TabColorTests
     [Fact]
     public void IsSameOrInside_covers_the_path_itself_and_what_is_inside()
     {
-        Assert.True(TabColorRules.IsSameOrInside(@"C:\repo", @"C:\REPO"));
-        Assert.True(TabColorRules.IsSameOrInside(@"C:\repo", @"C:\repo\a.md"));
-        Assert.False(TabColorRules.IsSameOrInside(@"C:\repo", @"C:\repository"));
+        string root = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        string repo = root + "repo";
+        Assert.True(TabColorRules.IsSameOrInside(repo, root + "REPO"));
+        Assert.True(TabColorRules.IsSameOrInside(repo, Path.Combine(repo, "a.md")));
+        Assert.False(TabColorRules.IsSameOrInside(repo, root + "repository"));
     }
+
+    [Fact]
+    public void Folder_rules_apply_with_this_platforms_own_paths()
+    {
+        string root = Path.GetPathRoot(Path.GetTempPath())!;
+        string repo = Path.Combine(root, "work", "repo");
+        string file = Path.Combine(repo, "docs", "a.md");
+        Assert.True(TabColorRules.Contains(root, file));
+        Assert.True(TabColorRules.Contains(repo, file));
+        Assert.False(TabColorRules.Contains(repo, Path.Combine(root, "work", "repository", "a.md")));
+
+        Assert.Equal(new TabColorResolution(TabColor.Blue, TabColorSource.Folder, repo), TabColorRules.Resolve(null, file, [new(root, TabColor.Red), new(repo, TabColor.Blue)]));
+        Assert.Equal(new ProjectRootResult(repo, ProjectRootKind.WorkspaceFolder), ProjectRoot.Find(file, repo, _ => false));
+        Assert.Contains("repository repo)", new TabColorResolution(TabColor.Blue, TabColorSource.Automatic, repo).Description, StringComparison.Ordinal);
+    }
+
     // ---- project root ----
 
     [Fact]
@@ -500,7 +518,8 @@ public sealed class TabColorTests
 
         public AppPaths Paths { get; }
 
-        public string Path(string relative) => System.IO.Path.Combine(_root, relative);
+        /// <summary>A path below the tree; <c>\</c> in <paramref name="relative"/> separates folders on every platform.</summary>
+        public string Path(string relative) => System.IO.Path.Combine(_root, relative.Replace('\\', System.IO.Path.DirectorySeparatorChar));
 
         public string Folder(string relative)
         {

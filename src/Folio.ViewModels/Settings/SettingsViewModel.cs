@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Folio.Core.IO;
 using Folio.Core.Settings;
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 using WatchMode = Folio.Core.Changes.WatchMode;
@@ -827,7 +828,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         try
         {
-            File.Move(path, backup, overwrite: false);
+            ExclusiveMove.MoveFile(path, backup);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

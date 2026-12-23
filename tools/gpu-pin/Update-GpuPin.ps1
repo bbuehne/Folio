@@ -38,7 +38,7 @@ function Update-Pin {
         Sort-Object { ConvertTo-Version $_.Name } | Select-Object -Last 1
     if (-not $newest) { return "No WebView2 found in $RuntimeRoot. Nothing changed." }
 
-    $target = Join-Path $newest.FullName $exe
+    $target = Join-Path (Join-Path $RuntimeRoot $newest.Name) $exe
     $key = Get-Item -LiteralPath $PreferencesKey -ErrorAction SilentlyContinue
     $names = if ($key) { @($key.GetValueNames()) } else { @() }
     if ($names -contains $target) { return "WebView2 $($newest.Name) already has a choice. Nothing changed." }

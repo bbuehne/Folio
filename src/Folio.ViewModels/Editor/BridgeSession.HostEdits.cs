@@ -220,10 +220,11 @@ public sealed partial class BridgeSession
         return true;
     }
 
-    /// <summary>Wakes <see cref="WaitForIdleAsync"/> callers so they look again, and sends comment marks that waited (UI thread).</summary>
+    /// <summary>Wakes <see cref="WaitForIdleAsync"/> callers so they look again, and sends comment marks and issues that waited (UI thread).</summary>
     private void SignalIdle()
     {
         SendCommentMarks();
+        SendIssues();
         if (_idleWaiters.Count == 0)
         {
             return;

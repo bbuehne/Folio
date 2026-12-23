@@ -1537,6 +1537,65 @@
       ],
       "description": "`comments.activated` (W->H event, M9, ADR 0869): the person clicked a comment mark, or pressed Enter on it."
     },
+    "IssueInfoState": {
+      "type": "string",
+      "enum": [
+        "open",
+        "inProgress",
+        "blocked",
+        "deferred",
+        "closed",
+        "other"
+      ],
+      "description": "The state of an issue. `other`: one Folio does not know; none is shown.",
+      "fallback": "other"
+    },
+    "IssueInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id as it stands in the document."
+        },
+        "title": {
+          "type": "string",
+          "description": "Untrusted text on one line."
+        },
+        "state": {
+          "$ref": "#/definitions/IssueInfoState"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "state"
+      ],
+      "description": "One issue of `issues.marks`."
+    },
+    "IssuesMarksPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/IssueInfo"
+          }
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the list comes from and as of when, in words."
+        }
+      },
+      "required": [
+        "docId",
+        "issues",
+        "source"
+      ],
+      "description": "`issues.marks` (H->W event, M9, ADR 0880): the issues whose ids stand in the document; the page marks the ids it finds in the rendered view and explains them. Replaces the list before; an empty one clears. It names no places, so it holds for every version of the text."
+    },
     "ImageProblem": {
       "type": "string",
       "enum": [
@@ -3417,6 +3476,32 @@
             "payload"
           ]
         },
+        "issues.marks": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/IssuesMarksPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "image.show": {
           "type": "object",
           "properties": {
@@ -3773,6 +3858,7 @@
         "content.dataFiles",
         "comments.passage",
         "comments.marks",
+        "issues.marks",
         "image.show",
         "comments.activated",
         "changeMarks.count",

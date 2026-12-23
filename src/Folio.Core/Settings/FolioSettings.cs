@@ -230,6 +230,23 @@ public sealed record GitSettings
     public bool Status { get; init; } = true;
 }
 
+/// <summary>Where the issues come from whose ids are marked in documents (ADR 0880). File key values <c>off</c>, <c>repositoryfile</c>.</summary>
+public enum IssueIdSource
+{
+    /// <summary>Ids stay plain text and no list is read.</summary>
+    Off,
+
+    /// <summary>The list the beads tracker exports into the repository, <c>.beads/issues.jsonl</c>.</summary>
+    RepositoryFile,
+}
+
+/// <summary>Issue ids in documents (ADR 0880).</summary>
+public sealed record IssueSettings
+{
+    /// <summary>Default <see cref="IssueIdSource.Off"/>.</summary>
+    public IssueIdSource Source { get; init; } = IssueIdSource.Off;
+}
+
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>
 public sealed record UpdateSettings
 {
@@ -393,6 +410,8 @@ public sealed record FolioSettings
     /// <summary>Interface size and the Windows text size (ADR 0734).</summary>
     public DisplaySettings Display { get; init; } = new();
     public GitSettings Git { get; init; } = new();
+
+    public IssueSettings Issues { get; init; } = new();
 
     public AutosaveSettings Autosave { get; init; } = new();
     public MarkdownSettings Markdown { get; init; } = new();

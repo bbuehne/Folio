@@ -1146,6 +1146,45 @@ public sealed record CommentsActivatedPayload
 }
 
 /// <summary>
+/// One issue of <c>issues.marks</c>.
+/// </summary>
+public sealed record IssueInfo
+{
+    /// <summary>
+    /// The id as it stands in the document.
+    /// </summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>
+    /// Untrusted text on one line.
+    /// </summary>
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+
+    [JsonPropertyName("state")]
+    public required IssueInfoState State { get; init; }
+}
+
+/// <summary>
+/// <c>issues.marks</c> (H-&gt;W event, M9, ADR 0880): the issues whose ids stand in the document; the page marks the ids it finds in the rendered view and explains them. Replaces the list before; an empty one clears. It names no places, so it holds for every version of the text.
+/// </summary>
+public sealed record IssuesMarksPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("issues")]
+    public required IReadOnlyList<IssueInfo> Issues { get; init; }
+
+    /// <summary>
+    /// Where the list comes from and as of when, in words.
+    /// </summary>
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+}
+
+/// <summary>
 /// <c>image.show</c> (H-&gt;W event, M9, ADR 0875): the image file of the open document as it is on disk now. A document of an image file has no text (<c>doc.open</c> carries an empty one, language <c>image</c>); this says what to show. Sent after the document opened and whenever the file, its path or the content policy changed.
 /// </summary>
 public sealed record ImageShowPayload

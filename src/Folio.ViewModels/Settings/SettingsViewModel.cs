@@ -357,6 +357,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Show how files stand against Git (<c>git.status</c>, ADR 0873).</summary>
+    public IssueIdSource IssueIdSource
+    {
+        get => _shown.Issues.Source;
+        set => Commit(_shown.Issues.Source == value, s => s with { Issues = s.Issues with { Source = value } }, nameof(IssueIdSource));
+    }
+
+    public IReadOnlyList<SettingsChoice<IssueIdSource>> IssueIdSourceChoices => SettingsCatalog.IssueIdSourceChoices;
+
     public bool ShowGitStatus
     {
         get => _shown.Git.Status;

@@ -67,6 +67,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'content.dataChanged': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'content.dataFiles': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'comments.marks': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
+  'issues.marks': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'image.show': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'comments.activated': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'changeMarks.count': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },

@@ -25,6 +25,7 @@ public sealed class SettingsWindowLoadTests
         "Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintTheme", "Setting_PrintMargin", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter",
         "Setting_Theme_System", "Setting_Theme_Light", "Setting_Theme_Dark",
         "Setting_DefaultViewMode_Rendered", "Setting_DefaultViewMode_Split", "Setting_DefaultViewMode_Raw",
+        "Setting_IssueIdSource_Off", "Setting_IssueIdSource_RepositoryFile",
         "Setting_PrintOrientation_Portrait", "Setting_PrintOrientation_Landscape", "Setting_PrintTheme_Light", "Setting_PrintTheme_Document",
         "Setting_OpenStylesheet",
         "Settings_OpenFile", "Settings_FilePath", "Settings_ResetFile",

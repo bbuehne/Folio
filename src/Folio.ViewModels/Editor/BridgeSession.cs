@@ -578,6 +578,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _pageDocument = document;
         _sentImage = null;
         _commentMarksSent = false; // the page drops the marks with the document it replaces (ADR 0869)
+        _issuesSent = false; // as above (ADR 0880)
+        _pageHasIssues = false;
         _opensSinceHello++;
         SignalRender();
         return new DocOpenPayload
@@ -1502,6 +1504,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         else if (e.PropertyName == nameof(DocumentTabViewModel.EffectiveWatchMode))
         {
             OnDataWatchModeChanged();
+        }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.Issues))
+        {
+            _issuesSent = false;
+            SendIssues();
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {

@@ -73,6 +73,8 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(CommentMark))]
 [JsonSerializable(typeof(CommentsMarksPayload))]
 [JsonSerializable(typeof(CommentsActivatedPayload))]
+[JsonSerializable(typeof(IssueInfo))]
+[JsonSerializable(typeof(IssuesMarksPayload))]
 [JsonSerializable(typeof(ImageShowPayload))]
 [JsonSerializable(typeof(ChangeMarksCountPayload))]
 [JsonSerializable(typeof(ViewUserActivePayload))]

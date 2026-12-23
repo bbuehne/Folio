@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "h-123",
+  "kind": "event",
+  "type": "issues.marks",
+  "payload": {
+    "docId": "d-7f3a",
+    "issues": [
+      { "id": "folio-d64.6", "title": "Review comments", "state": "closed" },
+      { "id": "folio-7f1", "title": "Issue ids", "state": "inProgress" }
+    ],
+    "source": "From .beads/issues.jsonl, as of 12/23/2026 8:55 AM"
+  }
+}

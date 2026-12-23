@@ -192,6 +192,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommentsMarksPayload> CommentsMarks { get; } = new(
         "comments.marks", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommentsMarksPayload);
 
+    /// <summary><c>issues.marks</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.IssuesMarksPayload> IssuesMarks { get; } = new(
+        "issues.marks", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.IssuesMarksPayload);
+
     /// <summary><c>image.show</c>: event, hostToPage, M9.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ImageShowPayload> ImageShow { get; } = new(
         "image.show", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ImageShowPayload);
@@ -283,6 +287,7 @@ public static class BridgeMessages
         ContentDataFiles,
         CommentsPassage,
         CommentsMarks,
+        IssuesMarks,
         ImageShow,
         CommentsActivated,
         ChangeMarksCount,

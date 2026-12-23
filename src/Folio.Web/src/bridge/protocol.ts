@@ -774,6 +774,32 @@ export interface CommentsActivatedPayload {
 }
 
 /**
+ * The state of an issue. `other`: one Folio does not know; none is shown.
+ * @fallback "other"
+ */
+export type IssueInfoState = 'open' | 'inProgress' | 'blocked' | 'deferred' | 'closed' | 'other';
+
+/** One issue of `issues.marks`. */
+export interface IssueInfo {
+  /** The id as it stands in the document. */
+  id: string;
+  /** Untrusted text on one line. */
+  title: string;
+  state: IssueInfoState;
+}
+
+/**
+ * `issues.marks` (H->W event, M9, ADR 0880): the issues whose ids stand in the document; the page marks the ids it finds in the rendered
+ * view and explains them. Replaces the list before; an empty one clears. It names no places, so it holds for every version of the text.
+ */
+export interface IssuesMarksPayload {
+  docId: string;
+  issues: IssueInfo[];
+  /** Where the list comes from and as of when, in words. */
+  source: string;
+}
+
+/**
  * Why an image file has no address to show it from (ADR 0875). `unreadable`: its first bytes are none of the formats Folio shows;
  * `tooManyPixels`, `tooLarge`: above Folio's limits; `notServed`: its folder cannot be served to the page.
  * @fallback "unreadable"
@@ -1436,6 +1462,12 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M9';
     payload: CommentsMarksPayload;
+  };
+  'issues.marks': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: IssuesMarksPayload;
   };
   'image.show': {
     kind: 'event';

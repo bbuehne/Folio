@@ -97,6 +97,13 @@ public static class SettingsCatalog
         new(DefaultViewMode.Raw, "Raw"),
     ];
 
+    /// <summary>The choices for where the issues of marked ids come from (ADR 0880).</summary>
+    public static IReadOnlyList<SettingsChoice<IssueIdSource>> IssueIdSourceChoices { get; } =
+    [
+        new(IssueIdSource.Off, "Off"),
+        new(IssueIdSource.RepositoryFile, "Issue file in the repository"),
+    ];
+
     /// <summary>The choices for the watch mode new tabs start in (ADR 0838), in the order of the ADR's owner decision.</summary>
     public static IReadOnlyList<SettingsChoice<WatchMode>> WatchModeChoices { get; } =
     [
@@ -171,6 +178,7 @@ public static class SettingsCatalog
         new("files.history", "Local history"),
         new("files.comments", "Comments"),
         new("files.git", "Git"),
+        new("files.issues", "Issues"),
         new("files.search", "Search"),
         new("files.advanced", "Advanced"),
         new("editor.editor", "Editor"),
@@ -295,6 +303,10 @@ public static class SettingsCatalog
         Switch("git.status", "files", "files.git", "Show Git status",
             "The status bar and the folder tree show which files are modified, staged, untracked or in conflict, and Changes, Show Changes Since Last Commit compares with the last commit. Folio only reads the repository.",
             "git repository status modified staged untracked ignored conflict commit head diff version control", s => s.Git.Status) with { Glyph = "\uE943" },
+        Value("issues.source", "files", "files.issues", "Explain issue ids",
+            "Marks ids such as folio-d64.6 in rendered Markdown and notebooks, and shows the issue's title and state when you point at one. The list is the file the beads issue tracker keeps in the repository, .beads/issues.jsonl. Folio only reads it and sends nothing.",
+            "issue ids beads bd tracker ticket title state status hover tooltip repository jsonl underline",
+            s => Choice(IssueIdSourceChoices, s.Issues.Source)) with { Glyph = "\uE8EC" },
         Value("search.excludedFolders", "files", "files.search", "Folders searches skip",
             "Folders with these names are left out at any depth, whatever they hold. Takes effect the next time you search and the next time Quick Open's file list refreshes (a moment after this changes).",
             "search find in files quick open exclude excluded skip ignore folder directory node_modules git bin obj",

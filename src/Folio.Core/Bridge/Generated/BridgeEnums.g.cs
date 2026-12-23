@@ -1134,6 +1134,75 @@ public sealed class CommentMarkKindJsonConverter : JsonConverter<CommentMarkKind
 }
 
 /// <summary>
+/// The state of an issue. <c>other</c>: one Folio does not know; none is shown.
+/// </summary>
+[JsonConverter(typeof(IssueInfoStateJsonConverter))]
+public enum IssueInfoState
+{
+    /// <summary>Wire value <c>open</c>.</summary>
+    Open,
+    /// <summary>Wire value <c>inProgress</c>.</summary>
+    InProgress,
+    /// <summary>Wire value <c>blocked</c>.</summary>
+    Blocked,
+    /// <summary>Wire value <c>deferred</c>.</summary>
+    Deferred,
+    /// <summary>Wire value <c>closed</c>.</summary>
+    Closed,
+    /// <summary>Wire value <c>other</c>.</summary>
+    Other,
+}
+
+/// <summary>Wire names of <see cref="IssueInfoState"/>.</summary>
+public static class IssueInfoStateWire
+{
+    public static string ToWire(this IssueInfoState value) => value switch
+    {
+        IssueInfoState.Open => "open",
+        IssueInfoState.InProgress => "inProgress",
+        IssueInfoState.Blocked => "blocked",
+        IssueInfoState.Deferred => "deferred",
+        IssueInfoState.Closed => "closed",
+        IssueInfoState.Other => "other",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out IssueInfoState value)
+    {
+        switch (wire)
+        {
+            case "open": value = IssueInfoState.Open; return true;
+            case "inProgress": value = IssueInfoState.InProgress; return true;
+            case "blocked": value = IssueInfoState.Blocked; return true;
+            case "deferred": value = IssueInfoState.Deferred; return true;
+            case "closed": value = IssueInfoState.Closed; return true;
+            case "other": value = IssueInfoState.Other; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="IssueInfoState"/> as its wire string. Unknown values read as <c>other</c>.</summary>
+public sealed class IssueInfoStateJsonConverter : JsonConverter<IssueInfoState>
+{
+    public override IssueInfoState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("IssueInfoState must be a JSON string.");
+        }
+
+        return IssueInfoStateWire.TryParse(reader.GetString(), out IssueInfoState value) ? value : IssueInfoState.Other;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IssueInfoState value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// Why an image file has no address to show it from (ADR 0875). <c>unreadable</c>: its first bytes are none of the formats Folio shows; <c>tooManyPixels</c>, <c>tooLarge</c>: above Folio's limits; <c>notServed</c>: its folder cannot be served to the page.
 /// </summary>
 [JsonConverter(typeof(ImageProblemJsonConverter))]

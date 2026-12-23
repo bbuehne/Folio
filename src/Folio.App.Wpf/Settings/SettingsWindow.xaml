@@ -400,6 +400,17 @@
                                           AutomationProperties.HelpText="{Binding Rows[git.status].HelpText}" />
                             </s:SettingCard>
                         </StackPanel>
+                        <!-- Where the issues of marked ids come from (issues.source, ADR 0880). -->
+                        <StackPanel Visibility="{Binding Groups[files.issues].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[files.issues].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[issues.source]}">
+                                <s:ChoiceGroupPanel AutomationProperties.AutomationId="Setting_IssueIdSource"
+                                                    AutomationProperties.Name="{Binding Rows[issues.source].Label}" AutomationProperties.HelpText="{Binding Rows[issues.source].HelpText}">
+                                    <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[0].Label}" Margin="0,0,16,0" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=Off}" AutomationProperties.AutomationId="Setting_IssueIdSource_Off" />
+                                    <RadioButton MinWidth="0" Content="{Binding IssueIdSourceChoices[1].Label}" IsChecked="{Binding IssueIdSource, Converter={StaticResource EnumEquals}, ConverterParameter=RepositoryFile}" AutomationProperties.AutomationId="Setting_IssueIdSource_RepositoryFile" />
+                                </s:ChoiceGroupPanel>
+                            </s:SettingCard>
+                        </StackPanel>
                         <!-- Folders Find in Files and Quick Open skip (search.excludedFolders, ADR 0508 addendum): the same add, edit and remove list as the history names. -->
                         <StackPanel Visibility="{Binding Groups[files.search].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.search].Heading}" Style="{StaticResource SettingsGroupHeading}" />

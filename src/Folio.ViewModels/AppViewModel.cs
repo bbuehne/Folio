@@ -442,6 +442,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _git?.OnFolderChange(change);
+        _issues?.OnFolderChange(change);
         foreach (WindowViewModel window in _windows.ToArray())
         {
             if (change.ChildrenOnly)
@@ -569,6 +570,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 if (!_disposed && _git is { } git)
                 {
                     git.IsEnabled = _settingsStore!.Current.Git.Status;
+                }
+            });
+        }
+
+        if (e.OldSettings.Issues != e.NewSettings.Issues)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed && _issues is { } issues)
+                {
+                    issues.Source = _settingsStore!.Current.Issues.Source;
                 }
             });
         }
@@ -1037,6 +1049,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         _windows.Add(window);
         _git?.Follow(window);
+        _issues?.Follow(window);
         _mostRecentFirst.Insert(0, window);
         OnPropertyChanged(nameof(MostRecentWindow));
         _windowManager.ShowWindow(window);
@@ -1251,6 +1264,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _git?.Dispose(); // before the windows' folders and the monitor its watches belong to
+        _issues?.Dispose();
         foreach (WindowViewModel window in _windows)
         {
             window.Workspace?.Dispose(); // stops the folder watches
@@ -1417,6 +1431,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _git?.Unfollow(window);
+        _issues?.Unfollow(window);
         window.MarkClosed();
         window.StateChanged -= OnWindowStateChanged;
         ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;

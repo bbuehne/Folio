@@ -61,6 +61,8 @@ internal static class SettingsSchema
 
         list.Add(new SettingDescriptor<bool>("git.status", s => s.Git.Status, (s, v) => s with { Git = s.Git with { Status = v } }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<IssueIdSource>("issues.source", s => s.Issues.Source, (s, v) => s with { Issues = s.Issues with { Source = v } }, Parsers.Enum<IssueIdSource>, Writers.Enum));
+
         list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
 

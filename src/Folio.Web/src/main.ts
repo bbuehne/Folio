@@ -2,6 +2,7 @@ import './editor/editor.css';
 import './editor/diff.css';
 import './history/history.css';
 import './editor/changed.css';
+import './editor/comments.css';
 import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
@@ -10,6 +11,7 @@ import './clipboard/clipboard.css';
 import './find/find.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { PROTOCOL } from './bridge/catalogue';
+import type { CommentsPassagePayload, CommentsPassageResult } from './bridge/protocol';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
@@ -112,6 +114,9 @@ const liveAnnouncer = new LiveAnnouncer(document);
 
 const preview = new LivePreview({
   root: layout.previewPane,
+  activateComments: (ids) => {
+    deps.session?.activateComments(ids);
+  },
   announce: (text) => {
     liveAnnouncer.announce(text);
   },
@@ -356,6 +361,21 @@ const editCommands = new EditCommands({
   forceCrlf: true, // WebView2 runs on Windows, where Monaco copies with CRLF
 });
 editing.commands = editCommands;
+
+/**
+ * `comments.passage` (ADR 0869): the passage a new comment would be about, in the view the Edit menu would act on too. A diff or an
+ * older version covers the document, and its lines are not the document's: no passage.
+ */
+function commentPassage({ docId }: CommentsPassagePayload): CommentsPassageResult {
+  const view = resolveEditPane(layout.mode, diffView.isOpen || historyView.showsEditor, findRouter.lastPane);
+  const { version, passage: inEditor } = session.selectedPassage(docId);
+  if (historyView.isOpen) return { version, view, none: 'versionOpen' };
+  if (diffView.isOpen) return { version, view, none: 'diffOpen' };
+  if (view === 'editor') return { version, view, ...inEditor };
+  const selection = window.getSelection();
+  const lines = preview.passageLines(selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined);
+  return { version, view, ...('none' in lines ? lines : session.linePassage(docId, lines.first, lines.last)) };
+}
 // A selection made or cleared in the rendered view changes what Edit > Copy can do there.
 document.addEventListener('selectionchange', () => {
   session.noteEditState();
@@ -663,6 +683,7 @@ async function connectHost(): Promise<void> {
         richCopy.captureDone(docId);
       },
       edit: (payload) => editCommands.run(payload),
+      commentPassage,
       renderReport: ({ docId }) => {
         if (session.current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `The document ${docId} is not open in this page.` });
         return preview.report(docId);

@@ -3,9 +3,10 @@
  * every rule about versions, EOLs and echoes lives in `session.ts`; this file only translates.
  */
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
-import type { EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { CommentMark, EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { EditorScrollSurface } from '../render/preview';
 import { intersectsLines } from './changedRegions';
+import { describeMarks, isEmptyRange } from './commentMarks';
 import type { EditEditorPort } from './editCommands';
 import type { ChangeMarksDrawing, ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
@@ -46,6 +47,10 @@ class MonacoModelPort implements TextModelPort {
 
   getLineMaxColumn(line: number): number {
     return this.model.getLineMaxColumn(line);
+  }
+
+  getLineContent(line: number): string {
+    return this.model.getLineContent(line);
   }
 
   getText(): string {
@@ -133,6 +138,14 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
   });
 
   const highlights = editor.createDecorationsCollection();
+  // Comment marks (ADR 0869): the passages, and one margin mark for each, in the same order.
+  const passages = editor.createDecorationsCollection();
+  const commentGlyphs = editor.createDecorationsCollection();
+  let commentIds: string[] = [];
+  // The margin for them is there only while there are any: it is one line height wide, and most documents have no comments.
+  const showCommentMargin = (on: boolean): void => {
+    if (editor.getOption(monaco.editor.EditorOption.glyphMargin) !== on) editor.updateOptions({ glyphMargin: on });
+  };
 
   const port: MonacoEditorPort = {
     editor,
@@ -147,6 +160,10 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
 
     setModel(model: TextModelPort | undefined): void {
       highlights.clear();
+      passages.clear();
+      commentGlyphs.clear();
+      commentIds = [];
+      showCommentMargin(false);
       editor.setModel(model instanceof MonacoModelPort ? model.model : null);
     },
 
@@ -274,6 +291,53 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       editor.setPosition({ lineNumber: n, column: 1 });
       editor.revealLineInCenterIfOutsideViewport(n);
       editor.focus();
+    },
+
+    setCommentMarks(marks: readonly CommentMark[]): void {
+      if (editor.getModel() === null) return;
+      commentIds = marks.map((m) => m.id);
+      showCommentMargin(marks.length > 0);
+      const stickiness = monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges;
+      const byLine = new Map<number, CommentMark[]>();
+      for (const m of marks) byLine.set(m.range.startLine, [...(byLine.get(m.range.startLine) ?? []), m]);
+      passages.set(
+        marks.map(({ range: r, kind, uncertain }) => ({
+          range: new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn),
+          options: { stickiness, ...(isEmptyRange(r) ? {} : { className: `folio-comment-passage${kind === 'changed' || uncertain ? ' folio-comment-passage-changed' : ''}` }) },
+        })),
+      );
+      // The mark hangs on the passage's first character: on the whole passage Monaco would repeat it on every line.
+      commentGlyphs.set(
+        marks.map((mark) => {
+          const { range: r, kind, uncertain } = mark;
+          const onLine = byLine.get(r.startLine) ?? [];
+          const look = uncertain ? ' folio-comment-glyph-uncertain' : kind === 'changed' ? ' folio-comment-glyph-changed' : '';
+          return {
+            range: new monaco.Range(r.startLine, r.startColumn, r.startLine, isEmptyRange(r) ? r.startColumn : r.startColumn + 1),
+            options: {
+              stickiness,
+              glyphMarginClassName: `folio-comment-glyph${look}`,
+              // One hover text for the line, not one for each comment on it.
+              ...(onLine[0] === mark ? { glyphMarginHoverMessage: { value: `${describeMarks(onLine)}. Click to show ${onLine.length === 1 ? 'it' : 'them'}.` } } : {}),
+            },
+          };
+        }),
+      );
+    },
+
+    commentRanges(): TextRange[] {
+      return passages.getRanges().map((r) => ({ startLine: r.startLineNumber, startColumn: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn }));
+    },
+
+    onDidClickCommentMark(listener: (ids: string[]) => void): Disposable {
+      return editor.onMouseDown((e) => {
+        if (e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || !e.event.leftButton) return;
+        const line = e.target.position.lineNumber;
+        const ids = commentIds.filter((_, i) => commentGlyphs.getRange(i)?.startLineNumber === line);
+        if (ids.length === 0) return;
+        e.event.preventDefault();
+        listener(ids);
+      });
     },
 
     whenRendered(): Promise<void> {

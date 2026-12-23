@@ -490,6 +490,11 @@ export function combineObservers(...observers: readonly DocumentObserver[]): Doc
         o.marksChanged?.(doc, state);
       });
     },
+    commentMarksChanged: (doc, marks) => {
+      each((o) => {
+        o.commentMarksChanged?.(doc, marks);
+      });
+    },
     closed: () => {
       each((o) => {
         o.closed();

@@ -8,6 +8,8 @@
  */
 import type { BridgeClient } from '../bridge/client';
 import type {
+  CommentsPassagePayload,
+  CommentsPassageResult,
   ContentPolicy,
   DiffClosePayload,
   DiffOpenPayload,
@@ -124,6 +126,13 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   if (edit !== undefined) {
     client.handle('editor.edit', (payload) => edit(payload));
   }
+  client.on('comments.marks', (payload) => {
+    session.setCommentMarks(payload);
+  });
+  const commentPassage = options.commentPassage;
+  if (commentPassage !== undefined) {
+    client.handle('comments.passage', (payload) => commentPassage(payload));
+  }
   const renderReport = options.renderReport;
   if (renderReport !== undefined) {
     client.handle('render.report', (payload) => renderReport(payload));
@@ -177,6 +186,8 @@ export interface PageHostOptions {
   captureDone?: (payload: ClipboardCaptureDonePayload) => void;
   /** Handles `editor.edit`, the Edit menu's commands (folio-tdo, ADR 0851); without it the page does not register it. */
   edit?: (payload: EditorEditPayload) => EditorEditResult;
+  /** Handles `comments.passage` (ADR 0869); without it the page does not register it. Throws `not_found` for another document. */
+  commentPassage?: (payload: CommentsPassagePayload) => CommentsPassageResult;
   /** Handles `render.report` (folio-8mi, ADR 0713); without it the page does not register it. Throws `not_found` for another document. */
   renderReport?: (payload: RenderReportPayload) => RenderReportResult;
   /** Receives the whole forwarded-shortcut table from `bridge.hello` and every `shortcuts.changed` (ADR 0866); it replaces the one before. */

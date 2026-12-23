@@ -31,6 +31,11 @@
   zoom: var(--folio-content-zoom, 1);
 }
 
+/* The comment marks place themselves by the zoomed blocks and size themselves (render/commentLayer.ts, ADR 0869). */
+.folio-pane-preview > .folio-comment-marks {
+  zoom: 1;
+}
+
 /* The page's own bars are interface, drawn at the interface size (display.interfaceScale and the Windows text size, ADR 0734). */
 .folio-pane-preview > .folio-remote-bar,
 .folio-pane-preview > .folio-find-dock,

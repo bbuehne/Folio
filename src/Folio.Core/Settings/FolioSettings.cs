@@ -220,6 +220,16 @@ public sealed record DisplaySettings
     public bool ColorTabsByRepository { get; init; }
 }
 
+/// <summary>Git repositories (ADR 0873).</summary>
+public sealed record GitSettings
+{
+    /// <summary>
+    /// Default true: the status bar and the folder tree say how files stand against Git, and changes since the last commit can be
+    /// shown. False reads nothing of a repository for these.
+    /// </summary>
+    public bool Status { get; init; } = true;
+}
+
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>
 public sealed record UpdateSettings
 {
@@ -382,6 +392,7 @@ public sealed record FolioSettings
 
     /// <summary>Interface size and the Windows text size (ADR 0734).</summary>
     public DisplaySettings Display { get; init; } = new();
+    public GitSettings Git { get; init; } = new();
 
     public AutosaveSettings Autosave { get; init; } = new();
     public MarkdownSettings Markdown { get; init; } = new();

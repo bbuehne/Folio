@@ -156,6 +156,8 @@
                 <MenuItem Header="_Clear Change Marks" Tag="view.clearChangeMarks" />
                 <!-- The last outside write against the text in the tab, with changes to put back (folio-d64.5, ADR 0868). -->
                 <MenuItem Header="_Show What Changed" Tag="view.showWhatChanged" />
+                <!-- The last Git commit against the text in the tab, in the same view (folio-d64.7, ADR 0873). -->
+                <MenuItem Header="Show Changes Since _Last Commit" Tag="view.showChangesSinceCommit" />
             </MenuItem>
             <!-- Tools: commands that work on the document as a whole, and the program's settings (last). -->
             <MenuItem Header="_Tools" AutomationProperties.AutomationId="Menu_Tools">
@@ -269,6 +271,10 @@
                                         <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" FontSize="13"
                                                    VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                        <!-- How the file stands against Git (ADR 0873): a letter, not a colour. The row's name and tooltip say it in words. -->
+                                        <TextBlock Text="{Binding GitMark}" FontSize="11" FontWeight="SemiBold" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center" AutomationProperties.AutomationId="WorkspaceGitMark"
+                                                   Visibility="{Binding GitMark, Converter={StaticResource VisibleWhen}}" />
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12" Margin="6,0,0,0"
                                                    VerticalAlignment="Center" AutomationProperties.AutomationId="WorkspaceFolderWarning"
                                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
@@ -552,6 +558,13 @@
                                ToolTip="{Binding WhatChangedText}"
                                controls:LiveAnnounce.Setting="Polite"
                                Visibility="{Binding WhatChangedText, Converter={StaticResource VisibleWhen}}" />
+                    <!-- How the file on disk stands against Git (ADR 0873); not announced, it changes while an agent writes. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusGit"
+                               AutomationProperties.Name="{Binding GitStatusDescription}"
+                               Text="{Binding GitStatusText}"
+                               ToolTip="{Binding GitStatusDescription}"
+                               Visibility="{Binding GitStatusText, Converter={StaticResource VisibleWhen}}" />
                     <TextBlock Style="{StaticResource StatusTextStyle}"
                                AutomationProperties.AutomationId="StatusReadOnly"
                                Text="Read-only"

@@ -38,6 +38,7 @@ public sealed class ChangeMarksChromeTests
         Assert.Equal("_Previous Change", items["view.previousChange"]);
         Assert.Equal("_Clear Change Marks", items["view.clearChangeMarks"]);
         Assert.Equal("_Show What Changed", items["view.showWhatChanged"]); // ADR 0868
+        Assert.Equal("Show Changes Since _Last Commit", items["view.showChangesSinceCommit"]); // ADR 0873
         string[] headers = [.. changes.Elements(Wpf + "MenuItem").Select(m => (string)m.Attribute("Header")!)];
         string[] keys = [.. headers.Select(h => h[(h.IndexOf('_', StringComparison.Ordinal) + 1)..][..1].ToUpperInvariant())];
         Assert.Equal(keys.Length, keys.Distinct().Count()); // the Changes menu's access keys are unique

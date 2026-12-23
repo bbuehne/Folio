@@ -20,6 +20,9 @@ internal enum BufferComparisonStatus
 
     /// <summary>The caller no longer wanted it when the version had been read.</summary>
     Superseded,
+
+    /// <summary>The caller asked for a comparison only if lines differ, and none does; the note says what else does, if anything.</summary>
+    SameLines,
 }
 
 /// <param name="Status">What happened.</param>
@@ -40,7 +43,9 @@ internal static class BufferComparison
     /// <param name="bytes">The version's stored bytes.</param>
     /// <param name="label">The caption of the left side.</param>
     /// <param name="isWanted">Asked after every wait: false when the user has moved on.</param>
-    public static async Task<BufferComparisonResult> OpenAsync(DocumentTabViewModel tab, byte[] bytes, string label, Func<bool> isWanted)
+    /// <param name="onlyIfLinesDiffer">Shows nothing when only line endings or the encoding differ (<see cref="BufferComparisonStatus.SameLines"/>).</param>
+    public static async Task<BufferComparisonResult> OpenAsync(
+        DocumentTabViewModel tab, byte[] bytes, string label, Func<bool> isWanted, bool onlyIfLinesDiffer = false)
     {
         ArgumentNullException.ThrowIfNull(tab);
         ArgumentNullException.ThrowIfNull(bytes);
@@ -64,7 +69,16 @@ internal static class BufferComparison
         }
 
         TextDocument current = tab.Document;
-        bool onlyEncoding = HistoryPanelViewModel.SameLines(version.Text, current.Text)
+        bool sameLines = HistoryPanelViewModel.SameLines(version.Text, current.Text);
+        if (sameLines && onlyIfLinesDiffer)
+        {
+            return new BufferComparisonResult(
+                BufferComparisonStatus.SameLines,
+                (!string.Equals(version.Text, current.Text, StringComparison.Ordinal) ? " Only line endings differ." : string.Empty)
+                + (!version.Encoding.Equals(current.Encoding) ? $" The encoding differs: {version.Encoding.DisplayName} there." : string.Empty));
+        }
+
+        bool onlyEncoding = sameLines
             && (!string.Equals(version.Text, current.Text, StringComparison.Ordinal) || !version.Encoding.Equals(current.Encoding));
         string note = ReadOnlyReason(tab, reading);
         tab.HistoryPanel.LastDiffOnlyEncoding = onlyEncoding;

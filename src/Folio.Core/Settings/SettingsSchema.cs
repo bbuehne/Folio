@@ -59,6 +59,8 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("display.colorTabsByRepository", s => s.Display.ColorTabsByRepository, (s, v) => s with { Display = s.Display with { ColorTabsByRepository = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("display.followWindowsTextSize", s => s.Display.FollowWindowsTextSize, (s, v) => s with { Display = s.Display with { FollowWindowsTextSize = v } }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<bool>("git.status", s => s.Git.Status, (s, v) => s with { Git = s.Git with { Status = v } }, Parsers.Bool, Writers.Bool));
+
         list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
 

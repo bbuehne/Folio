@@ -16,4 +16,9 @@
     <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Throwaway repositories made with the real git (folio-d64.7). -->
+    <Compile Include="..\Folio.Core.Tests\Git\TempGit.cs" Link="Git\TempGit.cs" />
+  </ItemGroup>
+
 </Project>

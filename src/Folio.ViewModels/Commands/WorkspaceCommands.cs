@@ -320,6 +320,11 @@ internal static class WorkspaceCommands
             (_, _) => Active()!.ShowWhatChangedAsync(),
             () => Active() is not null));
 
+        // The last commit against the buffer (folio-d64.7, ADR 0873), with the same rule: the status bar says why there is nothing to show.
+        registry.Register(new FolioCommand(CommandIds.ViewShowChangesSinceCommit, "Show Changes Since Last Commit", View, null,
+            (_, _) => Active()!.ShowChangesSinceCommitAsync(),
+            () => Active() is not null));
+
         // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
         // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.
         registry.Register(new FolioCommand(CommandIds.ViewZoomIn, "Zoom In", View, "Ctrl+Plus",

@@ -156,6 +156,9 @@ public static class CommandIds
     /// <summary>Compare the active tab's text with the version before the last outside write, changes revertible (ADR 0868).</summary>
     public const string ViewShowWhatChanged = "view.showWhatChanged";
 
+    /// <summary>Compare the active tab's text with the file in the last Git commit, changes revertible (ADR 0873).</summary>
+    public const string ViewShowChangesSinceCommit = "view.showChangesSinceCommit";
+
     /// <summary>Zoom every view of the active tab in by one step (Ctrl+=, folio-4x5.16, ADR 0734).</summary>
     public const string ViewZoomIn = "view.zoomIn";
 

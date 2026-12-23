@@ -391,6 +391,15 @@
                                         AutomationProperties.HelpText="Deletes every comment and reply on every file (asks first). Your files are not changed." />
                             </s:SettingCard>
                         </StackPanel>
+                        <!-- Git status in the status bar and the tree, and changes since the last commit (git.status, ADR 0873). -->
+                        <StackPanel Visibility="{Binding Groups[files.git].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[files.git].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[git.status]}">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding ShowGitStatus, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="Setting_GitStatus" AutomationProperties.Name="{Binding Rows[git.status].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[git.status].HelpText}" />
+                            </s:SettingCard>
+                        </StackPanel>
                         <!-- Folders Find in Files and Quick Open skip (search.excludedFolders, ADR 0508 addendum): the same add, edit and remove list as the history names. -->
                         <StackPanel Visibility="{Binding Groups[files.search].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.search].Heading}" Style="{StaticResource SettingsGroupHeading}" />

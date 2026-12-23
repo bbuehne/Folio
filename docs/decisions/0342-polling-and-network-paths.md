@@ -50,3 +50,19 @@ renames at a random moment). Now:
   through another name. Such a rewrite is now found within 10 minutes instead of 30 s.
 - Consequence update: worst-case detection without any notification stays about 2 s for local files with a size or time
   change; 10 minutes (was 30 s) for a same-size same-time rewrite.
+
+## Amendment 2026-12-23 (folio-kgc.17): network volumes of a Mac
+
+macOS reports what this computer changes on a network volume; a change made by another computer may not be reported. So such a volume is
+poll-only, as a mapped drive letter is on Windows.
+
+- A path belongs to the volume mounted closest above it; it is poll-only when the system does not call that volume local, or when it is
+  below an automatic mount (`/net`, `/home`, `/Network`).
+- `MacVolumes` reads the system's table of mounted volumes (`getfsstat` with `MNT_NOWAIT`). That contacts no server, so a server that is gone
+  holds nothing up. Other file systems that do not call themselves local (some that run in a program of their own) are polled too: slower to
+  notice a change, but none is missed.
+- macOS keeps what it knows about a file for a while. On a WebDAV volume served by the same Mac it showed another computer's change only after
+  58 s, and Folio cannot see it earlier. SMB and NFS were not tried.
+- What asks for "a drive of this computer" (git status, issue lists: ADR 0873, 0882) now leaves network volumes of a Mac alone, as on Windows.
+- A symbolic link that leads to a network volume is judged by where the link is, as a junction is on Windows.
+- A volume mounted while a file below its folder is already watched is noticed when the file is watched anew.

@@ -55,7 +55,7 @@ public sealed record OpenDocumentResult(OpenStatus Status, DocumentTabViewModel?
 /// One top-level window: an ordered set of tabs and the active one (SPEC 5.1). Created through
 /// <see cref="AppViewModel.NewWindow"/>.
 /// </summary>
-public sealed class WindowViewModel : ObservableObject
+public sealed partial class WindowViewModel : ObservableObject
 {
     private readonly AppViewModel _app;
     private readonly ObservableCollection<DocumentTabViewModel> _tabs = [];
@@ -134,6 +134,7 @@ public sealed class WindowViewModel : ObservableObject
                 OnPropertyChanged(nameof(Title));
                 RaiseStateChanged();
                 Problems.OnActiveDocumentChanged(); // the Backlinks section follows the tab in front (folio-d64.10)
+                value?.NoteCommentsShown(); // reads them again, should a change of the folder have been missed (ADR 0869)
                 if (value is { FilePath: not null })
                 {
                     // The file's read-only attribute may have changed since the tab was last in front (ADR 0180).
@@ -821,6 +822,7 @@ public sealed class WindowViewModel : ObservableObject
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
         tab.UserActive += OnTabUserActive;
+        tab.CommentsRequested += OnTabCommentsRequested;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);
         tab.ColorService = _app.TabColors; // after the insert: a background repository search that ends at once refreshes this tab too
     }
@@ -842,6 +844,7 @@ public sealed class WindowViewModel : ObservableObject
         tab.PropertyChanged -= OnTabPropertyChanged;
         tab.DocumentChanged -= OnTabDocumentChanged;
         tab.UserActive -= OnTabUserActive;
+        tab.CommentsRequested -= OnTabCommentsRequested;
         _tabs.RemoveAt(index);
     }
 
@@ -853,6 +856,7 @@ public sealed class WindowViewModel : ObservableObject
             tab.PropertyChanged -= OnTabPropertyChanged;
             tab.DocumentChanged -= OnTabDocumentChanged;
             tab.UserActive -= OnTabUserActive;
+            tab.CommentsRequested -= OnTabCommentsRequested;
         }
 
         _tabs.Clear();

@@ -385,6 +385,7 @@ internal static class WorkspaceCommands
         WorkspaceTreeCommands.Register(app, registry);
         SearchCommands.Register(app, registry);
         EditCommands.Register(app, registry);
+        CommentCommands.Register(app, registry);
 
         // No default gesture: palette and menus only (SPEC 5.1 "table formatting command"; ADR 0243).
         registry.Register(new FolioCommand(CommandIds.MarkdownFormatTable, "Format Markdown Table", MarkdownCategory, null,

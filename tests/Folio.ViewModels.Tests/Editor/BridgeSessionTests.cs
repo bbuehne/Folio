@@ -37,7 +37,7 @@ public sealed class BridgeSessionTests : IAsyncDisposable
             return Task.CompletedTask;
         }));
         _commands.Register(new FolioCommand("tab.next", "Next Tab", "Tab", "Ctrl+Tab", (_, _) => Task.CompletedTask));
-        foreach (string id in new[] { "test.noShortcut", CommandIds.MarkdownCopyRichText })
+        foreach (string id in new[] { "test.noShortcut", CommandIds.MarkdownCopyRichText, CommandIds.EditAddComment })
         {
             _commands.Register(new FolioCommand(id, id, "Test", null, (_, _) =>
             {
@@ -522,11 +522,12 @@ public sealed class BridgeSessionTests : IAsyncDisposable
             new CommandInvokePayload { CommandId = "file.save", Args = new Dictionary<string, string> { ["path"] = "other" } });
         await _page.SendEventAsync(BridgeMessages.CommandInvoke,
             new CommandInvokePayload { CommandId = "file.save", Args = new Dictionary<string, string> { ["from"] = "page" } });
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = CommandIds.EditAddComment }); // its context menus, whatever its shortcut is
         await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = CommandIds.MarkdownCopyRichText });
 
         // In order: once the last has run, the first two were refused.
         await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _executed.Contains(CommandIds.MarkdownCopyRichText), "the last command"));
-        Assert.Equal(["file.save", CommandIds.MarkdownCopyRichText], _executed);
+        Assert.Equal(["file.save", CommandIds.EditAddComment, CommandIds.MarkdownCopyRichText], _executed);
     }
 
     [Fact]

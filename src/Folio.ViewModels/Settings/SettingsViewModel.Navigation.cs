@@ -230,6 +230,7 @@ public sealed partial class SettingsViewModel
             {
                 "#defaultApp" => DefaultApp is not null,
                 "#historyStorage" => HasHistoryService,
+                "#commentsStorage" => HasCommentsService,
                 _ => true,
             };
             row.DefaultText = row.Info.Format?.Invoke(FolioSettings.Defaults) ?? string.Empty;

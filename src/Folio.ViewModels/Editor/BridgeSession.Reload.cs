@@ -83,6 +83,13 @@ internal interface IEditorPageLink
 
     /// <summary>Runs an Edit menu command in the page (<see cref="BridgeSession.RunEditAsync"/>, ADR 0851).</summary>
     Task RunEditAsync(EditCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>The passage a new comment would be about (<see cref="BridgeSession.GetCommentPassageAsync"/>, ADR 0869).</summary>
+    Task<CommentPassage> GetCommentPassageAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new CommentPassage(CommentPassageStatus.NotReady, EditPane.Editor));
+
+    /// <summary>Shows the comments as marks (<see cref="BridgeSession.SetCommentMarks"/>, ADR 0869); false when the tab holds another text by now.</summary>
+    bool SetCommentMarks(TextDocument document, IReadOnlyList<PlacedComment> comments) => false;
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

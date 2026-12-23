@@ -6,6 +6,9 @@ public enum SidePanelKind
     /// <summary>The active tab's History panel (inside the document area, at its right edge).</summary>
     History = 0,
 
+    /// <summary>The Comments panel, right of the document area.</summary>
+    Comments,
+
     /// <summary>Activity.</summary>
     Activity,
 

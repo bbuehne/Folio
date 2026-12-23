@@ -21,7 +21,20 @@ public sealed partial class DocumentTabViewModel
     internal ISelfSaveRegistry? SelfSaveRegistry { get; set; }
 
     /// <summary>The editor page showing this tab, set by its <see cref="BridgeSession"/> while attached; null when no page exists.</summary>
-    internal IEditorPageLink? PageLink { get; set; }
+    internal IEditorPageLink? PageLink
+    {
+        get => _pageLink;
+        set
+        {
+            _pageLink = value;
+            if (value is not null)
+            {
+                _comments?.OnPageAttached();
+            }
+        }
+    }
+
+    private IEditorPageLink? _pageLink;
 
     /// <summary>
     /// Replaces the buffer with <paramref name="reloaded"/>, the file as decoded from disk, which becomes the baseline (the tab

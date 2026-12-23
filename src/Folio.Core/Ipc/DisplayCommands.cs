@@ -30,6 +30,7 @@ public enum RenderWaitOutcome
 /// <param name="IsActive">True when this is the selected tab of its window.</param>
 /// <param name="Format">The format family: <c>markdown</c>, <c>html</c>, <c>csv</c> (also TSV), <c>latex</c> or <c>text</c>.</param>
 /// <param name="HasUnsavedChanges">True when the tab holds edits that are not on disk.</param>
+/// <param name="UpdatesOnHold">True while the user keeps the shown text fixed (ADR 0872): it may be older than the file.</param>
 public sealed record DisplayTab(
     string? Path,
     string Title,
@@ -40,7 +41,8 @@ public sealed record DisplayTab(
     IReadOnlyList<DisplayViewMode> AvailableViewModes,
     string Format,
     bool HasUnsavedChanges,
-    bool IsReadOnly);
+    bool IsReadOnly,
+    bool UpdatesOnHold = false);
 
 /// <summary>Validated <c>displayOpen</c>.</summary>
 /// <param name="Path">Fully qualified, local (<see cref="DisplayPaths"/>).</param>

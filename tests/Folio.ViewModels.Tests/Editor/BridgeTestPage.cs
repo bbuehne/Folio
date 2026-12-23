@@ -87,8 +87,13 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>The answer to an <c>editor.edit</c>; null answers <c>target: editor</c> with nothing else.</summary>
     public Func<EditorEditPayload, EditorEditResult>? EditAnswer { get; set; }
 
+    /// <summary>The answer to a <c>comments.passage</c>, given how often it was asked before and the page version; null answers "nothing selected".</summary>
+    public Func<int, long, CommentsPassageResult>? PassageAnswer { get; set; }
+
     /// <summary>What the page answers <c>clipboard.richSelection</c> with; null answers "nothing selected".</summary>
     public ClipboardRichSelectionResult? RichSelection { get; set; }
+
+    private int _passageRequests;
 
     /// <summary>When set, <c>clipboard.richSelection</c> is answered with this error instead.</summary>
     public BridgeError? RichSelectionError { get; set; }
@@ -492,6 +497,16 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 EditRequests.Enqueue(edit);
                 EditorEditResult editAnswer = EditAnswer?.Invoke(edit) ?? new EditorEditResult { Target = EditTarget.Editor };
                 await ReplyAsync(request, editAnswer, BridgeJsonContext.Default.EditorEditResult);
+                break;
+            }
+
+            case "comments.passage":
+            {
+                long version;
+                lock (_gate) version = Version;
+                CommentsPassageResult passage = PassageAnswer?.Invoke(_passageRequests++, version)
+                    ?? new CommentsPassageResult { Version = version, View = EditPane.Preview, None = CommentPassageNone.NoSelection };
+                await ReplyAsync(request, passage, BridgeJsonContext.Default.CommentsPassageResult);
                 break;
             }
 

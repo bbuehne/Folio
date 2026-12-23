@@ -83,7 +83,7 @@ shipped. Prompts, seeds and settings are in `assets/brand/plates/README.md` (ADR
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
 | happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |
 | jsdom | 31.3.0 | MIT | web tests that run DOMPurify (it refuses in-place sanitizing under happy-dom; folio-7aq.5) | https://github.com/jsdom/jsdom |
-| ts-json-schema-generator | 2.10.0 | MIT | bridge schema generation (gen:bridge) | https://github.com/vega/ts-json-schema-generator |
+| ts-json-schema-generator | 3.0.0 | MIT | bridge schema generation (gen:bridge) | https://github.com/vega/ts-json-schema-generator |
 | ajv | 8.20.0 | MIT | bridge schema validation in web tests | https://github.com/ajv-validator/ajv |
 | @playwright/test | 1.66.1 | Apache-2.0 | web e2e | https://github.com/microsoft/playwright |
 | @axe-core/playwright (with axe-core 4.14.1) | 4.14.1 | MPL-2.0 (both; checked with `pnpm view`, 2026-12-12) | web e2e accessibility audit, `tests/e2e/a11y.spec.ts` (folio-8gx.2, ADR 0815). Test only, unmodified; source at the repositories | https://github.com/dequelabs/axe-core-npm, https://github.com/dequelabs/axe-core |
@@ -91,7 +91,7 @@ shipped. Prompts, seeds and settings are in `assets/brand/plates/README.md` (ADR
 | eslint, @eslint/js | 10.17.0, 10.0.1 | MIT | web lint | https://github.com/eslint/eslint |
 | typescript-eslint | 8.76.0 | MIT | web lint | https://github.com/typescript-eslint/typescript-eslint |
 | globals | 17.15.0 | MIT | web lint | https://github.com/sindresorhus/globals |
-| @types/node | 24.19.4 | MIT | web build | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| @types/node | 24.19.5 | MIT | web build | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/mdast, @types/hast, @types/unist, micromark-util-types | 4.0.4, 3.0.5, 3.0.3, 2.0.3 | MIT | Markdown module type checking | https://github.com/DefinitelyTyped/DefinitelyTyped, https://github.com/micromark/micromark |
 
 Transitive dev dependencies in `src/Folio.Web/pnpm-lock.yaml` (142 packages at M0) are MIT, Apache-2.0, BSD-2/3-Clause, ISC, MPL-2.0 (lightningcss) and BlueOak-1.0.0 (minimatch); none ship.

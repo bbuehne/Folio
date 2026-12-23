@@ -668,7 +668,7 @@ Decision **(ADR 0023, shape in ADR 0048)**: TypeScript protocol types are the so
 src/Folio.Web/src/bridge/protocol.ts             hand-written, one file: ProtocolConstants, Envelope, BridgeError, TransferRef,
                                                  one interface per payload/result, and ProtocolMap
                                                  { "doc.open": {kind, direction, milestone, timeoutMs, payload, result} ... }
-  -> pnpm --dir src/Folio.Web run gen:bridge   (ts-json-schema-generator 2.10.0, MIT, devDependency, pinned; then BridgeGen)
+  -> pnpm --dir src/Folio.Web run gen:bridge   (ts-json-schema-generator 3.0.0, MIT, devDependency, pinned; then BridgeGen)
 src/Folio.Web/src/bridge/generated/bridge.schema.json   committed
   -> dotnet run --project tools/Folio.BridgeGen   (run by the same gen:bridge command)
 src/Folio.Core/Bridge/Generated/*.g.cs           committed: BridgeRecords, BridgeEnums (string-literal unions with JSON

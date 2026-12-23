@@ -63,6 +63,16 @@ internal static class MacPlaces
             : null;
     }
 
+    /// <summary>The mounted volume (<c>/Volumes/name</c>) or automatic mount (<c>/net/server</c>) that the full path <paramref name="path"/>
+    /// names, else <c>/</c>.</summary>
+    public static string VolumeOf(string path)
+    {
+        string[] segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 2 && segments[0].Equals("Volumes", StringComparison.OrdinalIgnoreCase) ? "/" + string.Join('/', segments.Take(2))
+            : Of(path) is { Kind: MacPlaceKind.AutomaticMount } mount ? mount.Name
+            : "/";
+    }
+
     /// <summary>Whether <paramref name="path"/>, named in a document in <paramref name="folder"/>, is in a special place other than the one the
     /// document itself is in.</summary>
     public static bool IsElsewhere(string path, string folder) =>

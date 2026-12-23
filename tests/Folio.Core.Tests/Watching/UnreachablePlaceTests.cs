@@ -1,6 +1,7 @@
 using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
+using static Folio.Core.Tests.TestPath;
 
 namespace Folio.Core.Tests.Watching;
 
@@ -10,8 +11,8 @@ namespace Folio.Core.Tests.Watching;
 /// </summary>
 public sealed class UnreachablePlaceTests
 {
-    private const string Dead = @"\\dead\share";
-    private const string Other = @"\\other\share";
+    private static readonly string Dead = Here(@"\\dead\share");
+    private static readonly string Other = Here(@"\\other\share");
 
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
@@ -21,10 +22,10 @@ public sealed class UnreachablePlaceTests
     public async Task AShareThatDoesNotAnswer_DoesNotHoldUpLocalFilesOrOtherShares()
     {
         await using var rig = new Rig();
-        rig.Watch(Dead + @"\a.md", "one");
+        rig.Watch(Dead + Here(@"\a.md"), "one");
         await rig.Held.Entered.WaitAsync(Wait, Ct);
         string local = rig.Watch(EngineHarness.P("local.md"), "one");
-        string other = rig.Watch(Other + @"\b.md", "one");
+        string other = rig.Watch(Other + Here(@"\b.md"), "one");
         await rig.AdvanceAsync(TimeSpan.FromMilliseconds(100), local, other);
 
         rig.Fs.Write(local, "two");
@@ -32,15 +33,15 @@ public sealed class UnreachablePlaceTests
         rig.Fs.Write(other, "two");
         await rig.AdvanceAsync(TimeSpan.FromSeconds(2), local, other);
 
-        Assert.Equal([local, other], rig.Drain().OfType<FileChange>().Select(c => c.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { local, other }.Order(StringComparer.Ordinal), rig.Drain().OfType<FileChange>().Select(c => c.Path).Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public async Task AWatcherThatDoesNotStart_HoldsUpOnlyItsOwnDrive()
     {
         await using var rig = new Rig();
-        rig.Watchers.Held = new HeldPlace(@"Z:\");
-        rig.Watch(@"Z:\a.md", "one");
+        rig.Watchers.Held = new HeldPlace(Here(@"Z:\").TrimEnd('/'));
+        rig.Watch(Here(@"Z:\a.md"), "one");
         try
         {
             await rig.Watchers.Held.Entered.WaitAsync(Wait, Ct);
@@ -62,8 +63,8 @@ public sealed class UnreachablePlaceTests
         string local = rig.Watch(EngineHarness.P("local.md"), "one");
         for (int i = 0; i < 20; i++)
         {
-            rig.Watch($@"{Dead}\f{i}.md", "one");
-            rig.Handles.Add(rig.Monitor.WatchFolder($@"{Dead}\d{i}"));
+            rig.Watch(Dead + Here($@"\f{i}.md"), "one");
+            rig.Handles.Add(rig.Monitor.WatchFolder(Dead + Here($@"\d{i}")));
         }
 
         await rig.Held.Entered.WaitAsync(Wait, Ct);
@@ -79,8 +80,8 @@ public sealed class UnreachablePlaceTests
     {
         var rig = new Rig();
         int asked = 0;
-        string dead = rig.Watch(Dead + @"\a.md", "one");
-        rig.Fs.AddDirectory(Dead + @"\folder");
+        string dead = rig.Watch(Dead + Here(@"\a.md"), "one");
+        rig.Fs.AddDirectory(Dead + Here(@"\folder"));
         rig.Handles.Add(rig.Monitor.WatchFolder(Dead, _ => Interlocked.Increment(ref asked) < 0));
         string local = rig.Watch(EngineHarness.P("local.md"), "one");
         await rig.Held.Entered.WaitAsync(Wait, Ct);
@@ -103,8 +104,8 @@ public sealed class UnreachablePlaceTests
     public async Task FilesOnTheShare_AreReportedAsNotWatched_ThenWatchedAgain_NeverAsDeleted()
     {
         await using var rig = new Rig();
-        string a = rig.Watch(Dead + @"\a.md", "one");
-        string b = rig.Watch(Dead + @"\b.md", "one");
+        string a = rig.Watch(Dead + Here(@"\a.md"), "one");
+        string b = rig.Watch(Dead + Here(@"\b.md"), "one");
         string local = rig.Watch(EngineHarness.P("local.md"), "one");
         await rig.Held.Entered.WaitAsync(Wait, Ct);
         TimeSpan limit = new FileChangeMonitorOptions().PlaceSilentAfter;
@@ -120,7 +121,7 @@ public sealed class UnreachablePlaceTests
         Assert.Equal([a, b], silent.Files.Order(StringComparer.Ordinal));
 
         // A file opened there now is told at once; the others are not told again.
-        string c = rig.Watch(Dead + @"\c.md", "one");
+        string c = rig.Watch(Dead + Here(@"\c.md"), "one");
         Assert.Equal([c], Assert.IsType<FilesWatchingChanged>(Assert.Single(rig.Drain())).Files);
         await rig.AdvanceAsync(TimeSpan.FromMinutes(1), local);
         Assert.Empty(rig.Drain());
@@ -140,7 +141,7 @@ public sealed class UnreachablePlaceTests
     public async Task ACallThatFailsInTheEnd_IsNotAnAnswer()
     {
         await using var rig = new Rig();
-        string a = rig.Watch(Dead + @"\a.md", "one");
+        string a = rig.Watch(Dead + Here(@"\a.md"), "one");
         await rig.Held.Entered.WaitAsync(Wait, Ct);
         rig.Time.Advance(new FileChangeMonitorOptions().PlaceSilentAfter);
         Assert.Single(rig.Drain());
@@ -159,7 +160,7 @@ public sealed class UnreachablePlaceTests
     {
         await using var rig = new Rig();
         rig.Fs.Link(EngineHarness.P("link"), Dead);
-        rig.Fs.Write(Dead + @"\a.md", "one");
+        rig.Fs.Write(Dead + Here(@"\a.md"), "one");
         string linked = EngineHarness.P(@"link\a.md");
         IDisposable watch = rig.Monitor.WatchFile(linked, EngineHarness.Hash("one"));
         await rig.Held.Entered.WaitAsync(Wait, Ct);
@@ -172,7 +173,7 @@ public sealed class UnreachablePlaceTests
         // Everything about the file goes where it is watched: Folio's own save, what the caller knows, the end of the watch.
         using (SelfSaveRegistration save = rig.Monitor.Register(linked, EngineHarness.Hash("mine")))
         {
-            rig.Fs.Write(Dead + @"\a.md", "mine");
+            rig.Fs.Write(Dead + Here(@"\a.md"), "mine");
             save.MarkWritten();
         }
 
@@ -185,7 +186,7 @@ public sealed class UnreachablePlaceTests
         Assert.Equal(linked, Assert.Single(rig.Drain().OfType<FileChange>()).Path);
 
         watch.Dispose();
-        rig.Fs.Write(Dead + @"\a.md", "later");
+        rig.Fs.Write(Dead + Here(@"\a.md"), "later");
         await rig.AdvanceAsync(TimeSpan.FromSeconds(5), local, Dead);
         Assert.Empty(rig.Drain());
     }
@@ -195,7 +196,7 @@ public sealed class UnreachablePlaceTests
     {
         await using var rig = new Rig();
         string local = rig.Watch(EngineHarness.P("local.md"), "one");
-        string other = rig.Watch(Other + @"\b.md", "one");
+        string other = rig.Watch(Other + Here(@"\b.md"), "one");
         await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct);
         using SelfSaveRegistration forgotten = rig.Monitor.Register(other, EngineHarness.Hash("mine"));
         rig.Fs.Write(other, "partial");
@@ -212,7 +213,8 @@ public sealed class UnreachablePlaceTests
         public Rig()
         {
             Fs.AddDirectory(EngineHarness.Dir);
-            Fs.MarkPollOnly(@"\\");
+            Fs.MarkPollOnly(Dead);
+            Fs.MarkPollOnly(Other);
             Fs.Held = Held;
             Monitor = new FileChangeMonitor(null, Time, Fs, Watchers);
         }

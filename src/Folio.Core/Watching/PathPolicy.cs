@@ -33,9 +33,16 @@ public static class PathPolicy
     /// The place a full path names: its drive (<c>C:</c>) or share (<c>\\server\share</c>), whichever way it is written. Files on one
     /// place are looked at one after another, so a place that does not answer holds up only its own files (ADR 0858). Taken from the
     /// text alone: a mapped drive is a place of its own, and links are <see cref="IFileSystemAccess.LeavesPlace"/>'s. Compare without case.
+    /// On a Mac everything is below <c>/</c>: the places there are each mounted volume (<c>/Volumes/name</c>), each computer below an
+    /// automatic mount (<c>/net/server</c>), and <c>/</c> for the rest.
     /// </summary>
     internal static string PlaceOf(string path)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            return MacPlaces.VolumeOf(path);
+        }
+
         string root = Path.GetPathRoot(path) ?? string.Empty;
         if (root.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
         {

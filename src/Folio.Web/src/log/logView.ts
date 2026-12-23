@@ -520,10 +520,9 @@ export class LogView {
     const continues = index.continues(row.line);
     const raw = index.kind === 'jsonl' && !row.summary.json && source.trim() !== '';
     const label = LEVEL_LABELS[level] ?? '';
-    const mark = cell('folio-log-level', raw ? 'text' : continues ? '\u21b3' : label);
+    const mark = cell('folio-log-level', raw ? 'Text' : continues ? '\u21b3' : label);
     if (raw) {
       mark.title = 'Not a complete JSON value: shown as it is';
-      mark.setAttribute('aria-label', 'Not JSON');
     } else if (continues) {
       mark.title = `${label}, continued from above`;
       mark.setAttribute('aria-label', mark.title);

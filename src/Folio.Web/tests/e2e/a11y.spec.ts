@@ -160,6 +160,21 @@ test.describe('accessibility audit (axe-core)', () => {
       });
     }
 
+    // The log view (ADR 0874): every level, a continued line, an opened row and a line that is not JSON.
+    for (const [name, languageId, text] of [
+      ['run.log', 'log', '04:00:00 ERROR failed\n   at Program.Main()\n04:00:01 WARN slow\n04:00:02 INFO ok\nDEBUG x\nTRACE y\n'],
+      ['run.jsonl', 'jsonl', '{"time":"04:00","level":"error","msg":"failed"}\n{"level":"warn","a":1}\n{"half'],
+    ] as const) {
+      test(`${name} rows in ${theme}`, async ({ page }) => {
+        await openEditorPage(page);
+        await setTheme(page, theme);
+        await openDocument(page, text, languageId, name, 'rendered');
+        await expect(page.locator('#folio-preview .folio-log-row').first()).toBeVisible();
+        if (languageId === 'jsonl') await page.locator('#folio-preview .folio-log-toggle').first().click();
+        expect(await audit(page)).toEqual([]);
+      });
+    }
+
     test(`split view with the outline open in ${theme}`, async ({ page }) => {
       await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });
       await setTheme(page, theme);

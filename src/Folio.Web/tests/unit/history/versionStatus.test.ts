@@ -63,7 +63,7 @@ describe('single version status and format choice', () => {
   });
 
   it('renders the formats the preview renders in the page, and no other', () => {
-    for (const language of ['markdown', 'Markdown', ' csv ', 'tsv']) expect(hasPageRenderedView(language)).toBe(true);
+    for (const language of ['markdown', 'Markdown', ' csv ', 'tsv', 'log', 'jsonl']) expect(hasPageRenderedView(language)).toBe(true);
     for (const language of ['html', 'latex', 'plaintext', 'json', '']) expect(hasPageRenderedView(language)).toBe(false);
   });
 });

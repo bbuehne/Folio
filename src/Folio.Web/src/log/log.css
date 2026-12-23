@@ -90,6 +90,7 @@
 
 .folio-log-rows {
   position: relative;
+  overflow: clip; /* a row that is still at its old place after a filter must not make the pane scroll further than the list */
   tab-size: 8;
 }
 
@@ -121,7 +122,7 @@
 }
 
 .folio-log-row:hover {
-  background: var(--folio-md-code-bg);
+  background: var(--folio-md-pre-bg);
 }
 
 .folio-log-row > * {

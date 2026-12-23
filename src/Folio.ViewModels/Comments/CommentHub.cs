@@ -52,7 +52,42 @@ public sealed class CommentHub : IDisposable
 
     /// <summary>Follows the comments folder. The folder need not exist: the first comment, whoever writes it, makes it.</summary>
     /// <param name="watchChildren">Watches one folder's direct children; null when there is no change monitor.</param>
-    internal void Watch(Func<string, IDisposable?> watchChildren) => _watch ??= watchChildren(_root);
+    /// <param name="whenListed">Completes when that watch reports every later change.</param>
+    internal void Watch(Func<string, IDisposable?> watchChildren, Func<string, Task> whenListed)
+    {
+        if (_watch is not null)
+        {
+            return;
+        }
+
+        _watch = watchChildren(_root);
+        if (_watch is not null && whenListed(_root) is { IsCompleted: false } listed)
+        {
+            _ = ReadAgainAsync(listed);
+        }
+    }
+
+    // A document opened at startup may be read before the watch has its first listing: what was written in between is in that listing
+    // and never reported, so everything is read once more.
+    private async Task ReadAgainAsync(Task listed)
+    {
+        try
+        {
+            await listed.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // the watch or the monitor is gone
+        }
+
+        Dispatcher.Post(() =>
+        {
+            if (_watch is not null)
+            {
+                Raise(null);
+            }
+        });
+    }
 
     /// <summary>A change the monitor reported below a folder it watches the children of. False when that is another folder.</summary>
     internal bool OnFolderChange(FolderEntryChange change)

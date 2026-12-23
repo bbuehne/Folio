@@ -699,16 +699,16 @@ public sealed class CommentsPanelViewModel : ObservableObject
 
     private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
     {
-        if (e.Cause != DocumentChangeCause.Edited)
-        {
-            NoteSavedText();
-        }
-
         _placing?.Cancel(); // the text it looks in is gone; the pass asked for below starts over
         _tab.DropPassingCommentNotice();
 
         if (_comments.Count > 0 || _reloadWanted)
         {
+            if (e.Cause != DocumentChangeCause.Edited)
+            {
+                NoteSavedText(); // only when a pass follows: it uses the text and lets go of it
+            }
+
             RequestPass(EditDelay);
         }
     }

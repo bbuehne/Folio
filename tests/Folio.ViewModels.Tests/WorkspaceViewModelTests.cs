@@ -98,6 +98,11 @@ internal sealed class FakeFolderChangeSource : IFileChangeSource, IFolderChangeS
         return handle;
     }
 
+    /// <summary>The first listing of every children-only watch; done from the start unless a test replaces it.</summary>
+    public Task ChildrenListed { get; set; } = Task.CompletedTask;
+
+    public Task WhenFolderChildrenListed(string folder) => ChildrenListed;
+
     public SelfSaveRegistration Register(string path, string sha256) => _registrations.Register(path, sha256);
 
     public void Dispose() => _registrations.Dispose();

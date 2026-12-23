@@ -404,6 +404,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>Watches one folder's direct children (an expanded skipped folder, folio-y2u.10); null when no monitor is attached.</summary>
     internal IDisposable? WatchFolderChildren(string folder) => _folderSource?.WatchFolderChildren(folder);
 
+    /// <summary>Completes when the watch of a folder's children reports every later change.</summary>
+    internal Task WhenFolderChildrenListed(string folder) => _folderSource?.WhenFolderChildrenListed(folder) ?? Task.CompletedTask;
+
     internal IDisposable? PauseAutosave() => _autosave?.Pause();
 
     internal void RecordRecentFolder(string fullPath) => _recent.AddFolder(fullPath);

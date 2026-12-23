@@ -160,7 +160,8 @@ One new comment at a time: a second Add Comment while the first has text keeps t
 have no default shortcut. The page may call only Add Comment, for its two context menus; it sends the command and no text, and the host then asks
 for the passage. Without a passage, on an untitled document and for an excluded file the status bar says why and the panel stays as it was.
 
-**Following the store.** The hub watches the comments folder with the file monitor. A tab reads its document's file again after a short pause and
+**Following the store.** The hub watches the comments folder with the file monitor. When the watch has its first listing, every open document's
+comments are read once more, because what was written before that is never reported. A tab reads its document's file again after a short pause and
 does something only when `Revision` changed. Rows keep their identity, so the keyboard, the caret, the scroll position and a reply being written
 stay. A comment that was deleted elsewhere while a reply to it is being written stays, marked as deleted, so the text can be copied. When the stored
 comments cannot be read, the panel says so and keeps the rows it had.

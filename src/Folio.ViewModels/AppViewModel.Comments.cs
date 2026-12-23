@@ -27,7 +27,7 @@ public sealed partial class AppViewModel
         }
 
         _comments = new CommentHub(store, _dispatcher, time ?? TimeProvider.System, () => CurrentSettings.History.Exclude, log);
-        _comments.Watch(folder => WatchFolderChildren(folder));
+        _comments.Watch(WatchFolderChildren, WhenFolderChildrenListed);
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             tab.CommentHub = _comments;

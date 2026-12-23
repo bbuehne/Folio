@@ -44,6 +44,28 @@ public sealed class CommentsFollowTests : IDisposable
         Assert.Equal("Agent (Claude) replied to your comment \"hello\".", tab.CommentNoticeText);
     }
 
+    [Fact]
+    public async Task What_was_written_before_the_watch_had_its_first_listing_is_read_once_the_listing_is_done()
+    {
+        const string text = "one\ntwo\n";
+        string path = _t.Temp.Write("a.md", text);
+        string folder = _t.Temp.File("comments");
+        var listed = new TaskCompletionSource();
+        using var source = new FakeFolderChangeSource { ChildrenListed = listed.Task };
+        _t.App.AttachChangeMonitor(source);
+        _t.App.AttachComments(new CommentStore(folder));
+        DocumentTabViewModel tab = (await _t.App.NewWindow().OpenDocumentAsync(path, TestToken.Ct)).Tab!;
+        await tab.Comments.WhenIdleAsync();
+
+        CommentAnchor anchor = CommentAnchors.Create(text, new CommentRange(2, 1, 2, 4))!;
+        await new CommentStore(folder).AddAsync(path, anchor, "hello", [], TestToken.Ct);
+        await tab.Comments.WhenIdleAsync();
+        Assert.Empty(tab.Comments.Open); // it is in the listing, so no change is ever reported for it
+
+        listed.SetResult();
+        await Until(() => tab.Comments.Open.Count == 1, "the comment");
+    }
+
     private static async Task Until(Func<bool> condition, string what)
     {
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);

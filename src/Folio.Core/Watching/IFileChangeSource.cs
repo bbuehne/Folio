@@ -34,4 +34,11 @@ public interface IFolderChangeSource
     /// </summary>
     /// <param name="folder">The folder.</param>
     IDisposable WatchFolderChildren(string folder);
+
+    /// <summary>
+    /// Completes when that watch reports every later change (see <see cref="FileChangeMonitor.WhenFolderChildrenListed"/>); what changed
+    /// before is not reported, so a caller that read the folder earlier reads it again. Completed for a source without a first listing.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    Task WhenFolderChildrenListed(string folder) => Task.CompletedTask;
 }

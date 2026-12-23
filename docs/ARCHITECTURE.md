@@ -809,7 +809,7 @@ Cancellation and shutdown: app exit cancels a root token, waits briefly for docu
 
 ## 8. Persistence locations
 
-Core's `AppPaths` service is the only code that knows these paths. All roots can be redirected for tests with `--data-dir <path>` or `FOLIO_DATA_DIR` (both roots then live under that folder as `roaming/` and `local/`, and the Low-integrity root as `locallow/`); FlaUI tests and Folio.Snap always use this so they never touch the user's real data.
+Core's `AppPaths` service is the only code that knows these paths. All roots can be redirected for tests with `--data-dir <path>` or `FOLIO_DATA_DIR` (both roots then live under that folder as `roaming/` and `local/`, and the Low-integrity root as `locallow/`); FlaUI tests and Folio.Snap always use this so they never touch the user's real data. The table is for Windows; the macOS locations are in the ADR 0026 amendment (folio-kgc.10).
 
 | Data | Location | Why |
 |---|---|---|

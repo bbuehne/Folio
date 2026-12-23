@@ -7,6 +7,8 @@ namespace Folio.Core.Paths;
 /// <c>&lt;dir&gt;\roaming</c> and <c>&lt;dir&gt;\local</c> so tests never touch real user data. The Low-integrity root
 /// (<see cref="LowIntegrityRoot"/>, the Explorer preview handler's writable state) moves to <c>&lt;dir&gt;\locallow</c>.
 /// This type only computes paths; it never creates directories or files.
+/// <para>On macOS both roots are <c>~/Library/Application Support/Folio</c>, logs go to <c>~/Library/Logs/Folio</c> and caches
+/// to <c>~/Library/Caches/Folio</c> (folio-kgc.10, ADR 0026). An override has the same layout on every platform.</para>
 /// </summary>
 public sealed class AppPaths
 {
@@ -15,12 +17,16 @@ public sealed class AppPaths
 
     private const string AppFolderName = "Folio";
 
-    private AppPaths(string roamingRoot, string localRoot, string lowIntegrityRoot, string? overrideRoot)
+    private AppPaths(string roamingRoot, string localRoot, string lowIntegrityRoot, string? overrideRoot, string? logs = null, string? cache = null)
     {
         RoamingRoot = roamingRoot;
         LocalRoot = localRoot;
         LowIntegrityRoot = lowIntegrityRoot;
         OverrideRoot = overrideRoot;
+        LogsDirectory = logs ?? Path.Combine(localRoot, "Logs");
+        CacheDirectory = cache ?? Path.Combine(localRoot, "Cache");
+        // macOS may empty its cache folder to free space, also while Folio runs, and these originals cannot be made again.
+        ReplaceInFilesUndoDirectory = Path.Combine(cache is null ? CacheDirectory : localRoot, "ReplaceInFiles");
     }
 
     /// <summary>Root for roaming data: <c>%APPDATA%\Folio</c> unless overridden.</summary>
@@ -92,15 +98,17 @@ public sealed class AppPaths
     /// <see cref="CacheDirectory"/>: they cannot be regenerated.
     /// </summary>
     public string KeptVersionsDirectory => Path.Combine(LocalRoot, "KeptVersions");
-    public string LogsDirectory => Path.Combine(LocalRoot, "Logs");
+    public string LogsDirectory { get; }
     public string CrashDirectory => Path.Combine(LocalRoot, "Crash");
-    public string CacheDirectory => Path.Combine(LocalRoot, "Cache");
+
+    /// <summary>What Folio can make or download again. Not inside <see cref="LocalRoot"/> on macOS.</summary>
+    public string CacheDirectory { get; }
     public string WebView2AppDataDirectory => Path.Combine(CacheDirectory, "WebView2", "App");
     public string WebView2UserContentDataDirectory => Path.Combine(CacheDirectory, "WebView2", "UserContent");
     public string TectonicDirectory => Path.Combine(CacheDirectory, "Tectonic");
 
     /// <summary>Originals kept for Undo Replace in Files until Folio closes (ADR 0825).</summary>
-    public string ReplaceInFilesUndoDirectory => Path.Combine(CacheDirectory, "ReplaceInFiles");
+    public string ReplaceInFilesUndoDirectory { get; }
 
     /// <summary>Window captures written by the automation channel (<c>--automation</c>, ADR 0110). Only ever
     /// used with an overridden data directory, so captures never land in a real user profile.</summary>
@@ -111,6 +119,38 @@ public sealed class AppPaths
     public static AppPaths FromEnvironment(string? cliDataDir) =>
         Resolve(cliDataDir, Environment.GetEnvironmentVariable, folder => Environment.GetFolderPath(folder), KnownFolders.LocalAppDataLow);
 
+    /// <summary>
+    /// The user's <c>Library</c> folder on macOS (the one in its container for a sandboxed app); null on other platforms.
+    /// </summary>
+    /// <remarks>
+    /// It is found as the parent of the caches folder, because that is the only one of the folders needed here that .NET reports
+    /// the same way in both kinds of Mac app: in a Mac Catalyst app the application data folders are in <c>Documents</c>.
+    /// </remarks>
+    internal static string? MacLibrary(Func<Environment.SpecialFolder, string> getFolderPath) => IsMac ? LibraryOf(getFolderPath) : null;
+
+    // IsMacOS is false in a Mac Catalyst app.
+    private static bool IsMac => OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst();
+
+    private static string LibraryOf(Func<Environment.SpecialFolder, string> getFolderPath)
+    {
+        string caches = RequireFolder(getFolderPath, Environment.SpecialFolder.InternetCache);
+        return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(caches))
+            ?? throw new InvalidOperationException($"The caches folder '{caches}' is not inside a Library folder.");
+    }
+
+    /// <summary>The macOS layout, below the user's <c>Library</c> folder.</summary>
+    internal static AppPaths ForMacLibrary(string library)
+    {
+        string data = Path.Combine(library, "Application Support", AppFolderName);
+        return new AppPaths(
+            data,
+            data,
+            Path.Combine(data, "LocalLow"), // no integrity levels on macOS: never created, but the property must not lead outside Folio's folder
+            null,
+            Path.Combine(library, "Logs", AppFolderName),
+            Path.Combine(library, "Caches", AppFolderName));
+    }
+
     /// <summary>Resolves paths from explicit inputs (used directly by tests).</summary>
     /// <param name="cliDataDir">Value of <c>--data-dir</c>, or null.</param>
     /// <param name="getEnvironmentVariable">Reads an environment variable.</param>
@@ -120,8 +160,17 @@ public sealed class AppPaths
     /// empty result, falls back to the <c>LocalLow</c> sibling of the local application data folder (its default place).
     /// </param>
     /// <exception cref="ArgumentException">An override is not an absolute path.</exception>
-    /// <exception cref="InvalidOperationException">A required Windows known folder is unavailable.</exception>
+    /// <exception cref="InvalidOperationException">A required folder of the system is unavailable.</exception>
     public static AppPaths Resolve(
+        string? cliDataDir,
+        Func<string, string?> getEnvironmentVariable,
+        Func<Environment.SpecialFolder, string> getFolderPath,
+        Func<string?>? getLocalAppDataLow = null) =>
+        Resolve(IsMac, cliDataDir, getEnvironmentVariable, getFolderPath, getLocalAppDataLow);
+
+    /// <summary>As the public overload, with the macOS or the Windows layout whatever the platform (for tests).</summary>
+    internal static AppPaths Resolve(
+        bool mac,
         string? cliDataDir,
         Func<string, string?> getEnvironmentVariable,
         Func<Environment.SpecialFolder, string> getFolderPath,
@@ -142,6 +191,11 @@ public sealed class AppPaths
 
             string root = Path.GetFullPath(overrideRoot);
             return new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), Path.Combine(root, "locallow"), root);
+        }
+
+        if (mac)
+        {
+            return ForMacLibrary(LibraryOf(getFolderPath));
         }
 
         string roaming = RequireFolder(getFolderPath, Environment.SpecialFolder.ApplicationData);
@@ -174,7 +228,7 @@ public sealed class AppPaths
         string path = getFolderPath(folder);
         if (string.IsNullOrEmpty(path))
         {
-            throw new InvalidOperationException($"The Windows known folder {folder} is not available for this user.");
+            throw new InvalidOperationException($"The system folder {folder} is not available for this user.");
         }
 
         return path;

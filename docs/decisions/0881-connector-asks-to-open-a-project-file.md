@@ -1,6 +1,6 @@
 # 0881. A connector may ask Folio to open a project file
 
-- **Status:** Proposed (the message format is for Minuit to check; it becomes Accepted (revisit) when folio-15c4 is built)
+- **Status:** Proposed (Minuit checked the message format on 2026-12-23 and its two corrections are in; it becomes Accepted (revisit) when folio-15c4 is built)
 - **Date:** 2026-12-23
 
 ## Context
@@ -17,8 +17,12 @@
 
 ### 1. How a connector asks
 
-`folio ask-open [--data-dir PATH]` reads **one line** of JSON from standard input, writes **one line** of JSON to standard output and exits. Nothing from the request is
+`folio --ask-open [--data-dir PATH]` reads **one line** of JSON from standard input, writes **one line** of JSON to standard output and exits. Nothing from the request is
 ever on a command line. It never starts Folio. UTF-8, one object, at most 16 KiB. Unknown, duplicate and missing fields are refused.
+It answers within 2 seconds; a caller should give it a few and then treat it as refused.
+
+**It is an option and not a word like `folio bridge` on purpose.** Every released Folio refuses an unknown option: exit code 2, a line on standard error, nothing on
+standard output, no window. An unknown *word* would be taken for a file's name. So a caller needs no version check.
 
 ```json
 {"type":"file.askOpen","protocol":1,"client":"Minuit","project":"C:\\Dev\\Folio","path":"docs/ARCHITECTURE.md","line":120}
@@ -32,6 +36,9 @@ ever on a command line. It never starts Folio. UTF-8, one object, at most 16 KiB
 | `path` | the file, relative to `project`, with `/` between names, at most 1024 characters. Refused: an empty name, `.`, `..`, a leading `/`, `\`, `:`, and whatever `DisplayPaths` refuses in the joined path |
 | `line` | optional, from 1 |
 
+`client`, `project` and `path` may not hold control characters, line or paragraph separators, or characters that change the direction of text (U+061C, U+200E, U+200F, U+2028 to
+U+202E, U+2066 to U+2069) or broken surrogates. `DisplayPaths` alone does not refuse these, and with one a path could look like another file in the question.
+
 ### 2. What it answers
 
 ```json
@@ -43,9 +50,11 @@ ever on a command line. It never starts Folio. UTF-8, one object, at most 16 KiB
 | --- | --- | --- |
 | (`file.asked`) | Folio took the request. **It does not say that a file opened** | 0 |
 | `invalid` | the request breaks a rule of section 1 | 2 |
-| `notRunning` | no Folio with a window is running | 3 |
-| `off` | the switch in Settings is off, or this Folio is too old | 4 |
-| `busy` | too soon after another request, a question is open, or the quiet time after a No | 5 |
+| `notRunning` | no Folio with a window is running for this user at the same elevation; a Folio run as administrator is not seen by a normal program | 3 |
+| `off` | the switch in Settings is off, or the running Folio is older than the command | 4 |
+| `busy` | too soon after another request, a question is open, or the quiet time after a No | 7 |
+
+The caller goes by the answer line. Anything else (another code, other output, none, a timeout) means that Folio did not take the request.
 
 Folio answers **before it looks at the disk**. So neither the answer nor the time it takes says whether a folder or file exists, is allowed, or is already open. A person who says
 No is not reported either; later requests get `busy` for a while, for every folder alike.
@@ -55,9 +64,9 @@ No is not reported either; later requests get `busy` for a while, for every fold
 1. **Switch:** `connections.openRequests`, off by default, in Settings > Connections: "Programs may ask to open a project file". The Inbox's switch does not include it.
 2. **Rate:** at most one request a second is taken, one question is open at a time in the whole app, and for 30 seconds after a No none is taken. Nothing is queued.
 3. **Form:** the rules of section 1, without touching the disk. Then the answer is sent.
-4. **Folder:** it is on a fixed or removable drive of this computer (not a mapped network drive), holds a `.git` or `.beads` entry itself, and is not a drive's root, the user's
+4. **Folder:** links in the folder's own path are followed first, and everything below uses the folder they lead to: it is on a fixed or removable drive of this computer (not a mapped network drive), holds a `.git` or `.beads` entry itself, and is not a drive's root, the user's
    profile folder or a folder above that. No program such as `git` is started to find out.
-5. **File:** an ordinary file, still inside the folder after every link on the way is followed. A link is read, not followed blindly: one that leads to another computer or
+5. **File:** an ordinary file, still inside that folder after every link on the way is followed. A link is read, not followed blindly: one that leads to another computer or
    out of the folder ends the request without contacting that place. Anything under `.git` or `.beads` is refused.
 6. **Kind:** Folio shows it (Markdown, HTML, LaTeX, plain text and the other text kinds), and it is not one of the files that usually hold secrets
    (`HistoryExclusions`, with the person's own patterns).
@@ -70,9 +79,11 @@ A request that ends at step 4, 5 or 6 opens nothing and asks nothing. Folio's wi
 ### 4. The question
 
 > **A program asks to open a file.** It calls itself "Minuit".
-> Folder: `C:\Dev\Folio` · File: `docs/ARCHITECTURE.md`
+> Folder: `C:\Dev\Folio`
+> File: `docs/ARCHITECTURE.md`
 > **[No]** [Open only this file] [Allow for this folder]
 
+- Folder and file stand on lines of their own. The folder shown is the one that links lead to.
 - No is the default and what Escape does. The other two work only 0.7 seconds after the question appears and have no access key, as in ADR 0857.
 - It is a bar in Folio's window, not a dialog, so nothing comes forward and nothing takes the keyboard (ADR 0714). The taskbar button may flash. It is
   announced to screen readers. Unanswered, it goes away after 2 minutes, which counts as a No.
@@ -91,7 +102,7 @@ These rules cannot be checked by Folio; a connector that has a web page must kee
 
 - **Prove that the click came from its own page:** a secret only that page has, and a check of `Origin` and `Host` on every request.
 - **Not offer the action to remote pages, and not accept it from them.** If the page is also served through a tunnel, the tunnel is served on a port of its own where the
-  action does not exist. The sender's address proves nothing there.
+  action is refused. The connector cannot check that the tunnel uses that port; its documentation says so. The sender's address proves nothing there.
 - **Treat the relative path as hostile text.** It comes from issues and documents that others write. Pass it on as data, on standard input.
 - **Not ask for a mirror** of a project that lives on somebody else's computer.
 - Show `file.asked` as "Asked Folio", never as "Opened".
@@ -99,11 +110,13 @@ These rules cannot be checked by Folio; a connector that has a web page must kee
 ## Consequences
 
 - One small command and one capability; the Inbox protocol (ADR 0840) is unchanged. On the pipe it is a new capability `openRequests` with one request type,
-  answered with `error unknownType` by older builds, which `folio ask-open` reports as `off`.
+  answered with `error unknownType` by older builds, which `folio --ask-open` reports as `off`.
 - Tests for every rule: form, each refusal, links (file, folder, to another computer), order of answer and disk access, rate and quiet time, the question's default and delay, HTML
   with scripts off, nothing takes the focus, settings.
 - **Open point:** another Windows user on the same computer can reach a web page that a connector serves on `127.0.0.1`. Folio cannot see that. The
-  connector must not give its secret to a page that has not shown it belongs to the owner. Until it can, the action should be used only on a computer with one user.
+  connector must not give its secret to a page that has not shown it belongs to the owner. Until it can, the action should be used only on a computer with one user, and be
+  off by default on the connector's side too (Minuit plans both).
+- A linked git worktree is named by its main repository (ADR 0847), so a file that exists only in the worktree is not found.
 - **Left over:** a program of the same user could swap a file between the check and the opening. It gains nothing it could not do itself.
 - Work: folio-15c4 (Folio); Minuit builds its side after it has checked this format.
 

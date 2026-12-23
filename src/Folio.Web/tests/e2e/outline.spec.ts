@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, ViewMode, ViewStatePayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_END, OUTLINE } from './keys';
 
 const FILLER = Array.from({ length: 30 }, (_, i) => `Filler line ${String(i + 1)} of this section, long enough to make a paragraph of text.`).join('\n\n');
 
@@ -140,9 +141,9 @@ test.describe('outline panel: availability and content', () => {
 
     // Alt+Shift+O with the caret in the editor.
     await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
-    await page.keyboard.press('Alt+Shift+KeyO');
+    await page.keyboard.press(OUTLINE);
     await expect(page.locator('#folio-outline')).toBeVisible();
-    await page.keyboard.press('Alt+Shift+KeyO');
+    await page.keyboard.press(OUTLINE);
     await expect(page.locator('#folio-outline')).toBeHidden();
   });
 
@@ -166,7 +167,7 @@ test.describe('outline panel: live updates', () => {
     await expect(items(page)).toHaveText(['One']);
 
     await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await page.keyboard.type('\n## Typed heading\n');
     await expect(items(page)).toHaveText(['One', 'Typed heading']);
 

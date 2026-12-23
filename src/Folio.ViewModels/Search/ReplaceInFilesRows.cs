@@ -264,12 +264,15 @@ public sealed class ReplacePreviewMatchViewModel : ObservableObject
 /// <param name="InTab">True when the change went to an open tab's buffer (not yet saved).</param>
 public sealed record ReplaceSummaryItem(string FullPath, string RelativePath, FileReplaceResult Result, int Replacements, string? Reason, bool InTab)
 {
+    /// <summary>The key that undoes in a tab, as it is shown.</summary>
+    public string UndoKey { get; init; } = "Ctrl+Z";
+
     /// <summary>"Replaced", "Skipped" or "Failed", with the count or the reason: the row's text.</summary>
     public string Detail => Result switch
     {
         FileReplaceResult.Replaced when Restored => "Restored to its content before Replace in Files" + Note,
         FileReplaceResult.Replaced => FindInFilesViewModel.Count(Replacements, "replacement", "replacements")
-            + (InTab ? " in the open tab (not saved yet; Ctrl+Z in the tab undoes it)" : string.Empty) + Note,
+            + (InTab ? $" in the open tab (not saved yet; {UndoKey} in the tab undoes it)" : string.Empty) + Note,
         FileReplaceResult.Skipped => "Skipped: " + Reason,
         _ => "Failed: " + Reason,
     };

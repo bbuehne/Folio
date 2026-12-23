@@ -77,16 +77,16 @@ test.describe('content zoom', () => {
     const base = await height(page, '#folio-preview h1');
 
     await page.locator('#folio-preview').click({ position: { x: 20, y: 200 } });
-    await page.keyboard.press('Control+Equal');
-    await page.keyboard.press('Control+Equal');
-    await page.keyboard.press('Control+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
     await expect(page.locator('#app')).toHaveAttribute('data-folio-zoom', '1.5');
     expect((await height(page, '#folio-preview h1')) / base).toBeCloseTo(1.5, 1);
     await expect.poll(async () => (await lastViewState(page))?.zoom).toBe(1.5);
 
-    await page.keyboard.press('Control+Minus');
+    await page.keyboard.press('ControlOrMeta+Minus');
     await expect(page.locator('#app')).toHaveAttribute('data-folio-zoom', '1.25');
-    await page.keyboard.press('Control+0');
+    await page.keyboard.press('ControlOrMeta+0');
     await expect(page.locator('#app')).toHaveAttribute('data-folio-zoom', '1.25');
     await setZoom(page, 1);
 

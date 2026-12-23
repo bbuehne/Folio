@@ -13,6 +13,7 @@ public sealed class FolioCommand : ObservableObject, ICommand
     private readonly Func<object?, CancellationToken, Task> _execute;
     private readonly Func<bool> _canExecute;
     private string? _shortcut;
+    private string? _scopedGesture;
 
     /// <summary>Creates a command.</summary>
     /// <param name="id">Stable dotted id such as <c>file.save</c>; never shown, never localized.</param>
@@ -63,7 +64,30 @@ public sealed class FolioCommand : ObservableObject, ICommand
     /// The shortcut this command ships with, such as <c>Ctrl+Shift+S</c>, or null. Only the resolver and the Keyboard settings page read
     /// it; everything that binds, forwards or shows a shortcut reads <see cref="Shortcut"/> (ADR 0866).
     /// </summary>
-    public string? DefaultGesture { get; }
+    public string? DefaultGesture { get; private set; }
+
+    /// <summary>Whose keyboard this command's shortcuts are for. Set by <see cref="CommandRegistry.Register"/>.</summary>
+    public ShortcutPlatform Platform { get; private set; }
+
+    /// <summary>Gives the command the shortcut it ships with on <paramref name="platform"/>; before anybody reads it (ADR 0871).</summary>
+    internal void UsePlatform(ShortcutPlatform platform)
+    {
+        Platform = platform;
+        if (platform != ShortcutPlatform.Mac || MacShortcuts.Find(Id) is not { } gesture)
+        {
+            return;
+        }
+
+        Gesture.Validate(gesture);
+        if (_scopedGesture is not null)
+        {
+            _scopedGesture = gesture;
+        }
+        else
+        {
+            DefaultGesture = _shortcut = gesture;
+        }
+    }
 
     /// <summary>
     /// The window-wide shortcut in effect now: the user's, else <see cref="DefaultGesture"/>, or null for none (ADR 0866). Set by the
@@ -85,7 +109,7 @@ public sealed class FolioCommand : ObservableObject, ICommand
     /// </summary>
     public string? ScopedGesture
     {
-        get;
+        get => _scopedGesture;
         init
         {
             if (value is not null)
@@ -93,7 +117,7 @@ public sealed class FolioCommand : ObservableObject, ICommand
                 Gesture.Validate(value);
             }
 
-            field = value;
+            _scopedGesture = value;
         }
     }
 

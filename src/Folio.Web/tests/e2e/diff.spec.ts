@@ -90,7 +90,7 @@ test.describe('diff view', () => {
     await expect(page.locator('.folio-diff-status')).toHaveText('Change 1 of 2');
     // Undo is the ordinary model undo: one step takes the whole hunk back.
     await page.locator('#folio-diff .modified-in-monaco-diff-editor .view-lines').click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-hunks', '3');
     expect(await modelText(page)).toBe(BUFFER);
     const all = await changes(page);

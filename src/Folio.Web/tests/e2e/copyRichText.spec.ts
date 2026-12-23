@@ -122,7 +122,7 @@ test.describe('copy the rendered selection as rich text', () => {
       window.addEventListener('copy', (e) => seen.push({ text: e.clipboardData?.getData('text/plain') ?? '', prevented: e.defaultPrevented }));
     });
     await page.locator('#folio-preview .folio-markdown h1').click({ clickCount: 3 });
-    await page.keyboard.press('Control+C');
+    await page.keyboard.press('ControlOrMeta+C');
 
     await expect.poll(() => page.evaluate(() => (Reflect.get(window, '__copies') as unknown[]).length)).toBe(1);
     const [copy] = await page.evaluate(() => Reflect.get(window, '__copies') as { text: string; prevented: boolean }[]);

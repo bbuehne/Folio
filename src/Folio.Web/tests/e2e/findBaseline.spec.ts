@@ -8,6 +8,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered } from './harness';
+import { EDITOR_REPLACE } from './keys';
 
 const DOC: DocOpenPayload = {
   docId: 'd1',
@@ -28,7 +29,7 @@ async function open(page: Page): Promise<void> {
 
 test('Ctrl+F in Monaco opens its find widget and counts the matches', async ({ page }) => {
   await open(page);
-  await page.keyboard.press('Control+f');
+  await page.keyboard.press('ControlOrMeta+f');
   const widget = page.locator('#folio-editor .find-widget');
   await expect(widget).toHaveClass(/visible/);
   await page.keyboard.type('alpha');
@@ -38,17 +39,17 @@ test('Ctrl+F in Monaco opens its find widget and counts the matches', async ({ p
 
 test('Ctrl+H in Monaco opens replace; Replace All is one undoable edit sent as doc.changed', async ({ page }) => {
   await open(page);
-  await page.keyboard.press('Control+h');
+  await page.keyboard.press(EDITOR_REPLACE);
   const widget = page.locator('#folio-editor .find-widget');
   await expect(widget).toHaveClass(/replaceToggled/);
   await page.keyboard.type('alpha');
   await widget.getByRole('textbox', { name: 'Replace' }).fill('omega');
-  await page.keyboard.press('Control+Alt+Enter'); // Replace All
+  await page.keyboard.press('ControlOrMeta+Alt+Enter'); // Replace All
   await expect.poll(async () => ((await page.evaluate(() => window.__folioHost.events('doc.changed'))) as DocChangedPayload[]).length).toBeGreaterThan(0);
   await expect.poll(() => viewText(page)).toContain('omega beta');
 
   await page.locator('#folio-editor .monaco-editor .view-lines').click();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => viewText(page)).toContain('alpha beta');
 });
 

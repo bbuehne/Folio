@@ -338,6 +338,7 @@ Status meanings:
 | [0867](0867-folio-link-relays-the-docket-queue.md) | The folio-link mod relays the CC-Docket queue to the Inbox | Accepted (revisit) | 2026-12-22 |
 | [0868](0868-revert-single-changes-from-history.md) | One change can be put back from an older version, at any time | Accepted (revisit) | 2026-12-22 |
 | [0869](0869-review-comments-an-agent-can-read.md) | Review comments on a passage, which an agent can read and answer | Accepted (revisit) | 2026-12-23 |
+| [0871](0871-shortcuts-on-a-mac.md) | Shortcuts on a Mac: Command for Ctrl, and a table of what differs | Accepted | 2026-12-23 |
 | [0872](0872-hold-updates-while-reading.md) | A tab can hold updates while you read | Accepted (revisit) | 2026-12-23 |
 | [0873](0873-git-status-with-an-own-reader.md) | Git status and changes since the last commit, read by Folio itself | Accepted (revisit) | 2026-12-23 |
 | [0874](0874-live-log-view.md) | Logs have a live view: rows, a filter, the end in sight | Accepted (revisit) | 2026-12-23 |

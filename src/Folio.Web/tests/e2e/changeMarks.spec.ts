@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChangeMarksMode, DocOpenPayload, HelloResult, TextEdit, ViewMode, ViewStatePayload } from '../../src/bridge/protocol';
 import { DEFAULT_HELLO, openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_END, DOCUMENT_START } from './keys';
 
 /** `# Title`, then 40 one-line paragraphs: paragraph N is on line 2N + 1. */
 const PARAGRAPHS = 40;
@@ -139,10 +140,10 @@ test.describe('lasting marks in the raw view', () => {
     await write(page, [replaceParagraph(2, 'Two.'), replaceParagraph(5, 'Five.')]);
     await expect.poll(() => markedLines(page)).toEqual(['Two.', 'Five.']);
     await page.locator('.monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await page.keyboard.insertText('x');
     await expect(page.locator('.folio-host-mark')).toHaveCount(0);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
 
     await write(page, [replaceParagraph(3, 'Three.')]);
     await expect.poll(() => markedLines(page)).toEqual(['Three.']);
@@ -161,7 +162,7 @@ test.describe('lasting marks in the raw view', () => {
     await open(page);
     await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
     await page.locator('.monaco-editor textarea').first().focus();
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     const visit = async (key: string): Promise<number> => {
       await page.keyboard.press(key);
       return cursorLine(page);
@@ -181,7 +182,7 @@ test.describe('lasting marks in the raw view', () => {
     await open(page);
     await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
     await page.locator('.monaco-editor textarea').first().focus();
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     const act = async (action: string): Promise<number> => {
       await emit(page, 'editor.action', { docId: 'd1', action });
       return cursorLine(page);
@@ -197,7 +198,7 @@ test.describe('lasting marks in the raw view', () => {
     await open(page);
     await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
     await page.locator('.monaco-editor textarea').first().focus();
-    await page.keyboard.press('Control+End'); // below every mark: F8 would wrap to the first, nextChange from the 10th would not
+    await page.keyboard.press(DOCUMENT_END); // below every mark: F8 would wrap to the first, nextChange from the 10th would not
     await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
     await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
     await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
@@ -205,7 +206,7 @@ test.describe('lasting marks in the raw view', () => {
 
     // Marks that arrive after the action (the reload is still being applied when follow mode asks) are found by its retries.
     await emit(page, 'editor.action', { docId: 'd1', action: 'clearChangeMarks' });
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
     await write(page, [replaceParagraph(7, 'Seven.'), replaceParagraph(20, 'Twenty.')]);
     await expect.poll(() => cursorLine(page)).toBe(lineOf(7));
@@ -328,7 +329,7 @@ test.describe('lasting marks in the rendered view', () => {
     await expect.poll(() => renderedMarks(page)).toEqual(['Paragraph 2 rewritten.', 'Paragraph 5 rewritten.']);
     // Type at the end of the paragraph 5 line.
     await page.locator('.monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     for (let i = 0; i < lineOf(5) - 1; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('End');
     await page.keyboard.insertText('!');
@@ -425,7 +426,7 @@ test.describe('lasting marks in the rendered view', () => {
     await open(page, 'raw');
     await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.')]);
     await page.locator('.monaco-editor textarea').first().focus();
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     const disk = BASE.replace('Paragraph 5 text.', 'Disk five.').replace('Paragraph 9 text.', 'Disk nine.');
     await request(page, 'diff.open', { docId: 'd1', diskText: disk, diskLabel: 'On disk' });
     await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-hunks', /\d+/);

@@ -110,10 +110,10 @@ test.describe('the find chords', () => {
   test('are forwarded with the region they were pressed in, and Monaco does not open its own widget', async ({ page }) => {
     await openText(page);
     await page.locator('#folio-editor .monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+f');
+    await page.keyboard.press('ControlOrMeta+f');
     await page.keyboard.press('F3');
     await page.keyboard.press('Shift+F3');
-    await page.keyboard.press('Control+h');
+    await page.keyboard.press('ControlOrMeta+h');
     await expect.poll(() => page.evaluate(() => window.__folioHost.events('command.invoke'))).toEqual([
       { commandId: 'search.find', args: { from: 'editor' } },
       { commandId: 'search.findNext', args: { from: 'editor' } },
@@ -126,7 +126,7 @@ test.describe('the find chords', () => {
   test('pressed in the rendered view name the preview', async ({ page }) => {
     await openMarkdown(page, 'split');
     await page.locator('#folio-preview').focus();
-    await page.keyboard.press('Control+f');
+    await page.keyboard.press('ControlOrMeta+f');
     await expect.poll(() => page.evaluate(() => window.__folioHost.events('command.invoke'))).toEqual([{ commandId: 'search.find', args: { from: 'preview' } }]);
   });
 });
@@ -157,7 +157,7 @@ test.describe('Monaco find and replace through the bridge command', () => {
     expect(await viewText(page)).toContain('omega delta'); // case-insensitive by default, as Monaco's own
 
     await page.locator('#folio-editor .monaco-editor .view-lines').click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => viewText(page)).toContain('alpha beta');
     expect(await viewText(page)).toContain('ALPHA delta');
   });

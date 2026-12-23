@@ -10,6 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, RenderCompletedPayload } from '../../src/bridge/protocol';
 import { BAR_VEGA, BAR_VEGA_LITE, LAYERED_VEGA_LITE, LINE_VEGA_LITE, SCATTER_VEGA_LITE, stringify } from '../unit/render/vegaSpecs';
 import { APP_ORIGIN, openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_START } from './keys';
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const fixture = (...parts: string[]): string => readFileSync(resolve(ROOT, 'fixtures', ...parts), 'utf8');
@@ -395,7 +396,7 @@ test.describe('Vega and Vega-Lite charts', () => {
       for (const el of els) el.setAttribute('data-test-marker', '1');
     });
     await page.locator('#folio-editor').click({ position: { x: 120, y: 12 } });
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.press('End');
     await page.keyboard.type('Z');
     await waitRendered(page, 1);

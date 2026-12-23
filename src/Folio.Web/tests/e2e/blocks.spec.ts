@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, RenderCompletedPayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered } from './harness';
+import { DOCUMENT_START } from './keys';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures/markdown');
 const fixture = (name: string): string => readFileSync(resolve(FIXTURES, name), 'utf8');
@@ -157,7 +158,7 @@ test.describe('math and code blocks', () => {
     const display = page.locator('#folio-preview .folio-math-display');
     await display.evaluate((el) => { el.setAttribute('data-test-marker', '1'); });
     await page.locator('#folio-editor').click({ position: { x: 120, y: 12 } });
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.press('End');
     await page.keyboard.type('Z');
     await waitRendered(page, 1);
@@ -178,7 +179,7 @@ test.describe('math and code blocks', () => {
     expect(highlighted > 0).toBe(lineCount === 1100);
     console.log(`[blocks] ${String(lineCount)}-line ts block (${String(text.length)} chars): first render ${String(first?.durationMs)} ms, highlighted token spans: ${String(highlighted)}`);
     await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('End');

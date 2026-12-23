@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { DOCUMENT_START } from './keys';
 
 function docOpen(overrides: Partial<DocOpenPayload> = {}): DocOpenPayload {
   return { docId: 'd1', displayName: 'race.md', languageId: 'markdown', newLineEol: 'lf', content: 'one\ntwo\n', version: 1, readOnly: false, ...overrides };
@@ -38,7 +39,7 @@ async function openAt(page: Page, payload: DocOpenPayload): Promise<void> {
 /** Types at the start of line `line` and waits for the page to report it. */
 async function typeAtLineStart(page: Page, line: number, keys: string): Promise<void> {
   const before = (await changes(page)).length;
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press(DOCUMENT_START);
   for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
   await page.keyboard.type(keys);

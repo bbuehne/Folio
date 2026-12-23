@@ -1,3 +1,4 @@
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 
@@ -59,7 +60,7 @@ public sealed partial class DocumentTabViewModel
                 {
                     await _dialogs.ShowErrorAsync(
                         "Nothing to copy",
-                        "Select text in the rendered view (Rendered or Split) first, then use Copy as Rich Text or Ctrl+C there. The clipboard was not changed.")
+                        $"Select text in the rendered view (Rendered or Split) first, then use Copy as Rich Text or {Gesture.ToDisplayText("Ctrl+C", ShortcutPlatform)} there. The clipboard was not changed.")
                         .ConfigureAwait(true);
                 }
 

@@ -217,7 +217,7 @@ test.describe('log view', () => {
     await openEditorPage(page);
     await open(page, log(2000));
     await page.locator(ROW).first().focus();
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     const copied = await page.evaluate(() => {
       const data = new DataTransfer();
       document.querySelector('.folio-log-row')?.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));

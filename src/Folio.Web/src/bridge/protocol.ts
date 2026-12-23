@@ -210,7 +210,8 @@ export type ChangeMarksMode = 'untilNextWrite' | 'untilCleared' | 'fade';
 
 /**
  * A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025).
- * `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`.
+ * `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. On a Mac `Ctrl` is the Command key, and
+ * `Win+` for its Control key can come before the code (ADR 0871).
  * An empty `commandId` leaves the chord to the editor: a zoom key of the page whose command the user gave another shortcut (ADR 0866).
  */
 export interface ForwardedShortcut {

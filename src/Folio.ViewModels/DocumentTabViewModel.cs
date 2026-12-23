@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.Session;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
 
@@ -251,6 +252,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// returns it. Null when the tab is not in a window (tests of a lone tab).
     /// </summary>
     internal Func<string, DocumentTabViewModel?, DocumentTabViewModel?>? OtherTabLocator { get; set; }
+
+    /// <summary>Whose keyboard the keys named in messages are from (ADR 0871); set when the tab joins a window.</summary>
+    internal ShortcutPlatform ShortcutPlatform { get; set; }
 
     /// <summary>
     /// Test seam: replaces the write performed by Save (default: <see cref="DocumentFile.SaveAsync"/>) so a test

@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload, EolKind, TextEdit, ViewStatePayload } from '../../src/bridge/protocol';
 import { DEFAULT_HELLO, openEditorPage, waitRendered, type HostMessage } from './harness';
+import { DOCUMENT_END, DOCUMENT_START, EDITOR_REPLACE, REDO, keyHere } from './keys';
 
 interface RoundTripCase {
   name: string;
@@ -45,7 +46,7 @@ async function focusEditor(page: Page): Promise<void> {
 }
 
 async function goto(page: Page, line: number, column: number): Promise<void> {
-  await page.keyboard.press('Control+Home');
+  await page.keyboard.press(DOCUMENT_START);
   for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
   for (let i = 1; i < column; i++) await page.keyboard.press('ArrowRight');
@@ -95,7 +96,7 @@ test.describe('editor page with a host', () => {
       await focusEditor(page);
       for (const action of c.actions) {
         if ('goto' in action) await goto(page, action.goto[0], action.goto[1]);
-        else if ('keys' in action) for (const k of action.keys) await page.keyboard.press(k);
+        else if ('keys' in action) for (const k of action.keys) await page.keyboard.press(keyHere(k));
         else await page.keyboard.insertText(action.insert);
       }
 
@@ -115,10 +116,10 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen({ version: 4 }), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     // Monaco reports typed text one character per content event; undo removes the whole word.
     await page.keyboard.insertText('abc');
-    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('ControlOrMeta+Z');
     await expect.poll(async () => (await changes(page)).length).toBe(4);
     const sent = await changes(page);
     expect(sent.slice(0, 3).map((e) => [e.baseVersion, e.version, e.altVersionId, e.origin])).toEqual([
@@ -133,15 +134,15 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen({ content: 'one\ntwo', version: 1 }), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.insertText('m'); // version 2: the user's own edit
     await request(page, 'doc.applyEdits', {
       docId: 'd1', baseVersion: 2, edits: [{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 5 }, text: 'theirs' }], reason: 'reload', highlight: true, keepScroll: true,
     }); // version 3: the reload
     await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', eol: 'crlf' }));
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await page.keyboard.insertText('x'); // version 4
-    for (const key of ['Control+Z', 'Control+Z', 'Control+Z', 'Control+Y', 'Control+Y']) await page.keyboard.press(key);
+    for (const key of ['ControlOrMeta+Z', 'ControlOrMeta+Z', 'ControlOrMeta+Z', REDO, REDO]) await page.keyboard.press(key);
     await expect.poll(async () => (await changes(page)).length).toBe(8);
     expect((await changes(page)).map((e) => [e.version, e.altVersionId, e.origin])).toEqual([
       [2, 2, 'user'],
@@ -169,7 +170,7 @@ test.describe('editor page with a host', () => {
     // doc.setOptions lifts it.
     await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', readOnly: false }));
     await focusEditor(page);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     await page.keyboard.insertText('k');
     await expect.poll(async () => (await changes(page)).length).toBe(1);
   });
@@ -207,7 +208,7 @@ test.describe('editor page with a host', () => {
 
     // Host edits are undoable like any edit, and the undo is a user-side change again.
     await focusEditor(page);
-    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('ControlOrMeta+Z');
     await expect.poll(async () => (await changes(page)).length).toBe(2);
     expect((await changes(page))[1]).toMatchObject({ baseVersion: 4, version: 5, altVersionId: 3, origin: 'undo' });
   });
@@ -216,7 +217,7 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen({ content: 'cat 12\ndog 345\nbird\n' }), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+H');
+    await page.keyboard.press(EDITOR_REPLACE);
     const find = page.locator('.find-widget textarea[aria-label="Find"]');
     await expect(find).toBeFocused();
     await page.locator('.find-widget [aria-label^="Use Regular Expression"]').click();
@@ -234,11 +235,11 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen(), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+S');
-    await page.keyboard.press('Control+Shift+P');
+    await page.keyboard.press('ControlOrMeta+S');
+    await page.keyboard.press('ControlOrMeta+Shift+P');
     await expect.poll(() => page.evaluate(() => window.__folioHost.events('command.invoke'))).toEqual([{ commandId: 'file.save' }, { commandId: 'app.commandPalette' }]);
     // Ctrl+F stays Monaco's find.
-    await page.keyboard.press('Control+F');
+    await page.keyboard.press('ControlOrMeta+F');
     await expect(page.locator('.find-widget.visible')).toBeVisible();
   });
 
@@ -246,7 +247,7 @@ test.describe('editor page with a host', () => {
     const env = await openEditorPage(page);
     await open(page, docOpen({ content: 'one\ntwo\nthree\n' }), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     const commands = (): Promise<unknown[]> => page.evaluate(() => window.__folioHost.events('command.invoke'));
     const text = async (): Promise<unknown> => (await request(page, 'doc.getText', { docId: 'd1' })).payload;
     const use = async (table: { chord: string; commandId: string }[]): Promise<void> => {
@@ -256,18 +257,18 @@ test.describe('editor page with a host', () => {
 
     // Ctrl+Shift+K deletes the line in Monaco; a command takes it.
     await use([{ chord: 'Ctrl+Shift+KeyK', commandId: 'file.save' }]);
-    await page.keyboard.press('Control+Shift+K');
+    await page.keyboard.press('ControlOrMeta+Shift+K');
     await expect.poll(commands).toEqual([{ commandId: 'file.save' }]);
     expect(await text()).toMatchObject({ content: 'one\ntwo\nthree\n' });
 
     // The command moves: its new chord runs it, the old one deletes the line, and Ctrl+= no longer zooms.
     await use([{ chord: 'Ctrl+KeyJ', commandId: 'file.save' }, { chord: 'Ctrl+Equal', commandId: '' }]);
-    await page.keyboard.press('Control+J');
+    await page.keyboard.press('ControlOrMeta+J');
     await expect.poll(commands).toHaveLength(2);
-    await page.keyboard.press('Control+Shift+K');
+    await page.keyboard.press('ControlOrMeta+Shift+K');
     await expect.poll(text).toMatchObject({ content: 'two\nthree\n' });
-    await page.keyboard.press('Control+Equal');
-    await page.keyboard.press('Control+J'); // after it, in order
+    await page.keyboard.press('ControlOrMeta+Equal');
+    await page.keyboard.press('ControlOrMeta+J'); // after it, in order
     await expect.poll(commands).toHaveLength(3);
     expect(await page.locator('#app').getAttribute('data-folio-zoom')).not.toBe('1.1');
     expect(env.errors).toEqual([]);
@@ -352,7 +353,7 @@ test.describe('editor page with a host', () => {
         }),
     );
     const before = (await states()).length;
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(DOCUMENT_END);
     await expect.poll(async () => (await states()).slice(before).some((s) => s.state.cursor.line === 300)).toBe(true);
     const reported = (await states()).slice(before).find((s) => s.state.cursor.line === 300);
 
@@ -383,13 +384,13 @@ test.describe('editor page with a host', () => {
     await page.keyboard.up('Control');
     await expect.poll(fontSize).toBe('15.4px');
     await focusEditor(page);
-    await page.keyboard.press('Control+Equal');
+    await page.keyboard.press('ControlOrMeta+Equal');
     // Preset zoom steps (ADR 0734, replacing ADR 0123's 0.1 steps): 100% -> 110% -> 125%.
     await expect.poll(fontSize).toBe('17.5px');
     await expect
       .poll(async () => ((await page.evaluate(() => window.__folioHost.events('view.state'))) as ViewStatePayload[]).at(-1)?.state.zoom)
       .toBe(1.25);
-    await page.keyboard.press('Control+0');
+    await page.keyboard.press('ControlOrMeta+0');
     await expect.poll(fontSize).toBe('14px');
     // The page zoom itself did not change.
     expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
@@ -434,7 +435,7 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen({ content: 'first\nsecond\n' }), 1);
     await focusEditor(page);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(DOCUMENT_START);
     const second = page.locator('.view-line').nth(1);
     const box = await second.boundingBox();
     if (box === null) throw new Error('no second line');

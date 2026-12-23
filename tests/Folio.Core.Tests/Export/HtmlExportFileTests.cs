@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using Folio.Core.Export;
+using Folio.Core.Tests.Documents;
 using Xunit;
 
 namespace Folio.Core.Tests.Export;
@@ -68,11 +68,11 @@ public sealed class HtmlExportFileTests : IDisposable
     [Fact]
     public void Refuses_a_hard_link_to_the_source_document()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Hard links are created with the Windows API here.");
+        Assert.SkipUnless(HardLinks.AreSupported, HardLinks.SkipReason);
         string source = Path.Combine(_root, "doc.md");
         string link = Path.Combine(_root, "doc-link.html");
         File.WriteAllText(source, "# keep me\n");
-        Assert.True(CreateHardLink(link, source, IntPtr.Zero), "CreateHardLink failed");
+        HardLinks.Create(link, source);
 
         Assert.Throws<ArgumentException>(() => HtmlExportFile.Write(link, "<p>x</p>", source));
         Assert.Equal("# keep me\n", File.ReadAllText(source));
@@ -145,8 +145,4 @@ public sealed class HtmlExportFileTests : IDisposable
         Assert.Equal("old", File.ReadAllText(path));
         Assert.Single(Directory.GetFiles(_root));
     }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 }

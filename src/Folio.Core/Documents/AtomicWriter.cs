@@ -13,7 +13,8 @@ namespace Folio.Core.Documents;
 /// <item>A read-only target is refused; Folio never clears the attribute itself.</item>
 /// <item>A target with several hard links is overwritten in place, so every name sees the new content.</item>
 /// <item>Otherwise: write a temp file in the same folder, flush it to disk, then <c>File.Replace</c>
-/// it over the target with a backup name, which keeps creation time, ACLs and other metadata.
+/// it over the target with a backup name, which keeps creation time, ACLs and other metadata (on macOS: copy the metadata,
+/// then exchange the two files, ADR 0870).
 /// If the replace fails, the original is put back if needed and an in-place write is tried.</item>
 /// <item>In-place writes first copy the original to a flushed backup file, restore from memory if
 /// the write fails, and keep the backup only if the restore fails too.</item>
@@ -25,9 +26,6 @@ namespace Folio.Core.Documents;
 /// </remarks>
 internal static class AtomicWriter
 {
-    private const int ErrorSharingViolation = 32;
-    private const int ErrorLockViolation = 33;
-
     public static WriteResult Write(string fullPath, EncodedDocument encoded, bool overwrite, CancellationToken cancellationToken) =>
         Write(fullPath, encoded, overwrite, guard: null, cancellationToken);
 
@@ -93,7 +91,7 @@ internal static class AtomicWriter
         string temp = WriteTempFile(target, bytes, leftovers, cancellationToken);
         try
         {
-            File.Move(temp, target, overwrite: false);
+            ExclusiveMove.MoveFile(temp, target);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -126,9 +124,16 @@ internal static class AtomicWriter
         {
             guard?.BeforeCommit?.Invoke();
 
-            // ignoreMetadataErrors: false. If ACLs cannot be carried over, prefer the in-place write
-            // (which keeps them by construction) over silently changing the file's security.
-            File.Replace(temp, target, backup, ignoreMetadataErrors: false);
+            // If ACLs cannot be carried over, prefer the in-place write (which keeps them by construction) over silently
+            // changing the file's security.
+            if (MacFileSystem.IsSupported)
+            {
+                backup = ExchangeOnMac(temp, target, backup);
+            }
+            else
+            {
+                File.Replace(temp, target, backup, ignoreMetadataErrors: false);
+            }
         }
         catch (Exception replaceError) when (replaceError is IOException or UnauthorizedAccessException)
         {
@@ -151,6 +156,26 @@ internal static class AtomicWriter
 
         displaced = RemoveBackup(target, backup, encoded.Sha256, guard, leftovers);
         return SaveMethod.Replaced;
+    }
+
+    /// <summary>
+    /// The replace on macOS (ADR 0870). .NET's <c>File.Replace</c> links the backup and renames afterwards, which drops the file's
+    /// metadata and loses a version renamed in between; an exchange hands back exactly what it displaced. Returns where that is.
+    /// Once the files are exchanged this does not throw: the caller deletes <paramref name="temp"/> after a failure.
+    /// </summary>
+    private static string ExchangeOnMac(string temp, string target, string backup)
+    {
+        MacFileSystem.CarryMetadata(target, temp, requireSameOwner: true);
+        MacFileSystem.Exchange(temp, target);
+        try
+        {
+            ExclusiveMove.MoveFile(temp, backup);
+            return backup;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return temp;
+        }
     }
 
     /// <summary>
@@ -229,7 +254,7 @@ internal static class AtomicWriter
 
         try
         {
-            File.Move(backup, target, overwrite: false);
+            ExclusiveMove.MoveFile(backup, target);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -353,7 +378,8 @@ internal static class AtomicWriter
         string path = SiblingName(target, suffix);
         try
         {
-            AtomicFile.CreateFlushed(path, bytes, leftovers);
+            // As private as the file itself: both hold its text beside it for a moment.
+            AtomicFile.CreateFlushed(path, bytes, leftovers, permissionsOf: target);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -375,7 +401,7 @@ internal static class AtomicWriter
         SaveFailureReason reason = ex switch
         {
             UnauthorizedAccessException => SaveFailureReason.AccessDenied,
-            IOException io when (io.HResult & 0xFFFF) is ErrorSharingViolation or ErrorLockViolation => SaveFailureReason.SharingViolation,
+            IOException io when FileErrors.IsHeldByAnother(io) => SaveFailureReason.SharingViolation,
             _ => SaveFailureReason.IoError,
         };
         return new DocumentSaveException(reason, target, $"{what}: '{target}'. {ex.Message}", ex);

@@ -1216,7 +1216,7 @@ public sealed class SessionStore : IDisposable
             // CompleteRestore, and the next write writes or promotes the buffer again.
             try
             {
-                File.Move(BufferPath(HotExitBufferFormat.PendingName(reference.FileName)), BufferPath(reference.FileName), overwrite: false);
+                ExclusiveMove.MoveFile(BufferPath(HotExitBufferFormat.PendingName(reference.FileName)), BufferPath(reference.FileName));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

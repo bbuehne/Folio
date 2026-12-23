@@ -143,7 +143,7 @@ Choose how long marks stay in Settings > Files > Change marks:
 - **Until cleared.** Marks add up from one outside change to the next, and move with the text as you and agents edit around them, until you clear them.
 - **Flash only.** A brief flash and nothing else: no marks stay, no count, nothing to step through.
 
-Press **F8** to go to the next marked place and **Shift+F8** for the previous one. At the last place the next press wraps to the first. In the rendered view the marked block takes the keyboard focus, and a screen reader says "Changed outside Folio"; where text was deleted it says "Content removed here". **Esc** clears the marks (when nothing else in the view uses Esc first, for example a search bar). The **Changes** menu has the same commands: **Next Change**, **Previous Change** and **Clear Change Marks**; they are also in the Command Palette. F8 and Shift+F8 work while the document has the keyboard; with the menu or palette you can step from anywhere.
+Press **F8** to go to the next marked place and **Shift+F8** for the previous one. At the last place the next press wraps to the first. In the rendered view the marked block takes the keyboard focus, and a screen reader says "Changed outside Folio"; where text was deleted it says "Content removed here". **Esc** clears the marks (when nothing else in the view uses Esc first, for example a search bar). The **Changes** menu has the same commands: **Next Change**, **Previous Change** and **Clear Change Marks**; they are also in the Command Palette. To see the text from before the change, or put a part of it back, choose **Show What Changed** (see [Diff view](#diff-view)). F8 and Shift+F8 work while the document has the keyboard; with the menu or palette you can step from anywhere.
 
 The status bar shows how many places are marked ("2 changes"), for the tab you are looking at. It is hidden when there are none, and in the flash-only mode. Typing in a marked place, undo, redo, Revert and closing the file remove marks; in the raw view any typing removes them all, while the rendered view keeps the marks you did not touch. In a diff or a Local History view F8 keeps its own meaning (the next difference). Marks are not saved: they are gone when you close the tab or Folio.
 
@@ -158,6 +158,16 @@ When the file is deleted, the banner is red:
 ## Diff view
 
 **Show changes** opens a side-by-side diff (Monaco's diff editor): the disk version against your text. You can take a single change, or all of them. Each is an edit you can undo. Close the diff to go back to the document.
+
+**Undo one change an agent made and keep the rest:** choose **Changes > Show What Changed** (also in the Command Palette). It compares the version before the last change from outside Folio (left) with your text (right), whether that change was a minute or a week ago, as long as [local history](#local-history) still has it.
+
+1. Press **F8** or **Next change** to go to the change you do not want.
+2. Choose **Revert change** (Alt+Enter) to put the earlier text back in that place, or **Revert all** (Alt+Shift+Enter) for every place.
+3. Save when you are happy with it. Until then the file is not touched, and Ctrl+Z brings the agent's text back.
+
+When there is nothing to show, the status bar says why, for example that no change from outside Folio is in the file's history yet. The command has no shortcut; you can give it one in Settings > Keyboard.
+
+Sometimes the comparison is read-only and says so: when the tab cannot be edited, or when Folio is not certain how to read the earlier text (another or an unknown encoding). Text that you put back gets the line ending most lines of your document have; all other lines keep theirs.
 
 ![The diff view: the file on disk on the left, your text on the right](screenshots/guide/diff-view-light.png)
 
@@ -175,9 +185,11 @@ Versions are kept on this computer only, in Folio's data folder (see [Where Foli
 
 - **Select one version** to see it in place of the editor, read-only. Markdown, CSV and TSV versions are rendered; other files, HTML included, are shown as text.
 - **Select two versions** (Ctrl+click, or Shift+arrow) to compare them side by side, the older on the left. F8 and Shift+F8 move between the changes; Esc closes the comparison. When two versions differ only in line endings or encoding, the panel says so.
-- **Compare with current** compares the selected version with the text in the tab now, saved or not. **Compare with previous** compares it with the version before it. Enter in the list also compares with current.
+- **Compare with current** compares the selected version with the text in the tab, saved or not. You can put single changes back with **Revert change**, as in the [diff view](#diff-view). **Compare with previous** compares it with the version before it. Enter in the list also compares with current.
 - **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The text is the one you see in the preview. If the version has another encoding than the tab, Folio says how it was read. It asks first when it cannot tell which encoding is right, and when the tab's encoding cannot hold the text; then it offers to change the tab's encoding too. That save is listed as "Restored".
 - **Clear this file's history** removes every version of this file, after asking. The file itself is not changed.
+
+![Compare with current: the version from when the file was opened on the left, your text on the right](screenshots/m9/history-compare-light.png)
 
 When local history is off, or a change was too large to keep (over 512 MB), the panel says so above the list.
 
@@ -190,7 +202,7 @@ When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+
 ![The Activity panel after an agent created three files and rewrote the open one](screenshots/m9/activity-panel-light.png)
 
 - **Open** opens the file, or **Go to tab** if it is already open. With a row selected, press Enter. Double-clicking the row does the same.
-- **Show changes** (open files only; Ctrl+Enter on the row) shows the version before the newest outside write against the text in the tab, in the read-only diff of local history. A file that is not open says "Not open: open it to see its changes from the next write on", because Folio only keeps versions of files that are open. The panel's status line says when no outside write is in history yet.
+- **Show changes** (open files only; Ctrl+Enter on the row) shows the version before the newest outside write against the text in the tab, where you can put single changes back (see [Diff view](#diff-view)). A file that is not open says "Not open: open it to see its changes from the next write on", because Folio only keeps versions of files that are open. The panel's status line says when no outside write is in history yet.
 - **Filter by name** narrows the list by file name or folder. Down arrow moves from the filter to the list; Escape clears the filter, and Escape again closes the panel. F6 includes the panel; it comes after the History panel.
 - Files the folder tree hides (hidden files, ignored files while the tree leaves them out, `node_modules`, `.git`, build folders) are not listed. The panel keeps at most 1,000 files, dropping the oldest activity first. With no folder open it lists only changes to the files open in this window's tabs.
 

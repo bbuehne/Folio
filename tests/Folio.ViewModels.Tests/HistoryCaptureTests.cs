@@ -67,9 +67,9 @@ public sealed class HistoryCaptureTests : IDisposable
     /// <summary>
     /// Another program writes <paramref name="text"/>; the monitor reports it with the last hash it knew (the previous write's,
     /// or the tab's at open), as <see cref="FileChangeMonitor"/> does. Then the clock moves past the reload rate limit, so the
-    /// tab's own reload runs as usual.
+    /// tab's own reload runs as usual; without <paramref name="letReload"/> it does not, so the next write comes while this one waits.
     /// </summary>
-    private async Task ExternalWriteAsync(DocumentTabViewModel tab, string text)
+    private async Task ExternalWriteAsync(DocumentTabViewModel tab, string text, bool letReload = true)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         File.WriteAllBytes(tab.FilePath!, bytes);
@@ -78,7 +78,10 @@ public sealed class HistoryCaptureTests : IDisposable
         string? previous = _lastSeen.TryGetValue(tab.FilePath!, out string? seen) ? seen : tab.Document.Disk?.Sha256;
         _lastSeen[tab.FilePath!] = sha;
         await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, previous, snapshot));
-        _time.Advance(TimeSpan.FromSeconds(10));
+        if (letReload)
+        {
+            _time.Advance(TimeSpan.FromSeconds(10));
+        }
     }
 
     private readonly Dictionary<string, string> _lastSeen = new(StringComparer.OrdinalIgnoreCase);
@@ -147,6 +150,23 @@ public sealed class HistoryCaptureTests : IDisposable
             [Hash("l0\n"), Hash("l0\nl1\n"), Hash(text.ToString()), Hash("rotated\n")],
             versions.Select(v => v.Hash));
         Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.External, HistoryVersionKind.External, HistoryVersionKind.External], versions.Select(v => v.Kind));
+    }
+
+    [Fact]
+    public async Task Two_appends_to_the_same_shown_text_that_do_not_hold_each_other_are_both_recorded()
+    {
+        DocumentTabViewModel tab = await OpenAsync("app.log", "a\n");
+        string path = tab.FilePath!;
+        await ExternalWriteAsync(tab, "a\nb\n", letReload: false);
+        await ExternalWriteAsync(tab, "a\nb\nc\n", letReload: false); // held back, and the reload waits for its rate limit
+        Assert.Equal("a\nb\n", tab.Document.Text);
+        await ExternalWriteAsync(tab, "a\nb\nd\n", letReload: false); // cut back and written again: also an append to the shown text
+        await ExternalWriteAsync(tab, "a\nb\nd\ne\n"); // holds the one before
+        Assert.True(await _t.App.MostRecentWindow!.CloseTabAsync(tab, Ct));
+
+        Assert.Equal(
+            [Hash("a\n"), Hash("a\nb\n"), Hash("a\nb\nc\n"), Hash("a\nb\nd\ne\n")],
+            (await VersionsAsync(path)).Select(v => v.Hash));
     }
 
     [Fact]

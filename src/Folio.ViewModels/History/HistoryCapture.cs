@@ -262,7 +262,10 @@ public sealed class HistoryCapture : IDisposable
                 state ??= _appends[key] = new AppendState();
                 if (state.LastRecordedAt is { } last && change.ObservedAtUtc - last < AppendRecordInterval)
                 {
-                    state.Pending = change; // the newest one wins; the older pending is a prefix of it
+                    // The newest one wins when it holds the older one. Both were proved against the text the tab shows, not against each
+                    // other: a file written, cut back and written again before the tab reloaded is two versions (folio-flg).
+                    flush = state.Pending is { } older && !Holds(change, older) ? older : null;
+                    state.Pending = change;
                     record = false;
                 }
                 else
@@ -312,6 +315,19 @@ public sealed class HistoryCapture : IDisposable
         {
             RecordExternal(flush);
         }
+    }
+
+    /// <summary>True when the newer content starts with all of the older one: by the monitor's hash of that part when it has it, else by the bytes.</summary>
+    private static bool Holds(FileChange newer, FileChange older)
+    {
+        if (newer.Content is not { Bytes: { } now } content || older.Content is not { Bytes: { } before } old)
+        {
+            return false;
+        }
+
+        return content.Prefix is { } prefix && prefix.Length == before.Length
+            ? string.Equals(prefix.Sha256, old.Sha256, StringComparison.OrdinalIgnoreCase)
+            : now.Span.StartsWith(before.Span);
     }
 
     private bool HasAppendState()

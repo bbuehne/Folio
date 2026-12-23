@@ -15,6 +15,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - **A long question in a language such as Chinese or Japanese no longer ends a session's connection to the Inbox.** Its text now reaches Folio as it is; a message that is still too long is refused on its own, and the session stays connected. (folio-0pk, ADR 0867)
 - **An answer in the Inbox that is too long says so.** It said that the answer held characters that cannot be sent. (folio-gml, ADR 0844)
+- **Local history keeps a version of a growing file that was cut back and written again within seconds.** Only the later version was kept. (folio-flg, ADR 0846)
 
 ## [0.11.0] - 2026-12-22
 

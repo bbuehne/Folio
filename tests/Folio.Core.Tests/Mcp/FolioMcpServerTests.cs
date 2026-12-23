@@ -82,14 +82,14 @@ public sealed class FolioMcpServerTests
         var display = new FakeDisplay();
         (CallToolResult opened, CallToolResult refused, CallToolResult unknown) = await WithServerAsync(display, async client =>
         {
-            CallToolResult ok = await client.CallToolAsync("open", new Dictionary<string, object?> { ["path"] = @"C:\docs\notes.md", ["line"] = 3 }, cancellationToken: Ct);
+            CallToolResult ok = await client.CallToolAsync("open", new Dictionary<string, object?> { ["path"] = SamplePaths.Notes, ["line"] = 3 }, cancellationToken: Ct);
             CallToolResult bad = await client.CallToolAsync("open", new Dictionary<string, object?> { ["path"] = @"\\server\share\x.md" }, cancellationToken: Ct);
             CallToolResult none = await client.CallToolAsync("format_disk", new Dictionary<string, object?>(), cancellationToken: Ct);
             return (ok, bad, none);
         });
 
         Assert.NotEqual(true, opened.IsError);
-        Assert.Equal(@"C:\docs\notes.md", opened.StructuredContent!.Value.GetProperty("tab").GetProperty("path").GetString());
+        Assert.Equal(SamplePaths.Notes, opened.StructuredContent!.Value.GetProperty("tab").GetProperty("path").GetString());
         Assert.Equal(3, Assert.Single(display.Opens).Line);
 
         Assert.True(refused.IsError);
@@ -107,7 +107,7 @@ public sealed class FolioMcpServerTests
             display,
             async client =>
             {
-                CallToolResult a = await client.CallToolAsync("screenshot", new Dictionary<string, object?> { ["path"] = @"C:\docs\notes.md" }, cancellationToken: Ct);
+                CallToolResult a = await client.CallToolAsync("screenshot", new Dictionary<string, object?> { ["path"] = SamplePaths.Notes }, cancellationToken: Ct);
                 CallToolResult b = await client.CallToolAsync("screenshot", new Dictionary<string, object?>(), cancellationToken: Ct);
                 return (a, b);
             },
@@ -150,12 +150,12 @@ public sealed class FolioMcpServerTests
         {
             CallToolResult tabs = await client.CallToolAsync("list_tabs", new Dictionary<string, object?>(), cancellationToken: Ct);
             handler.Failure = new DisplayException(DisplayProtocol.ErrorCodes.UnsavedChanges, "It has unsaved changes, so it was left open.");
-            CallToolResult closed = await client.CallToolAsync("close", new Dictionary<string, object?> { ["path"] = @"C:\docs\notes.md" }, cancellationToken: Ct);
+            CallToolResult closed = await client.CallToolAsync("close", new Dictionary<string, object?> { ["path"] = SamplePaths.Notes }, cancellationToken: Ct);
             return (tabs, closed);
         });
 
         Assert.True(list.StructuredContent!.Value.GetProperty("folio_running").GetBoolean());
-        Assert.Equal(@"C:\docs\notes.md", list.StructuredContent.Value.GetProperty("tabs")[0].GetProperty("path").GetString());
+        Assert.Equal(SamplePaths.Notes, list.StructuredContent.Value.GetProperty("tabs")[0].GetProperty("path").GetString());
         Assert.True(close.IsError);
         Assert.Equal(FolioMcpTools.ErrorCodes.UnsavedChanges, close.StructuredContent!.Value.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(0, started);
@@ -173,7 +173,7 @@ public sealed class FolioMcpServerTests
 
         CallToolResult result = await new FolioMcpTools(display).CallAsync("list_tabs", new Dictionary<string, JsonElement>(), Ct);
         CallToolResult report = await new FolioMcpTools(display).CallAsync(
-            "render_report", new Dictionary<string, JsonElement> { ["path"] = JsonSerializer.SerializeToElement(@"C:\docs\notes.md") }, Ct);
+            "render_report", new Dictionary<string, JsonElement> { ["path"] = JsonSerializer.SerializeToElement(SamplePaths.Notes) }, Ct);
 
         Assert.False(result.StructuredContent!.Value.GetProperty("folio_running").GetBoolean());
         Assert.Equal(FolioMcpTools.ErrorCodes.FolioNotRunning, report.StructuredContent!.Value.GetProperty("error").GetProperty("code").GetString());

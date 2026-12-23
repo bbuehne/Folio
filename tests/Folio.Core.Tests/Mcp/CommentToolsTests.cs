@@ -209,7 +209,7 @@ public sealed class CommentToolsTests : IDisposable
         Directory.Delete(Work, recursive: true);
         Assert.Equal([_doc, sub], await Files());
 
-        Assert.Contains("whole drive", await RefusedAsync("invalid_argument", "list_comments", ("path", @"C:\")), StringComparison.Ordinal);
+        Assert.Contains("whole drive", await RefusedAsync("invalid_argument", "list_comments", ("path", Path.GetPathRoot(SamplePaths.Notes)!)), StringComparison.Ordinal);
         await RefusedAsync("not_found", "list_comments", ("path", Path.Combine(_temp.Path, "typo.md")));
         JsonElement none = await OkAsync("list_comments", ("path", Write("work3", "d.md", Text)));
         Assert.Equal(0, none.GetProperty("files").GetArrayLength());

@@ -49,6 +49,21 @@ public sealed class LatexNamedPathTests
         Assert.False(refused);
     }
 
+    [Theory]
+    [InlineData("/net/server/x.tex", "/Users/me/docs", null)]
+    [InlineData("../../../net/server/x.tex", "/Users/me/docs", null)]
+    [InlineData("/dev/fd/0", "/Users/me/docs", null)]
+    [InlineData("/net/other/x.tex", "/net/server/docs", null)]
+    [InlineData("x.tex", "/Users/me/docs", "/Users/me/docs/x.tex")]
+    [InlineData("/Volumes/USB/x.bib", "/Users/me/docs", "/Volumes/USB/x.bib")]
+    [InlineData("../x.tex", "/net/server/docs", "/net/server/x.tex")] // where the document is itself
+    public void On_a_mac_a_name_stays_out_of_devices_and_other_computers(string name, string folder, string? expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Paths that start with / are absolute on macOS only.");
+        Assert.Equal(expected, LatexNamedPath.Resolve(name, folder, out bool refused));
+        Assert.Equal(expected is null, refused);
+    }
+
     [Fact]
     public void A_name_that_is_no_path_is_neither() =>
         Assert.True(LatexNamedPath.Resolve("a\0b", @"C:\docs", out bool refused) is null && !refused);

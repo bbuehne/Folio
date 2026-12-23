@@ -123,6 +123,21 @@ public sealed class LinkResolverTests
         Assert.Equal(expected, target.Refusal);
     }
 
+    [Theory]
+    [InlineData("../../../net/server/a.md", "/Users/me/docs/doc.md", null)]
+    [InlineData("../../../dev/tty", "/Users/me/docs/doc.md", null)]
+    [InlineData("a.md/..namedfork/rsrc", "/Users/me/docs/doc.md", null)]
+    [InlineData("../other.md", "/Users/me/docs/doc.md", "/Users/me/other.md")]
+    [InlineData("../../../Volumes/USB/a.md", "/Users/me/docs/doc.md", "/Volumes/USB/a.md")]
+    [InlineData("other.md", "/net/server/docs/doc.md", "/net/server/docs/other.md")] // where the document is itself
+    public void On_a_mac_links_stay_out_of_devices_and_other_computers(string href, string document, string? expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Paths that start with / are absolute on macOS only.");
+        LinkTarget target = LinkResolver.Resolve(href, document);
+        Assert.Equal(expected is null ? LinkTargetKind.Refused : LinkTargetKind.LocalFile, target.Kind);
+        Assert.Equal(expected, target.Path);
+    }
+
     [Fact]
     public void Relative_links_of_an_untitled_document_are_refused()
     {

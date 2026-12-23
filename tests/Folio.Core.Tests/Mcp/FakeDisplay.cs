@@ -12,7 +12,7 @@ namespace Folio.Core.Tests.Mcp;
 internal sealed class FakeDisplay : IDisplayHandler, IFolioDisplay
 {
     public static readonly DisplayTab Tab = new(
-        @"C:\docs\notes.md", "notes.md", "0123456789abcdef0123456789abcdef", 1, true, DisplayViewMode.Rendered,
+        SamplePaths.Notes, "notes.md", "0123456789abcdef0123456789abcdef", 1, true, DisplayViewMode.Rendered,
         [DisplayViewMode.Raw, DisplayViewMode.Rendered, DisplayViewMode.Split], "markdown", false, false);
 
     public ConcurrentQueue<string> Calls { get; } = new();

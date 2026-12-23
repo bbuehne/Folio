@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Ipc;
 
 /// <summary>
@@ -7,9 +9,16 @@ namespace Folio.Core.Ipc;
 /// it the user's Windows credentials; device and namespace paths (<c>\\.\</c>, <c>\\?\</c>, <c>CON</c>, <c>NUL</c> ...),
 /// alternate data streams (<c>file.md:stream</c>), wildcards and control characters are refused too. Nothing here touches
 /// the file system; whether the file exists is checked afterwards, and only for paths this accepted.
+/// <para>
+/// On macOS a path starts with <c>/</c>, and the same reasons refuse the places of <see cref="MacPlaces"/>. Names may have the characters
+/// Windows forbids.
+/// </para>
 /// </summary>
 public static class DisplayPaths
 {
+    /// <summary>An absolute path for examples in messages and tool descriptions.</summary>
+    public static string Example { get; } = OperatingSystem.IsWindows() ? @"C:\docs\notes.md" : "/Users/me/docs/notes.md";
+
     private static readonly char[] Forbidden = ['"', '<', '>', '|', '*', '?'];
 
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -36,6 +45,11 @@ public static class DisplayPaths
         {
             error = $"The path is longer than {DisplayProtocol.MaxPathLength} characters.";
             return false;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return TryNormalizeUnix(raw, out fullPath, out error);
         }
 
         if (raw.IndexOfAny(Forbidden) >= 0 || raw.Any(char.IsControl))
@@ -94,6 +108,55 @@ public static class DisplayPaths
         fullPath = full;
         error = null;
         return true;
+    }
+
+    private static bool TryNormalizeUnix(string raw, out string? fullPath, out string? error)
+    {
+        fullPath = null;
+        error = UnixProblem(raw);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        // Again after ".." is resolved: "/Users/../dev/tty" is "/dev/tty".
+        string full = Path.GetFullPath(raw);
+        error = UnixProblem(full);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        fullPath = full;
+        return true;
+    }
+
+    /// <summary>Why <paramref name="path"/> is refused on macOS, or null. Text only, so it can be tested everywhere.</summary>
+    internal static string? UnixProblem(string path)
+    {
+        if (path.Any(char.IsControl))
+        {
+            return "The path contains control characters.";
+        }
+
+        if (path.StartsWith("//", StringComparison.Ordinal) || path.StartsWith(@"/\", StringComparison.Ordinal))
+        {
+            return "Network paths are not accepted; give a path on this computer, like /Users/me/docs/notes.md.";
+        }
+
+        if (path[0] != '/')
+        {
+            return "The path must be absolute, starting with /, like /Users/me/docs/notes.md.";
+        }
+
+        return MacPlaces.Of(path) switch
+        {
+            { Kind: MacPlaceKind.Stream } => "The path names a stream of a file (..namedfork); give the file itself.",
+            { Kind: MacPlaceKind.AutomaticMount } place => $"Paths in {place.Name} are not accepted: a name there can stand for another computer.",
+            { Kind: MacPlaceKind.Device } => "Devices (/dev) are not accepted; give a file.",
+            { Kind: MacPlaceKind.SystemName } place => $"The path starts with the system's own name '{place.Name}'; give the file's ordinary path.",
+            _ => null,
+        };
     }
 
     private static bool IsDriveRooted(string path) =>

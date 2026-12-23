@@ -75,3 +75,9 @@ the rest stands. Still a discussion, nothing approved.
 - A fetching client inside Folio needs an amendment of [ADR 0841](../decisions/0841-extensions-are-out-of-process-connectors.md), a neutral format,
   a read-only key separate from the Inbox's, and new privacy text. Off by default.
 - **Project:** beads' `project_id` where Folio can read it, else the person picks the project; an id that fits several projects stays plain.
+
+## 6. The owner's answers (2026-12-23)
+
+- **Issue ids:** yes, with both sources, each chosen in Settings. The repository's file is built ([ADR 0880](../decisions/0880-issue-ids-in-documents.md)).
+  Eponine's list is folio-7f1.2; its format is agreed between the sessions as a draft only.
+- **Opening a project file from Minuit:** a security review first (folio-je2h). Nothing is built before the owner has read it.

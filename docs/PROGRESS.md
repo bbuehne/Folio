@@ -4243,3 +4243,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - **Tested:** stylesheet test for both contrast themes (same components, 7:1), axe in the new theme on every Markdown fixture, unit tests for the host's choice and for the announcement. Pictures of alerts, code, diagrams and maps looked at.
 - **Found on CI:** the Git status could stay old after a commit that took long (hook, slow PC), because only `.git` itself was watched; the current branch's folder is watched too now (ADR 0873). The test for the Split divider looked for an element UI Automation does not list; the test was wrong, not the divider.
 - **Not verified:** a real Windows contrast theme (owner rule: it is not switched on on this PC), and so the shell's own look under one and the live switch.
+
+### M9: issue ids in documents (folio-7f1.1, ADR 0880)
+
+- **Built:** `Folio.Core/Issues` (the list, and its reader for `.beads/issues.jsonl`), `IssueMarksService` (one read at a time, follows the file), the bridge event `issues.marks`, `render/issueMarks.ts` (dotted lines painted by the browser, a card, a list box for the keyboard), and Settings > Files > Issues, off by default.
+- **Tested:** unit tests for the word rule on both sides, damaged and hostile lists, limits, the service and the bridge; Playwright for pointing, the keyboard, zoom, a rewrite, export and Select All; axe in the four themes and in forced colours. Looked at in light, dark and light high contrast. A UI test (`IssueIdsUiTests`) runs on CI only.
+- **Not built:** the second source the owner asked for, Eponine's list (folio-7f1.2): its format, key and privacy text are not settled. Settings does not show it. Marks in the source view.
+- **Not verified:** a real screen reader.

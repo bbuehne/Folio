@@ -346,6 +346,7 @@ Status meanings:
 | [0877](0877-a-divider-for-html-and-latex-split.md) | HTML and LaTeX tabs have a movable divider in Split, laid out by the shell | Accepted (revisit) | 2026-12-23 |
 | [0878](0878-maps-show-the-land.md) | Maps show the land under the shapes, from data that ships with Folio | Accepted (revisit) | 2026-12-23 |
 | [0879](0879-light-high-contrast-theme.md) | A light high contrast theme, and pages that hear of every change of Windows' look | Accepted (revisit) | 2026-12-23 |
+| [0880](0880-issue-ids-in-documents.md) | Issue ids in documents, explained from a list the person chooses | Accepted (revisit) | 2026-12-23 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

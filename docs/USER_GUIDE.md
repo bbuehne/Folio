@@ -272,6 +272,17 @@ Good to know:
 - A document needs a file first: save an untitled document before you comment on it. Files that usually hold secrets, such as `.env`, and files you left out of local history take no comments, because a comment keeps a copy of its passage.
 - Comments are kept on this computer only, in `%LOCALAPPDATA%\Folio\Comments`, until you delete them. Any program that runs under your Windows account can read them there. **Settings > Files > Comments** has **Delete all comments**, which asks first and removes the comments of every file, resolved ones and replies included.
 
+## Issue ids
+
+Documents that agents write are full of issue ids such as `folio-d64.6`. Folio can say what they are. Choose **Settings > Files > Issues > Issue file in the repository**. It is off to begin with.
+
+Ids that Folio knows then have a dotted line in rendered Markdown and in notebooks. Point at one to see its title, its state and how old the list is; Escape closes the card. With the keyboard, press Tab in the page until the first id has a frame, then use the arrow keys, Home and End.
+
+- The list is the file `.beads/issues.jsonl` that the issue tracker [Beads](https://github.com/gastownhall/beads) keeps in a repository. Folio takes the nearest one in the folders above the document, up to the repository's own folder. It is as new as the last time Beads wrote it.
+- Folio only reads the file. It starts no program and uses no network, and it does not read lists on network drives.
+- The lines are never part of the document, a copy, a print or an export. Raw view does not show them yet.
+- An id counts only as a word of its own, in upper and lower case exactly as in the list. Folio marks up to 2,000 places and 500 different ids in one document.
+
 ## Activity and Follow
 
 When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+A) shows which ones, in what order. The Activity panel opens to the right of the document and lists every file under the open folder that changed since you opened it, newest first. A row has the file's name, its folder, what happened last (Created, Changed, Deleted, or Renamed from the old path), how many changes, when ("just now", "12 s ago"; the exact time is in the tooltip), its size and a mark when the file is open in a tab. A burst of writes to one file is one row whose count goes up. Folio reads no file for this list, and the list lasts for the session: closing the folder or Folio clears it (local history is what Folio keeps).
@@ -430,7 +441,7 @@ There are ten pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. Show Git status. |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. Local history and its limits. Delete all comments. Show Git status. Explain issue ids (off by default). |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content; the sites whose links open without asking. |

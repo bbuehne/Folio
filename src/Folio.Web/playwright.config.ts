@@ -1,6 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
-const PORT = String(4173);
+// The owner's PC hands out ports per checkout (CLAUDE.md, "Build and test"), so two checkouts can test at once. CI and other
+// machines take the fallback. A bad value stops here: Vite would otherwise pick a port of its own.
+const PORT = process.env['FOLIO_E2E_PORT'] ?? '4173';
+if (!/^\d{4,5}$/.test(PORT) || Number(PORT) < 1024 || Number(PORT) > 65535) throw new Error(`FOLIO_E2E_PORT is not a port from 1024 to 65535: "${PORT}"`);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({

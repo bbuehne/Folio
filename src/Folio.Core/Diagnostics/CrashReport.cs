@@ -60,7 +60,7 @@ public static class CrashReport
         Line(text, "Terminating", info.IsTerminating ? "yes" : "no (Folio kept running)");
         Line(text, "Folio", info.Version);
         Line(text, "Process", $"pid {Environment.ProcessId}, {RuntimeInformation.ProcessArchitecture}, started {info.StartedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)}, up {(info.Now - info.StartedAt).ToString(@"d\.hh\:mm\:ss", CultureInfo.InvariantCulture)}");
-        Line(text, "Windows", $"{RuntimeInformation.OSDescription} ({Environment.OSVersion.Version}, {RuntimeInformation.OSArchitecture})");
+        Line(text, SystemWords.SystemName, $"{RuntimeInformation.OSDescription} ({Environment.OSVersion.Version}, {RuntimeInformation.OSArchitecture})");
         Line(text, ".NET", RuntimeInformation.FrameworkDescription);
         Line(text, "WebView2", info.WebView2Version ?? "not started");
         Line(text, "Unsaved buffers", info.SessionFlush);

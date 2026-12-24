@@ -46,7 +46,7 @@ public static class DocumentFolderHost
     public static string? Normalize(string? folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath) || !Path.IsPathFullyQualified(folderPath)
-            || folderPath.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || folderPath.Contains('*') || folderPath.Contains('?'))
+            || PathCharacters.HasRefused(folderPath))
         {
             return null;
         }

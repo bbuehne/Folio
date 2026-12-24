@@ -266,7 +266,7 @@ public sealed class HelpMenuTests : IDisposable
 
         Assert.False(model.ShowFirstRun(Install, () => Task.CompletedTask));
         Assert.Equal(RecoveryNoticeKind.UncleanExit, model.Kind);
-        Assert.Contains("File Explorer", model.DetailsToolTip, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsMacOS() ? "Finder" : "File Explorer", model.DetailsToolTip, StringComparison.Ordinal);
     }
 
     [Fact]

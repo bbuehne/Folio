@@ -567,7 +567,7 @@ public sealed class WorkspaceViewModelTests : IDisposable
         Assert.False(deleted);
         Assert.True(File.Exists(path));
         Assert.Empty(_bin.Recycled);
-        Assert.Contains("Recycle Bin", Assert.Single(_t.Dialogs.Confirms).Message);
+        Assert.Contains(OperatingSystem.IsMacOS() ? "the Trash" : "the Recycle Bin", Assert.Single(_t.Dialogs.Confirms).Message);
     }
 
     [Fact]

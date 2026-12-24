@@ -78,7 +78,17 @@ public sealed class LinkResolverTests
     [InlineData("?query")]
     public void Unsafe_or_unusable_local_links_are_refused(string href)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || href is not ("a*.md" or "a%3F.md"), "Only Windows refuses these characters in a name.");
         Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve(href, Doc).Kind);
+    }
+
+    [Fact]
+    public void A_link_may_name_a_file_that_only_Windows_could_not_have()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses these characters in a name.");
+        LinkTarget target = LinkResolver.Resolve("Why%3F%20*.md?x=1#top", "/Users/ada/notes.md");
+        Assert.Equal("/Users/ada/Why? *.md", target.Path);
+        Assert.Equal("top", target.Fragment);
     }
 
     [Theory]

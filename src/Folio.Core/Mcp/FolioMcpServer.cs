@@ -16,8 +16,8 @@ public static class FolioMcpServer
     public const string Name = "folio";
 
     /// <summary>Sent to the client in <c>initialize</c>: how the tools fit together.</summary>
-    public const string Instructions =
-        "Folio is the user's Windows viewer for Markdown, HTML, CSV and other text files. Use open to show a file the user " +
+    public static readonly string Instructions =
+        $"Folio is the user's {(SystemWords.SystemName == "Windows" ? "Windows" : "Mac")} viewer for Markdown, HTML, CSV and other text files. Use open to show a file the user " +
         "should look at (it starts Folio if needed and returns once the file has rendered), render_report to find Mermaid, math, " +
         "chart and image problems in a rendered Markdown file with their source lines, list_tabs to see what is open, reveal to " +
         "point at a line, close to close a tab you opened, and screenshot to see a tab as the user sees it (the user is asked once per " +

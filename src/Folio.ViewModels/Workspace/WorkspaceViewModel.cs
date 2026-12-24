@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core;
 using Folio.Core.Git;
 using Folio.Core.Paths;
 using Folio.Core.Watching;
@@ -451,14 +452,14 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
         if (_host.RecycleBin is not { } bin)
         {
-            await _host.Dialogs.ShowErrorAsync("Cannot delete", "The Recycle Bin is not available, so nothing was deleted.").ConfigureAwait(true);
+            await _host.Dialogs.ShowErrorAsync("Cannot delete", $"The {SystemWords.RecycleBin} is not available, so nothing was deleted.").ConfigureAwait(true);
             return false;
         }
 
         string path = item.FullPath;
         IReadOnlyList<DocumentTabViewModel> tabs = _host.TabsUnder(path);
         string what = item.IsFolder ? $"the folder \"{item.Name}\" and everything in it" : $"\"{item.Name}\"";
-        string message = $"Move {what} to the Recycle Bin? You can restore it from there.";
+        string message = $"Move {what} to the {SystemWords.RecycleBin}? You can restore it from there.";
         if (tabs.Count > 0)
         {
             int dirty = tabs.Count(t => t.IsDirty);
@@ -471,7 +472,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (!await _host.Dialogs.ConfirmAsync(new ConfirmRequest("Move to Recycle Bin", message, "Move to Recycle Bin")).ConfigureAwait(true))
+        if (!await _host.Dialogs.ConfirmAsync(new ConfirmRequest($"Move to {SystemWords.RecycleBin}", message, $"Move to {SystemWords.RecycleBin}")).ConfigureAwait(true))
         {
             return false;
         }

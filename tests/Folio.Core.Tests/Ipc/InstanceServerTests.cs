@@ -500,12 +500,14 @@ public sealed class InstanceServerTests : IAsyncLifetime
     [InlineData("""{"workingDirectory":"C:\\w","targets":[{"path":"a.md","line":0}]}""")]
     [InlineData("""{"workingDirectory":"C:\\w","targets":[],"wait":true}""")]
     [InlineData("""{"workingDirectory":"C:\\w","targets":[{"path":"bad|name.md"}]}""")]
+    [InlineData("""{"workingDirectory":"C:\\w","targets":[{"path":"bad(control)name.md"}]}""")]
     [InlineData("""{"workingDirectory":"C:\\w","targets":[{"path":""}]}""")]
     public async Task InvalidOpenContent_GetsInvalidRequest(string payload)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || !payload.Contains('|', StringComparison.Ordinal), "Only Windows refuses a | in a name.");
         await using (NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity))
         {
-            await SendJsonAsync(pipe, Native($$"""{"v":1,"type":"open","payload":{{payload}}}"""));
+            await SendJsonAsync(pipe, Native($$"""{"v":1,"type":"open","payload":{{payload}}}""").Replace("(control)", @"\u0001", StringComparison.Ordinal));
             Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await ReceiveErrorCodeAsync(pipe));
         }
 

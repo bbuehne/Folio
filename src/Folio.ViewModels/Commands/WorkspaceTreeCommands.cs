@@ -1,3 +1,4 @@
+using Folio.Core;
 using Folio.ViewModels.Workspace;
 
 namespace Folio.ViewModels.Commands;
@@ -104,12 +105,12 @@ internal static class WorkspaceTreeCommands
             () => Selected() is not null && HasShell())
         { ScopedGesture = "F2", GestureScope = FolioCommand.FolderTreeScope });
 
-        registry.Register(new FolioCommand(CommandIds.WorkspaceDelete, "Delete (Move to Recycle Bin)", Category, null,
+        registry.Register(new FolioCommand(CommandIds.WorkspaceDelete, $"Delete (Move to {SystemWords.RecycleBin})", Category, null,
             async (_, _) => await Workspace()!.DeleteAsync(Selected()!).ConfigureAwait(true),
             () => Selected() is not null && app.RecycleBin is not null)
         { ScopedGesture = "Delete", GestureScope = FolioCommand.FolderTreeScope });
 
-        registry.Register(new FolioCommand(CommandIds.WorkspaceRevealInExplorer, "Reveal in File Explorer", Category, null,
+        registry.Register(new FolioCommand(CommandIds.WorkspaceRevealInExplorer, $"Reveal in {SystemWords.FileManager}", Category, null,
             (_, _) =>
             {
                 Workspace()!.RevealInExplorer(Selected());

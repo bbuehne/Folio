@@ -46,6 +46,14 @@ public sealed class DocumentFolderHostTests
     }
 
     [Fact]
+    public void A_folder_on_a_Mac_may_have_a_question_mark_or_an_asterisk_in_its_name()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses these characters in a name.");
+        Assert.Equal("/Users/ada/What? *", DocumentFolderHost.Normalize("/Users/ada/What? */"));
+        Assert.NotNull(DocumentFolderHost.HostFor("/Users/ada/What? *"));
+    }
+
+    [Fact]
     public void A_folder_longer_than_max_path_gets_no_host()
     {
         Assert.Null(DocumentFolderHost.HostFor(Here(@"C:\") + new string('a', 300)));

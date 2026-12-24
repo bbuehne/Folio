@@ -126,3 +126,13 @@ of names. As text the two differ, so one file could get two tabs, two histories 
   by the same rule, as case-sensitive ones are.
 - Known gap: `GitIndex.Ranges` is looked up by the exact spelling. When a folder is NFD on disk and NFC in the git index, files deleted
   from it may be missing from the git status of that folder.
+
+**Amendment 2026-12-23 (folio-kgc.9): words of the system, and names that only Windows refuses.**
+
+- Texts of Core and ViewModels that name a thing of the system take it from `SystemWords`: File Explorer and the Recycle Bin are Finder
+  and the Trash on a Mac. The Settings pages still speak of Windows: which of them a Mac app shows is decided with that app.
+- `"`, `<`, `>`, `|`, `*` and `?` are ordinary characters of a name on a Mac. The command line, the instance channel, relative links and
+  the folder that serves a document's pictures refuse them on Windows only (`PathCharacters`); before, `Why?.md` could not be opened that
+  way on a Mac. Control characters stay refused everywhere, and so does a colon in a relative link.
+- Open: whether a new file or a rename in the folder tree may use such a name on a Mac. `WorkspaceFileOperations.ValidateName` keeps the
+  Windows rules on every platform until the owner decides.

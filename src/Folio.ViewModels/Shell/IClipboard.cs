@@ -1,3 +1,4 @@
+using Folio.Core;
 namespace Folio.ViewModels.Shell;
 
 /// <summary>An image read from the clipboard, already encoded as a file.</summary>
@@ -66,7 +67,7 @@ public sealed class ClipboardUnavailableException : IOException
     /// <param name="writing">True for a write (the message says "written"), false for a read.</param>
     public ClipboardUnavailableException(bool busy, int hresult, int attempts, TimeSpan elapsed, bool writing)
         : base(busy
-            ? "Another program is using the clipboard (often Windows clipboard history, for a moment after each copy). Try again."
+            ? $"Another program is using the clipboard{(SystemWords.SystemName == "Windows" ? " (often Windows clipboard history, for a moment after each copy)" : "")}. Try again."
             : $"The clipboard could not be {(writing ? "written" : "read")} (error 0x{hresult:X8}).")
     {
         Busy = busy;

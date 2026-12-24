@@ -1,4 +1,5 @@
 using System.Globalization;
+using Folio.Core.Paths;
 
 namespace Folio.Core.CommandLine;
 
@@ -105,8 +106,6 @@ public static class CommandLineParser
     /// <summary>First argument that passes on a connector's request (ADR 0881). An option and not a word: every older Folio refuses an
     /// unknown option without opening anything, but would take a word for a file's name.</summary>
     public const string AskOpenOption = "--ask-open";
-
-    private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
     /// <param name="workingDirectory">The launching process's working directory; must be fully qualified.</param>
@@ -427,14 +426,15 @@ public static class CommandLineParser
         // A drive root in quotes ("C:\") arrives as C:" (the backslash escapes the closing quote). That one form can only
         // mean the root, so it is read back as C:\: Explorer's "Open with Folio" on a drive's background passes "%V" =
         // "C:\" (ADR 0737), and folio "D:\" from a terminal works the same way. Longer paths keep the explained error.
-        if (raw.Length == 3 && char.IsAsciiLetter(raw[0]) && raw[1] == ':' && raw[2] == '"')
+        if (OperatingSystem.IsWindows() && raw.Length == 3 && char.IsAsciiLetter(raw[0]) && raw[1] == ':' && raw[2] == '"')
         {
             raw = raw[..2] + "\\";
         }
 
-        if (raw.IndexOfAny(ForbiddenPathChars) >= 0 || raw.Any(char.IsControl))
+        if (PathCharacters.HasRefused(raw))
         {
-            error = raw.Contains('"', StringComparison.Ordinal)
+            error = !OperatingSystem.IsWindows() ? $"The path '{raw}' contains a control character, which is not allowed."
+                : raw.Contains('"', StringComparison.Ordinal)
                 ? $"The path '{raw}' contains a quote character. A trailing backslash before a closing quote (\"C:\\dir\\\") escapes the quote; drop the trailing backslash."
                 : $"The path '{raw}' contains a character that is not allowed in Windows paths (wildcards are not supported).";
             return false;

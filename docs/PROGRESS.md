@@ -4300,5 +4300,8 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   that was 40 lines off from preview to editor they still passed; now they fail for both directions.
 - Browser tests: scroll sync and reload poll for the result with the same tolerances (folio-hjx2); the test server takes its port from
   `FOLIO_E2E_PORT` (folio-l1gd).
+- Names of files are compared by the platform's rule in the remaining places: ignore rules, history exclusions, Quick Open, the activity
+  filter, file filters of the search and skipped folders (folio-kgc.19, ADR 0842). On Windows one thing changes: files deleted from a
+  folder whose letter case changed since the commit are told in the folder tree.
 - Not covered: SMB, NFS and Intel Macs.
 

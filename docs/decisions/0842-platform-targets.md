@@ -143,5 +143,5 @@ of names. As text the two differ, so one file could get two tabs, two histories 
 - `"`, `<`, `>`, `|`, `*` and `?` are ordinary characters of a name on a Mac. The command line, the instance channel, relative links and
   the folder that serves a document's pictures refuse them on Windows only (`PathCharacters`); before, `Why?.md` could not be opened that
   way on a Mac. Control characters stay refused everywhere, and so does a colon in a relative link.
-- Open: whether a new file or a rename in the folder tree may use such a name on a Mac. `WorkspaceFileOperations.ValidateName` keeps the
-  Windows rules on every platform until the owner decides.
+- Decided by the owner 2026-12-24: a new file or a rename in the folder tree follows the Windows rules on every platform
+  (`WorkspaceFileOperations.ValidateName`), because folders are shared between systems. Existing files with such names open on a Mac.

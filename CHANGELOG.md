@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-24
+
 ### Fixed
 - The comments of a file no longer disappear for a moment while another program saves them. (folio-08xs)
 - The folder tree no longer misses a file that was added or removed right after you opened a large folder. (folio-o942)
@@ -393,6 +395,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.2]: https://github.com/bbuehne/Folio/releases/tag/v0.13.2
 [0.13.1]: https://github.com/bbuehne/Folio/releases/tag/v0.13.1
 [0.13.0]: https://github.com/bbuehne/Folio/releases/tag/v0.13.0
 [0.12.0]: https://github.com/bbuehne/Folio/releases/tag/v0.12.0

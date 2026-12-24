@@ -4312,5 +4312,8 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   with its reason, or that job fails.
 - A screen reader toggle on a task checkbox right after the first drawing was lost once in 15 launches here and never in 120 on CI; pressing again
   works. Cause not proven, no change made (folio-0tv, ADR 0283 addendum). 0.13.2 was published on 2026-12-24.
+- The first drawing of a long document kept its limits in 50 CI runs in a row (longest task at most 107 ms, limit 400), so folio-3h5 is closed.
+- Package check 2026-12-24: NuGet lists nothing. pnpm audit lists three advisories in packages inside other packages. The older KaTeX is not in the built app;
+  the older DOMPurify is built into Monaco, which does not use the option the advisories are about. Folio's own copies are newer. It goes with the next Monaco.
 - Not covered: SMB, NFS and Intel Macs.
 

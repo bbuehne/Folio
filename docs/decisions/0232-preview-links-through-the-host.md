@@ -39,3 +39,9 @@ opens them. The SPEC does not say what a relative link (`other.md`, `../notes/in
 - The navigation guard still cancels any navigation that escapes the page logic (ADR 0090); new windows
   and downloads stay cancelled (tested in `ContentPolicyTests`, `LockdownTests`, Playwright
   `content.spec.ts`).
+
+## Amendment 2026-12-23 (folio-kgc.18): a backslash separates folders on every system
+
+A document written on Windows can link to `docs\guide.md`. On a Mac that named one file with a backslash in its name, so the link was not found
+and the link checker called it broken. `LinkResolver` now reads a backslash in a relative link as `/` everywhere, as a browser does, also as
+`%5C`. A file on a Mac whose name really has a backslash cannot be reached by a link; it could not be shared with Windows either.

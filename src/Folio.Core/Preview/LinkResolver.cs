@@ -184,7 +184,8 @@ public static partial class LinkResolver
             return LinkTarget.Refuse("characters a relative path must not have");
         }
 
-        string relative = decoded.Replace('/', Path.DirectorySeparatorChar);
+        // A backslash separates folders on every system, as in a browser: documents written on Windows have such links.
+        string relative = decoded.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
         if (relative[0] == Path.DirectorySeparatorChar || Path.IsPathRooted(relative))
         {
             return LinkTarget.Refuse("root-absolute or UNC path", IsSeparator(decoded, 1) ? LinkRefusal.Network : LinkRefusal.RootAbsolute);

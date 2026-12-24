@@ -3,6 +3,7 @@ using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
 using Folio.Core.Settings;
+using Folio.Core.Tests;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -198,7 +199,7 @@ public sealed class HtmlExportTests : IAsyncDisposable
         _dialogs.SaveAsAnswers.Enqueue(target);
 
         bool exported;
-        using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (HeldFile.AgainstReplacing(target))
         {
             exported = await OnUi(() => Tab.ExportHtmlAsync(Ct));
         }

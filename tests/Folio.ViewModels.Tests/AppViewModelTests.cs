@@ -587,7 +587,7 @@ public sealed class AppViewModelTests
     {
         using var t = new TestApp();
         string a = t.Temp.Write("a.md", "a\n");
-        string b = t.Temp.Write("b.md", "b\n");
+        string b = t.Temp.WriteInFolder("held", "b.md", "b\n");
         WindowViewModel w1 = t.App.NewWindow();
         WindowViewModel w2 = t.App.NewWindow();
         await OpenDirtyAsync(w1, a);
@@ -598,7 +598,7 @@ public sealed class AppViewModelTests
 
         using (HoldOpen(b))
         {
-            // The locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
+            // On Windows the locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
             t.Dialogs.ConfirmAnswers.Enqueue(true);
             Assert.False(await t.App.ExitAsync(Ct));
         }
@@ -651,12 +651,13 @@ public sealed class AppViewModelTests
         t.App.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         t.Dispatcher.Deferred = true;
 
-        t.Recent.AddFile(@"C:\Docs\a.md");
+        string path = t.Temp.File("a.md");
+        t.Recent.AddFile(path);
 
         Assert.Empty(t.App.RecentFiles); // not yet: posted, not run
         Assert.Equal(1, t.Dispatcher.Pending);
         t.Dispatcher.Pump();
-        Assert.Equal([@"C:\Docs\a.md"], t.App.RecentFiles.Select(e => e.Path));
+        Assert.Equal([path], t.App.RecentFiles.Select(e => e.Path));
         Assert.Contains(nameof(AppViewModel.RecentFiles), changed);
     }
 

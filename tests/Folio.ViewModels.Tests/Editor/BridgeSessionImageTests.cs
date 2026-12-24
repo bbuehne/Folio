@@ -137,7 +137,7 @@ public sealed class BridgeSessionImageTests : IAsyncDisposable
     public void Each_limit_has_its_reason()
     {
         const string Base = "https://doc-0123456789abcdef.folio.invalid/";
-        var disk = new DiskState(@"C:\work\a.png", "abc", 100, DateTime.UnixEpoch);
+        var disk = new DiskState(Path.Combine(Path.GetTempPath(), "a.png"), "abc", 100, DateTime.UnixEpoch);
         var good = new ImageInfo(ImageFormat.Png, 10_000, 10_000, true);
 
         ImageShowPayload Of(DiskState d, ImageInfo? image, string? folder) => BridgeSession.DescribeImage("d", "a.png", d, image, folder);

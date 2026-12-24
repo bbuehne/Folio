@@ -1032,7 +1032,7 @@ Components (built in folio-72m.5): `Folio.Core.CommandLine.CommandLineParser` (p
 
 ## 10. Testing strategy
 
-All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI (`.github/workflows/ci.yml`, windows-latest) runs: web install, `gen:bridge` drift check, `pnpm run ci` (typecheck, lint, Vitest, build), Playwright, `node --test` for the tools, a Release build with warnings as errors, every `*.Tests` project except UiTests, then `Folio.UiTests` as its own step.
+All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI (`.github/workflows/ci.yml`, windows-latest) runs: web install, `gen:bridge` drift check, `pnpm run ci` (typecheck, lint, Vitest, build), Playwright, `node --test` for the tools, a Release build with warnings as errors, every `*.Tests` project except UiTests, then `Folio.UiTests` as its own step. A second job on macos-latest runs the Core, ViewModels and Architecture tests (ADR 0012, amendment).
 
 | Layer | Project / framework | What is tested |
 |---|---|---|

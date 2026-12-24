@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- Throwaway repositories made with the real git (folio-d64.7). -->
     <Compile Include="..\Folio.Core.Tests\Git\TempGit.cs" Link="Git\TempGit.cs" />
+    <!-- A file that refuses to be replaced, on every platform (folio-kgc.11). -->
+    <Compile Include="..\Folio.Core.Tests\HeldFile.cs" Link="HeldFile.cs" />
   </ItemGroup>
 
 </Project>

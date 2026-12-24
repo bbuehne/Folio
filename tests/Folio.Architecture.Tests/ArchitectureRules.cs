@@ -1,4 +1,5 @@
 using System.Reflection;
+using Xunit;
 
 namespace Folio.Architecture.Tests;
 
@@ -30,6 +31,11 @@ internal static class ArchitectureRules
         string newest = candidates.OrderByDescending(File.GetLastWriteTimeUtc).First();
         return Assembly.LoadFrom(newest);
     }
+
+    /// <summary>Skips the running test where <paramref name="project"/> is not built: Folio's programs for Windows are built on Windows
+    /// only, the libraries everywhere.</summary>
+    public static void SkipUnlessBuiltHere(string project) =>
+        Assert.SkipUnless(OperatingSystem.IsWindows() || project is "Folio.Core" or "Folio.ViewModels", $"{project} is a program for Windows and is built there only.");
 
     /// <summary>The configuration this test assembly was built with (Debug or Release), to find sibling build output.</summary>
     internal static string BuildConfiguration => typeof(ArchitectureRules).Assembly

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Recent;
+using Folio.Core.Tests;
 using Folio.ViewModels.Shell;
 using Xunit;
 using static Folio.ViewModels.Tests.TestToken;
@@ -27,8 +28,14 @@ public sealed class WindowViewModelTests
     /// it fails with an I/O error. Tests of a failing save use this, not the read-only attribute (folio-hks): opening or activating
     /// a tab starts a background read of that attribute (ADR 0180) that can land after the test set it, and then the tab is
     /// read-only, so its save is skipped without an error instead of failing, and the test checks something else than it means to.
+    /// On a Mac nothing in the file's folder can be saved until then, so a file held next to files that are saved needs a folder of its own.
     /// </summary>
-    internal static FileStream HoldOpen(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+    internal static HeldFile HoldOpen(string path) => HeldFile.AgainstReplacing(path);
+
+    /// <summary>Another spelling of the full path <paramref name="path"/>: with the extended prefix on Windows, which other systems do not
+    /// have; there through a folder and back.</summary>
+    private static string OtherSpelling(string path) =>
+        OperatingSystem.IsWindows() ? @"\\?\" + path : Path.Combine(Path.GetDirectoryName(path)!, "sub", "..", Path.GetFileName(path));
 
     // ---- new / open ----
 
@@ -409,7 +416,7 @@ public sealed class WindowViewModelTests
     {
         using var t = new TestApp();
         string a = t.Temp.Write("a.md", "a\n");
-        string b = t.Temp.Write("b.md", "b\n");
+        string b = t.Temp.WriteInFolder("held", "b.md", "b\n");
         string c = t.Temp.Write("c.md", "c\n");
         WindowViewModel window = t.App.NewWindow();
         DocumentTabViewModel ta = await OpenDirtyAsync(window, a);
@@ -419,7 +426,7 @@ public sealed class WindowViewModelTests
 
         using (HoldOpen(b))
         {
-            // The locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
+            // On Windows the locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
             t.Dialogs.ConfirmAnswers.Enqueue(true);
             Assert.False(await window.CloseAsync(Ct));
         }
@@ -459,7 +466,7 @@ public sealed class WindowViewModelTests
     {
         using var t = new TestApp();
         string a = t.Temp.Write("a.md", "a\n");
-        string b = t.Temp.Write("b.md", "b\n");
+        string b = t.Temp.WriteInFolder("held", "b.md", "b\n");
         string c = t.Temp.Write("c.md", "c\n");
         string d = t.Temp.Write("d.md", "d\n");
         WindowViewModel window = t.App.NewWindow();
@@ -471,7 +478,7 @@ public sealed class WindowViewModelTests
 
         using (HoldOpen(b))
         {
-            // The locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
+            // On Windows the locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
             t.Dialogs.ConfirmAnswers.Enqueue(true);
             Assert.False(await window.SaveAllAsync(Ct));
         }
@@ -584,10 +591,10 @@ public sealed class WindowViewModelTests
 
         string[] spellings =
         [
-            @"\\?\" + path,
+            OtherSpelling(path),
             path.Replace('\\', '/'),
             Path.Combine(dir, "sub", "..", "a.md"),
-            path + @"\",
+            path + Path.DirectorySeparatorChar,
             path.ToUpperInvariant(),
         ];
 
@@ -613,7 +620,7 @@ public sealed class WindowViewModelTests
 
         OpenDocumentResult[] results = await Task.WhenAll(
             window.OpenDocumentAsync(path, Ct),
-            window.OpenDocumentAsync(@"\\?\" + path, Ct),
+            window.OpenDocumentAsync(OtherSpelling(path), Ct),
             window.OpenDocumentAsync(path.Replace('\\', '/'), Ct));
 
         Assert.Single(window.Tabs);
@@ -629,7 +636,7 @@ public sealed class WindowViewModelTests
         WindowViewModel w2 = t.App.NewWindow();
         DocumentTabViewModel tab = await OpenAsync(w1, path);
 
-        OpenDocumentResult again = await w2.OpenDocumentAsync(@"\\?\" + path, Ct);
+        OpenDocumentResult again = await w2.OpenDocumentAsync(OtherSpelling(path), Ct);
 
         Assert.Equal(OpenStatus.Activated, again.Status);
         Assert.Same(tab, again.Tab);
@@ -674,7 +681,7 @@ public sealed class WindowViewModelTests
         WindowViewModel w2 = t.App.NewWindow();
         DocumentTabViewModel owner = await OpenAsync(w1, taken);
         DocumentTabViewModel tab = await OpenDirtyAsync(w2, mine);
-        t.Dialogs.SaveAsAnswers.Enqueue(@"\\?\" + taken);
+        t.Dialogs.SaveAsAnswers.Enqueue(OtherSpelling(taken));
 
         Assert.False(await tab.SaveAsAsync(Ct));
 

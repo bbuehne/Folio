@@ -327,7 +327,7 @@ public sealed class ReplaceUndoRun
         byte[] original;
         try
         {
-            original = SharedFile.ReadAllBytes(entry.CopyPath);
+            original = SharedFile.ReadAllBytesRetrying(entry.CopyPath, pause: null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

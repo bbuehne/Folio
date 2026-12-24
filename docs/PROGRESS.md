@@ -4306,5 +4306,7 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
 - Local history tries again for about 0.15 s when another program holds its index or a stored version (folio-1s8x); before, a refused append
   lost that version. Found after main's CI run 51529363604 failed once in ShowWhatChangedTests. That this was the cause is likely, not
   proven: the test now says what the command answered.
+- After 0.13.2: the same short retry for the settings file, which is read again right before each write (folio-ij6), the Inbox history, stored
+  keys and the copies of Replace in Files. Checked and fine already: unsaved text and the session at start, recent files, tab colours, comments.
 - Not covered: SMB, NFS and Intel Macs.
 

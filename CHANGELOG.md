@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-23
+
 ### Fixed
 - Grey text in the light theme is darker and easier to read: descriptions in Settings, the status bar, the panels. (folio-n6bs)
 - An image tab no longer shows an empty yellow bar above the picture. (folio-n6bs)
@@ -385,6 +387,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.1]: https://github.com/bbuehne/Folio/releases/tag/v0.13.1
 [0.13.0]: https://github.com/bbuehne/Folio/releases/tag/v0.13.0
 [0.12.0]: https://github.com/bbuehne/Folio/releases/tag/v0.12.0
 [0.11.0]: https://github.com/bbuehne/Folio/releases/tag/v0.11.0

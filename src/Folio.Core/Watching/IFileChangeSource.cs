@@ -41,4 +41,8 @@ public interface IFolderChangeSource
     /// </summary>
     /// <param name="folder">The folder.</param>
     Task WhenFolderChildrenListed(string folder) => Task.CompletedTask;
+
+    /// <summary>The same for <see cref="WatchFolder"/> (see <see cref="FileChangeMonitor.WhenFolderListed"/>).</summary>
+    /// <param name="root">The folder.</param>
+    Task WhenFolderListed(string root) => Task.CompletedTask;
 }

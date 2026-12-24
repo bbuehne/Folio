@@ -103,6 +103,11 @@ internal sealed class FakeFolderChangeSource : IFileChangeSource, IFolderChangeS
 
     public Task WhenFolderChildrenListed(string folder) => ChildrenListed;
 
+    /// <summary>The first listing of every tree watch; done from the start unless a test replaces it.</summary>
+    public Task TreeListed { get; set; } = Task.CompletedTask;
+
+    public Task WhenFolderListed(string root) => TreeListed;
+
     public SelfSaveRegistration Register(string path, string sha256) => _registrations.Register(path, sha256);
 
     public void Dispose() => _registrations.Dispose();
@@ -171,6 +176,44 @@ public sealed class WorkspaceViewModelTests : IDisposable
         Assert.True(docs.IsLoaded);
         Assert.Equal(["guide.md"], Names(docs.Children));
         Assert.Equal(Path.Combine(_root, "docs", "guide.md"), docs.Children[0].FullPath);
+    }
+
+    [Fact]
+    public async Task What_changed_before_the_watch_had_its_first_listing_shows_once_the_listing_is_done()
+    {
+        using var ui = new Editor.TestUiThread(); // the tree belongs to one thread, as in the app
+        Write("a.md");
+        var listed = new TaskCompletionSource();
+        using var source = new FakeFolderChangeSource { TreeListed = listed.Task };
+        _t.App.AttachChangeMonitor(source);
+        await ui.RunAsync(async () =>
+        {
+            WorkspaceViewModel workspace = await OpenAsync();
+            Write("b.md");
+            Assert.Equal(["a.md"], Names(workspace.Items)); // the watch takes it as known, so no change is ever reported for it
+
+            listed.SetResult();
+            await Editor.TestUiThread.UntilAsync(() => workspace.Items.Count == 2, "the new file");
+            await workspace.WhenIdleAsync(Ct);
+            Assert.Equal(["a.md", "b.md"], Names(workspace.Items));
+        });
+    }
+
+    [Fact]
+    public async Task A_watch_that_goes_away_before_its_first_listing_leaves_the_tree_alone()
+    {
+        using var ui = new Editor.TestUiThread();
+        Write("a.md");
+        var listed = new TaskCompletionSource();
+        using var source = new FakeFolderChangeSource { TreeListed = listed.Task };
+        _t.App.AttachChangeMonitor(source);
+        await ui.RunAsync(async () =>
+        {
+            WorkspaceViewModel workspace = await OpenAsync();
+            listed.SetCanceled(Ct);
+            await workspace.WhenIdleAsync(Ct);
+            Assert.Equal(["a.md"], Names(workspace.Items));
+        });
     }
 
     [Fact]

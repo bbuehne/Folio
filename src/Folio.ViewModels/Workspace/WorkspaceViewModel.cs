@@ -34,6 +34,9 @@ internal interface IWorkspaceHost
     /// <summary>Starts watching the folder tree; null when no change monitor is attached.</summary>
     IDisposable? WatchFolder(string root, Func<string, bool> exclude);
 
+    /// <summary>Completes when that watch reports every later change; what changed before it did is not reported.</summary>
+    Task WhenFolderListed(string root) => Task.CompletedTask;
+
     /// <summary>Starts watching one folder's direct children (an expanded skipped folder); null when no change monitor is attached.</summary>
     IDisposable? WatchFolderChildren(string folder);
 
@@ -243,6 +246,29 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     {
         _watch ??= _host.WatchFolder(Root, IsWatchExcluded);
         OnPropertyChanged(nameof(IsWatching));
+        Task listed = _watch is null ? Task.CompletedTask : _host.WhenFolderListed(Root);
+        bool reportsAll = listed.IsCompleted;
+        await RefreshAsync().ConfigureAwait(true);
+        if (!reportsAll)
+        {
+            _ = RefreshOnceListedAsync(listed);
+        }
+    }
+
+    // What changed between the tree's listing and the watch's first one is reported by nobody (folio-o942), so the tree is listed once
+    // more. Only the root and the folders the tree has listed, however big the watched tree is. Not part of the start: the first listing
+    // of a big folder takes a while, and never ends when the folder cannot be read.
+    private async Task RefreshOnceListedAsync(Task listed)
+    {
+        try
+        {
+            await listed.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // the watch or the monitor is gone
+        }
+
         await RefreshAsync().ConfigureAwait(true);
     }
 

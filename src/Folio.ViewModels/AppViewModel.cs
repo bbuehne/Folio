@@ -410,6 +410,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>Starts watching a workspace folder through the app's change monitor; null when none is attached.</summary>
     internal IDisposable? WatchFolder(string root, Func<string, bool> exclude) => _folderSource?.WatchFolder(root, exclude);
 
+    /// <summary>Completes when the watch of a folder tree reports every later change.</summary>
+    internal Task WhenFolderListed(string root) => _folderSource?.WhenFolderListed(root) ?? Task.CompletedTask;
+
     /// <summary>Watches one folder's direct children (an expanded skipped folder, folio-y2u.10); null when no monitor is attached.</summary>
     internal IDisposable? WatchFolderChildren(string folder) => _folderSource?.WatchFolderChildren(folder);
 

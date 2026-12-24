@@ -237,6 +237,26 @@ public sealed class FileChangeMonitorTests
     }
 
     [Fact]
+    public async Task WhenFolderListed_IsAboutTheTreeWatch_NotAboutTheOneOfTheChildren()
+    {
+        await using var rig = new Rig();
+        Task tree = rig.Monitor.WhenFolderListed(EngineHarness.Dir);
+        using IDisposable children = rig.Monitor.WatchFolderChildren(EngineHarness.Dir);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir).WaitAsync(Wait, Ct);
+        Assert.False(tree.IsCompleted);
+
+        IDisposable watch = rig.Monitor.WatchFolder(EngineHarness.Dir);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await tree.WaitAsync(Wait, Ct);
+
+        watch.Dispose();
+        await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct);
+        Assert.False(rig.Monitor.WhenFolderListed(EngineHarness.Dir).IsCompleted); // a later watch lists again
+        Assert.True(rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir).IsCompletedSuccessfully);
+    }
+
+    [Fact]
     public async Task WhenFolderChildrenListed_IsCancelledByDisposeAndByUnwatchingBeforeTheListing()
     {
         Task pendingAtDispose;

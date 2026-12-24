@@ -62,6 +62,7 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     private readonly Dictionary<string, WatchLane> _lanes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _lanesGate = new();
     private readonly Dictionary<string, TaskCompletionSource> _childrenListed = new(PathIdentity.Comparer);
+    private readonly Dictionary<string, TaskCompletionSource> _treesListed = new(PathIdentity.Comparer);
     private readonly Lock _listedGate = new();
     private int _failingLanes; // under _lanesGate
     private int _disposed;
@@ -162,39 +163,41 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     /// monitor is disposed. Observation only: it adds no listing and no I/O.
     /// </summary>
     /// <param name="folder">The folder.</param>
-    public Task WhenFolderChildrenListed(string folder)
+    public Task WhenFolderChildrenListed(string folder) => WhenListed(_childrenListed, folder);
+
+    /// <summary>
+    /// <see cref="WhenFolderChildrenListed"/> for the tree watch of <paramref name="root"/> (<see cref="WatchFolder"/>): completes when it
+    /// has listed the folder and what is below it for the first time (folio-o942).
+    /// </summary>
+    /// <param name="root">The folder.</param>
+    public Task WhenFolderListed(string root) => WhenListed(_treesListed, root);
+
+    private Task WhenListed(Dictionary<string, TaskCompletionSource> listed, string folder)
     {
         string key = PathPolicy.Normalize(folder);
         lock (_listedGate)
         {
-            if (Volatile.Read(ref _disposed) != 0)
-            {
-                return Task.FromCanceled(new CancellationToken(canceled: true));
-            }
-
-            if (!_childrenListed.TryGetValue(key, out TaskCompletionSource? source))
-            {
-                _childrenListed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
-
-            return source.Task;
+            return Volatile.Read(ref _disposed) != 0 ? Task.FromCanceled(new CancellationToken(canceled: true)) : SourceOf(listed, key).Task;
         }
+    }
+
+    // Under _listedGate.
+    private static TaskCompletionSource SourceOf(Dictionary<string, TaskCompletionSource> listed, string key)
+    {
+        if (!listed.TryGetValue(key, out TaskCompletionSource? source))
+        {
+            listed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        return source;
     }
 
     void IWatchLaneOwner.OnFolderBaselined(string key, bool recursive)
     {
-        if (recursive)
-        {
-            return;
-        }
-
-        TaskCompletionSource? source;
+        TaskCompletionSource source;
         lock (_listedGate)
         {
-            if (!_childrenListed.TryGetValue(key, out source))
-            {
-                _childrenListed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
+            source = SourceOf(recursive ? _treesListed : _childrenListed, key);
         }
 
         source.TrySetResult();
@@ -202,15 +205,10 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
 
     void IWatchLaneOwner.OnFolderReleased(string key, bool recursive)
     {
-        if (recursive)
-        {
-            return;
-        }
-
         TaskCompletionSource? source;
         lock (_listedGate)
         {
-            if (!_childrenListed.Remove(key, out source))
+            if (!(recursive ? _treesListed : _childrenListed).Remove(key, out source))
             {
                 return;
             }
@@ -224,8 +222,9 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
         TaskCompletionSource[] pending;
         lock (_listedGate)
         {
-            pending = [.. _childrenListed.Values];
+            pending = [.. _childrenListed.Values, .. _treesListed.Values];
             _childrenListed.Clear();
+            _treesListed.Clear();
         }
 
         foreach (TaskCompletionSource source in pending)

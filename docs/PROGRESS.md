@@ -4286,3 +4286,13 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
 - **Keychain (ADR 0882 amended):** `KeychainSecretStore` for macOS and iOS. No shell uses it yet.
 - **Known:** `GitIndex.Ranges` is looked up by exact spelling, so on a Mac files deleted from a folder with an accented name may be missing from its Git status. A change between the tree's own listing and a late first listing of the watch is not reported (folio-o942).
 - **Not verified:** a real network volume on a Mac; the Keychain in a signed app.
+
+### M9: after 0.13.1 (folio-08xs, folio-o942, folio-3h5, folio-kgc.17, folio-kgc.18)
+
+- Built: reading comments waits for a change that is being saved instead of answering "no comments" (folio-08xs). The folder tree is listed
+  once more when its watch had its first listing, so a change in between is shown (folio-o942). Two Mac branches: network volumes are polled
+  (ADR 0342), a backslash in a relative link separates folders on every system (ADR 0232).
+- Tests: `slicedRender.spec.ts` measures the wait of a queued task inside the page; the limit is unchanged (folio-3h5, still open for its
+  earlier cause).
+- Not covered: the same gap for an expanded folder that the tree's watch skips (`node_modules`, `.git`), and SMB, NFS and Intel Macs.
+

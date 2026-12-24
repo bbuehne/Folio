@@ -3,7 +3,7 @@
  *
  * Before folio-8gx.8 the first patch of a 1.5 MiB document was one main-thread task of about a second: the page took
  * no input and could not scroll until it ended. Now the patch yields between slices, so the page answers within the
- * frame it is laying out. This spec measures that (Long Tasks API, and how long a task queued from outside waits),
+ * frame it is laying out. This spec measures that (Long Tasks API, and how long a queued task waits, both by the page's own clock),
  * checks that the top of the document shows while the page is still pending, and that the result is the DOM the other,
  * non-progressive patch path builds for the same document. That the sliced DOM equals an unsliced patch exactly is
  * asserted in Vitest (patch.test.ts, preview.test.ts), where both run side by side.
@@ -88,15 +88,31 @@ test('a large first render keeps the page responsive, shows the top first and en
       for (const e of list.getEntries() as PerformanceEventTiming[]) w.__inputDelay = Math.max(w.__inputDelay, e.processingStart - e.startTime);
     }).observe({ type: 'event', durationThreshold: 16, buffered: false } as PerformanceObserverInit);
     document.addEventListener('keydown', () => w.__inputs++, true);
+    // How long a queued task waits for the main thread: a message to the page itself, sent again 5 ms after each arrival.
+    // Measured in the page, because a round trip from the test also counts pauses of the test process and of the machine
+    // (folio-3h5: 647 ms on CI while the page's longest task was 70 ms).
+    const waits = window as unknown as { __longestWait: number; __pings: number };
+    waits.__longestWait = 0;
+    waits.__pings = 0;
+    const channel = new MessageChannel();
+    let sent = performance.now();
+    channel.port1.onmessage = () => {
+      waits.__longestWait = Math.max(waits.__longestWait, performance.now() - sent);
+      waits.__pings++;
+      setTimeout(() => {
+        sent = performance.now();
+        channel.port2.postMessage(0);
+      }, 5);
+    };
+    channel.port2.postMessage(0);
   });
   await page.evaluate(() => {
     (window as unknown as { __t0: number }).__t0 = performance.now();
     return window.__folioHost.emit('view.setMode', { docId: 'big', mode: 'rendered' });
   });
 
-  // While it renders: how long does a task queued from outside (a Playwright evaluate) wait for the main thread, and is
-  // the top of the document shown before the page reports complete?
-  let longestWait = 0;
+  // While it renders: is the top of the document shown before the page reports complete? The round trip is for the log only.
+  let longestRoundTrip = 0;
   let partial: { blocks: number; state: string | undefined } | undefined;
   for (;;) {
     const t0 = Date.now();
@@ -105,7 +121,7 @@ test('a large first render keeps the page responsive, shows the top first and en
       seq: document.documentElement.dataset['folioRenderSeq'],
       blocks: document.querySelector('#folio-preview .folio-markdown')?.childNodes.length ?? 0,
     }));
-    longestWait = Math.max(longestWait, Date.now() - t0);
+    longestRoundTrip = Math.max(longestRoundTrip, Date.now() - t0);
     if (probe.state === 'complete' && probe.seq === '1') break;
     if (partial === undefined && probe.blocks > 0) partial = { blocks: probe.blocks, state: probe.state };
     if (probe.blocks > 0) await page.keyboard.press('Shift'); // real input while the blocks go in
@@ -117,11 +133,12 @@ test('a large first render keeps the page responsive, shows the top first and en
     const w0 = (window as unknown as { __t0: number }).__t0;
     // When the preview's font warm-up ran (fontWarmup.ts), from the mode switch, and how long it took: diagnostics only.
     const warmup = performance.getEntriesByName('folio-font-warmup').map((m) => `@${String(Math.round(m.startTime - w0))} ${String(Math.round(m.duration))} ms`);
-    return { longestTask: w.__longest, longestAt: w.__longestAt, inputDelay: w.__inputDelay, inputs: w.__inputs, frames: w.__frames, warmup };
+    const { __longestWait: longestWait, __pings: pings } = window as unknown as { __longestWait: number; __pings: number };
+    return { longestWait, pings, longestTask: w.__longest, longestAt: w.__longestAt, inputDelay: w.__inputDelay, inputs: w.__inputs, frames: w.__frames, warmup };
   });
   const sliced = await article(page);
   console.log(
-    `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms @${String(Math.round(timing.longestAt))}, longest wait for a queued task ${String(longestWait)} ms, ` +
+    `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms @${String(Math.round(timing.longestAt))}, longest wait for a queued task ${String(Math.round(timing.longestWait))} ms (${String(timing.pings)} sent), longest round trip from the test ${String(longestRoundTrip)} ms, ` +
       `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes, font warm-up ${timing.warmup.length === 0 ? 'not run' : timing.warmup.join(', ')}` +
       (timing.frames.length === 0 ? '' : `; frames of 150 ms or more: ${timing.frames.join(' | ')}`),
   );
@@ -129,7 +146,8 @@ test('a large first render keeps the page responsive, shows the top first and en
   expect(partial?.state).toBe('pending');
   expect(partial?.blocks ?? 0).toBeLessThan(sliced.blocks);
   expect(timing.longestTask).toBeLessThan(400); // unsliced: about 1,000 ms for this document
-  expect(longestWait).toBeLessThan(600);
+  expect(timing.pings).toBeGreaterThan(20);
+  expect(timing.longestWait).toBeLessThan(600);
   expect(timing.inputs).toBeGreaterThan(0);
   expect(timing.inputDelay).toBeLessThan(400);
 

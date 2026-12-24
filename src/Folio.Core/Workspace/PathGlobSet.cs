@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Workspace;
 
 /// <summary>
@@ -46,7 +48,7 @@ public sealed class PathGlobSet
                     break;
                 }
 
-                string pattern = expanded.Replace('\\', '/');
+                string pattern = PathIdentity.Composed(expanded).Replace('\\', '/');
                 if (pattern.StartsWith("./", StringComparison.Ordinal))
                 {
                     pattern = pattern[2..];
@@ -78,7 +80,7 @@ public sealed class PathGlobSet
             return false;
         }
 
-        string path = relativePath.Replace('\\', '/').Trim('/');
+        string path = PathIdentity.Composed(relativePath).Replace('\\', '/').Trim('/');
         int start = 0;
         while (true)
         {

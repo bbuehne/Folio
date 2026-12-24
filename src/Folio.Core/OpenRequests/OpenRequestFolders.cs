@@ -1,4 +1,5 @@
 using Folio.Core.Ipc;
+using Folio.Core.Paths;
 
 namespace Folio.Core.OpenRequests;
 
@@ -10,7 +11,7 @@ public static class OpenRequestFolders
     public const int MaxCount = 100;
 
     /// <summary>Folders are compared as the platform compares paths (ADR 0847).</summary>
-    public static StringComparer Comparer => OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+    public static StringComparer Comparer => PathIdentity.Comparer;
 
     /// <summary>Why <paramref name="folder"/> cannot be on the list, or null when it can. Does not look at the disk.</summary>
     public static string? Validate(string? folder) =>

@@ -273,7 +273,8 @@ public static class DocumentFolderFiles
         }
 
         // Every rule before this one looked at the names in the request. Windows also opens an entry under its short (8.3) name, so
-        // each name must be the one on disk; only its case may differ.
+        // each name must be the one on disk; only what the platform takes for the same name may differ (its case, and on a Mac the
+        // spelling of an accented letter).
         string at = root;
         for (int i = 0; i < parts.Count; i++)
         {
@@ -283,7 +284,7 @@ public static class DocumentFolderFiles
                 break;
             }
 
-            if (!string.Equals(nameOnDisk(at), parts[i], StringComparison.OrdinalIgnoreCase))
+            if (!PathIdentity.Equals(nameOnDisk(at), parts[i]))
             {
                 return "not the name the file or folder has on disk";
             }

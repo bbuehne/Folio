@@ -242,7 +242,7 @@ public sealed class WorkspaceFileEnumerator
         CancellationToken cancellationToken)
     {
         (IgnoreRules rootRules, string prefix) = options.UseIgnoreFiles ? LoadAncestorRules(fullRoot) : (IgnoreRules.Empty, string.Empty);
-        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, StringComparer.OrdinalIgnoreCase);
+        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, PathIdentity.TypedNameComparer);
         PathGlobSet? exclude = options.Exclude is { IsEmpty: false } e ? e : null;
         PathGlobSet? include = options.Include is { IsEmpty: false } i ? i : null;
 

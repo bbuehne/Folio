@@ -110,7 +110,7 @@ public sealed class WorkspaceTreeLister
         string relativeFolder = RelativeOf(fullFolder)
             ?? throw new ArgumentException($"'{fullFolder}' is not inside the workspace '{Root}'.", nameof(folder));
 
-        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, StringComparer.OrdinalIgnoreCase);
+        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, PathIdentity.TypedNameComparer);
         FolderRules folderRules = options.UseIgnoreFiles ? RulesFor(relativeFolder, excludedNames) : new FolderRules(IgnoreRules.Empty, string.Empty, IsIgnored: IsUnderExcludedName(relativeFolder, excludedNames));
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -192,7 +192,7 @@ public sealed class WorkspaceTreeLister
             return true;
         }
 
-        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, StringComparer.OrdinalIgnoreCase);
+        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, PathIdentity.TypedNameComparer);
         int slash = relative.LastIndexOf('/');
         string relativeFolder = slash < 0 ? string.Empty : relative[..slash];
         FolderRules folderRules = options.UseIgnoreFiles

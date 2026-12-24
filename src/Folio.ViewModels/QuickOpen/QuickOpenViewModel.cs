@@ -327,11 +327,14 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
 
     private (IReadOnlyList<QuickOpenItem> Items, int Total) Compute(string query, IReadOnlyList<IndexedFile> files, CancellationToken token)
     {
+        // What is typed, matched and shown has one spelling of an accented letter, so that the marks fit the text; the file is opened by
+        // its own path.
+        query = PathIdentity.Composed(query);
         if (_index is null)
         {
             // No workspace: recently opened files, matched against their full path.
             IndexedFile[] recent = [.. _recent.Select(p => new IndexedFile(p.Replace('\\', '/'), p))];
-            FuzzyRanking ranking = FuzzyMatcher.Rank(recent, f => f.RelativePath, query, MaxResults, token);
+            FuzzyRanking ranking = FuzzyMatcher.Rank(recent, f => PathIdentity.Composed(f.RelativePath), query, MaxResults, token);
             return ([.. ranking.Hits.Select(h => ToItem(recent[h.Index], h.Match, isRecent: true))], ranking.TotalMatches);
         }
 
@@ -341,7 +344,7 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
         }
 
         HashSet<string> recentSet = RecentSet();
-        FuzzyRanking ranked = FuzzyMatcher.Rank(files, f => f.RelativePath, query, MaxResults, token);
+        FuzzyRanking ranked = FuzzyMatcher.Rank(files, f => PathIdentity.Composed(f.RelativePath), query, MaxResults, token);
         return ([.. ranked.Hits.Select(h => ToItem(files[h.Index], h.Match, recentSet.Contains(files[h.Index].FullPath)))], ranked.TotalMatches);
     }
 
@@ -435,7 +438,7 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
 
     private static QuickOpenItem ToItem(IndexedFile file, FuzzyMatch match, bool isRecent)
     {
-        string path = file.RelativePath;
+        string path = PathIdentity.Composed(file.RelativePath);
         int slash = path.LastIndexOf('/');
         int nameStart = slash + 1;
         string name = path[nameStart..];

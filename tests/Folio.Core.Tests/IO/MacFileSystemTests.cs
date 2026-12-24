@@ -96,6 +96,12 @@ public sealed class MacFileSystemTests
         // A change of letter case only finds "itself" at the target.
         MacFileSystem.RenameOverPlaceholder(temp.File("c"), temp.File("C"), isDirectory: false);
         Assert.Equal(["b", "C", "moved"], temp.Entries().Order(StringComparer.OrdinalIgnoreCase));
+
+        // So does another spelling of an accented letter.
+        File.WriteAllText(temp.File("\u00e9"), "accent");
+        MacFileSystem.RenameOverPlaceholder(temp.File("\u00e9"), temp.File("e\u0301"), isDirectory: false);
+        Assert.Contains("e\u0301", temp.Entries());
+        Assert.Equal("accent", File.ReadAllText(temp.File("e\u0301")));
     }
 
     // ---- a save keeps what belongs to the file ----

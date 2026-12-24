@@ -55,6 +55,7 @@ internal sealed class GitPathRules
     /// <summary>https://git-scm.com/docs/gitattributes: info/attributes, then the file's folder and those above it; the last match per attribute.</summary>
     public GitStorageRules StorageOf(string file)
     {
+        file = Paths.PathIdentity.Composed(file);
         List<AttributeLine> info = Attributes("\0info", Path.Join(_repository.CommonDirectory, "info", "attributes"));
         var levels = new List<(string Folder, List<AttributeLine> Lines)>();
         for (string folder = GitIndex.FolderOf(file); ; folder = GitIndex.FolderOf(folder))

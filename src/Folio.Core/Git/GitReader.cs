@@ -600,6 +600,7 @@ public sealed class GitReader
             var rules = new GitPathRules(reader.Repository, options.UserExcludesFile());
             long budget = options.MaxScanCompareBytes;
             int entries = 0;
+            var removed = new HashSet<string>(staged.Removed.Keys, PathIdentity.Comparer);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var closed = new List<string>();
             var pending = new Stack<string>();
@@ -662,7 +663,7 @@ public sealed class GitReader
                         }
                         else
                         {
-                            _changed[path] = new GitFileStatus(GitFileState.Untracked) { IsNew = !staged.Removed.ContainsKey(path) };
+                            _changed[path] = new GitFileStatus(GitFileState.Untracked) { IsNew = !removed.Contains(path) };
                         }
 
                         continue;
@@ -674,10 +675,8 @@ public sealed class GitReader
                 }
             }
 
-            (int first, int count) = index.Ranges.GetValueOrDefault(start);
-            for (int i = first; i < first + count; i++)
+            foreach (GitIndexEntry entry in index.EntriesBelow(start))
             {
-                GitIndexEntry entry = index.Entries[i];
                 if (!seen.Contains(entry.Path) && !closed.Exists(c => IsBelow(entry.Path, c)))
                 {
                     Note(entry.Path, StatusOf(index, entry, staged, null, rules, ref budget));

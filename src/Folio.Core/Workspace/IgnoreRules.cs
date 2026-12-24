@@ -61,7 +61,7 @@ public sealed class IgnoreRules
             return false;
         }
 
-        string path = relativePath.Replace('\\', '/').Trim('/');
+        string path = PathIdentity.Composed(relativePath.Replace('\\', '/').Trim('/'));
         if (path.Length == 0)
         {
             return false;

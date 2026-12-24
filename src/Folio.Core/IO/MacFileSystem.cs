@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Folio.Core.Paths;
 
 namespace Folio.Core.IO;
 
@@ -159,8 +160,8 @@ internal static partial class MacFileSystem
     /// </summary>
     internal static void RenameOverPlaceholder(string source, string target, bool isDirectory)
     {
-        bool caseOnly = string.Equals(source, target, StringComparison.OrdinalIgnoreCase) && Exists(target) && GetIdentity(source) == GetIdentity(target);
-        if (!caseOnly)
+        bool sameName = PathIdentity.Equals(source, target) && Exists(target) && GetIdentity(source) == GetIdentity(target);
+        if (!sameName)
         {
             if (isDirectory)
             {
@@ -182,7 +183,7 @@ internal static partial class MacFileSystem
         }
 
         int errno = Marshal.GetLastPInvokeError();
-        if (!caseOnly)
+        if (!sameName)
         {
             RemovePlaceholder(target, isDirectory);
         }

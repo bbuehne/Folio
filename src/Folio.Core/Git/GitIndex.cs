@@ -67,7 +67,7 @@ internal sealed class GitIndex
     /// <summary>Folders ("" is the top) whose entries are exactly a tree Git has already written.</summary>
     public Dictionary<string, GitId> Trees { get; }
 
-    /// <summary>The entries at and below a folder.</summary>
+    /// <summary>The entries at and below a folder, by its path as Git writes it.</summary>
     public Dictionary<string, (int Start, int Count)> Ranges { get; }
 
     public DateTime WrittenUtc { get; }
@@ -81,6 +81,12 @@ internal sealed class GitIndex
         int slash = path.LastIndexOf('/');
         return slash < 0 ? string.Empty : path[..slash];
     }
+
+    /// <summary>The entries at and below a folder, by its path as the disk writes it (by the platform's rule).</summary>
+    public IEnumerable<GitIndexEntry> EntriesBelow(string folder) =>
+        folder.Length == 0
+            ? Entries
+            : Ranges.Where(r => PathIdentity.Equals(r.Key, folder)).SelectMany(r => Entries.Skip(r.Value.Start).Take(r.Value.Count));
 
     /// <summary>The position of a path as Git writes it, or -1.</summary>
     public int FindExact(string path) => _exact.TryGetValue(path, out int i) ? i : -1;

@@ -79,6 +79,19 @@ public sealed class HistoryUserExclusionsTests : IDisposable
         Assert.Null(HistoryExclusions.Match(@"C:\work\plan.secret", []));
     }
 
+    [Theory]
+    [InlineData("journal priv\u00e9.md", "journal prive\u0301.md")]
+    [InlineData("journal prive\u0301.md", "journal priv\u00e9.md")]
+    [InlineData("*priv\u00e9*", "Journal PRIVE\u0301.md")]
+    [InlineData("priv?.md", "prive\u0301.md")]
+    [InlineData("prive*", "prive\u0301.md")] // as the disk spells it: when in doubt a file stays out
+    public void A_user_pattern_matches_a_name_with_accents_however_either_spells_them(string pattern, string name)
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        Assert.True(HistoryExclusions.IsExcluded("/work/" + name, [pattern]));
+        Assert.False(HistoryExclusions.IsExcluded("/work/other.md", [pattern]));
+    }
+
     [Fact]
     public void The_built_in_list_still_applies_and_wins_the_label()
     {

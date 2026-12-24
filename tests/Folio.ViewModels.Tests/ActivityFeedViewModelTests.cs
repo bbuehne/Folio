@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.ViewModels.Activity;
 using Xunit;
@@ -319,6 +320,19 @@ public sealed class ActivityFeedViewModelTests : IDisposable
 
         _feed.FilterText = string.Empty;
         Assert.Equal(["docs/new.md", "docs/api.md", "notes.txt", "docs/guide.md"], Shown());
+    }
+
+    [Fact]
+    public void The_name_filter_finds_a_name_with_accents_however_the_disk_spells_it()
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        Write("cafe\u0301.md");
+        Write("other.md");
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        _feed.FilterText = "caf\u00e9";
+
+        Assert.Single(_feed.Rows);
     }
 
     // ---- sources --------------------------------------------------------------------------------------------------------

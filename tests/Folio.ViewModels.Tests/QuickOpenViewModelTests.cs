@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Commands;
@@ -82,6 +83,24 @@ public sealed class QuickOpenViewModelTests : IDisposable
         Assert.Empty(model.Items);
         Assert.Null(model.SelectedItem);
         Assert.Equal("No matching files", model.StatusText);
+    }
+
+    [Theory]
+    [InlineData("caf\u00e9")]
+    [InlineData("cafe\u0301")]
+    public async Task A_name_with_accents_is_found_and_marked_however_it_is_typed(string query)
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        string onDisk = Write("re\u0301sume\u0301s/cafe\u0301.md");
+        (QuickOpenViewModel model, _) = await CreateAsync();
+
+        model.Query = query;
+        await model.WhenIdleAsync(Ct);
+
+        QuickOpenItem item = Assert.Single(model.Items);
+        Assert.Equal([new TextSegment("caf\u00e9", true), new TextSegment(".md", false)], item.NameSegments);
+        Assert.Equal("r\u00e9sum\u00e9s", item.Directory);
+        Assert.Equal(onDisk, item.FullPath); // the path itself stays as the disk spells it
     }
 
     [Fact]

@@ -44,6 +44,11 @@ public static class PathIdentity
     /// <summary>The string comparer of the platform's rule (for dictionaries and sets keyed by path).</summary>
     public static StringComparer Comparer => ComparerFor(PlatformCase);
 
+    /// <summary>For names of files and folders that somebody typed, as in a setting: letter case matters nowhere, and on macOS and iOS neither
+    /// does the Unicode form.</summary>
+    public static StringComparer TypedNameComparer =>
+        PlatformCase == PathCase.InsensitiveAnyForm ? AnyFormComparer.Instance : StringComparer.OrdinalIgnoreCase;
+
     /// <summary>The string comparer of <paramref name="rule"/>.</summary>
     public static StringComparer ComparerFor(PathCase rule) => rule switch
     {
@@ -132,8 +137,24 @@ public static class PathIdentity
         };
     }
 
-    // The NFD form. Text that is not valid Unicode has none (half a surrogate pair, which APFS refuses in a name) and stays as it is.
-    private static string Decompose(string path)
+    /// <summary>
+    /// <paramref name="text"/> with every accented letter as one character (NFC) on macOS and iOS, where the disk may spell a name
+    /// either way; elsewhere as given. For matching a name with a pattern or with what somebody typed, never for opening a file. It is also
+    /// how git reads a name from the disk there (<c>core.precomposeunicode</c>); git takes a pattern as it is written.
+    /// </summary>
+    public static string Composed(string text) => Composed(text, PlatformCase);
+
+    /// <summary><see cref="Composed(string)"/> by <paramref name="rule"/>.</summary>
+    public static string Composed(string text, PathCase rule)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return rule == PathCase.InsensitiveAnyForm ? InForm(text, NormalizationForm.FormC) : text;
+    }
+
+    private static string Decompose(string path) => InForm(path, NormalizationForm.FormD);
+
+    // Text that is not valid Unicode has no such form (half a surrogate pair, which APFS refuses in a name) and stays as it is.
+    private static string InForm(string path, NormalizationForm form)
     {
         if (Ascii.IsValid(path))
         {
@@ -142,7 +163,7 @@ public static class PathIdentity
 
         try
         {
-            return path.Normalize(NormalizationForm.FormD);
+            return path.Normalize(form);
         }
         catch (ArgumentException)
         {

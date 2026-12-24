@@ -1,4 +1,5 @@
 using Folio.Core.Ipc;
+using Folio.Core.Paths;
 
 namespace Folio.Core.OpenRequests;
 
@@ -47,12 +48,12 @@ public sealed class ProjectFileCheck(IProjectDisk disk, Func<string, bool> isSec
         }
 
         if (Follow(Path.Join(project.Path, request.RelativePath.Replace('/', Path.DirectorySeparatorChar))) is not { IsFolder: false } file
-            || !file.Path.StartsWith(project.Path + Path.DirectorySeparatorChar, PathComparison))
+            || PathIdentity.Below(file.Path, project.Path) is not { } below)
         {
             return null;
         }
 
-        string[] names = file.Path[(project.Path.Length + 1)..].Split(Path.DirectorySeparatorChar);
+        string[] names = below.Split(Path.DirectorySeparatorChar);
         if (names.Any(name => ProjectMarks.Contains(name, StringComparer.OrdinalIgnoreCase)))
         {
             return null;
@@ -63,18 +64,15 @@ public sealed class ProjectFileCheck(IProjectDisk disk, Func<string, bool> isSec
         return !isSecret(names[^1]) && !isSecret(asked) ? new ProjectFile(project.Path, file.Path) : null;
     }
 
-    private static StringComparison PathComparison =>
-        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-
     private bool IsProjectFolder(string folder)
     {
-        if (string.Equals(folder, Path.GetPathRoot(folder), PathComparison))
+        if (PathIdentity.Equals(folder, Path.GetPathRoot(folder)))
         {
             return false;
         }
 
         if (disk.UserProfile is { Length: > 0 } profile
-            && (Path.TrimEndingDirectorySeparator(profile) + Path.DirectorySeparatorChar).StartsWith(folder + Path.DirectorySeparatorChar, PathComparison))
+            && PathIdentity.IsSameOrBelow(Path.TrimEndingDirectorySeparator(profile), folder))
         {
             return false;
         }

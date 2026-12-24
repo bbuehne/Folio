@@ -7,6 +7,33 @@ namespace Folio.Core.Tests.Settings;
 
 public sealed class SettingsStoreTests
 {
+    /// <summary>folio-ij6: a virus scanner opens a file just saved, for a moment and without sharing it. The next change must not be refused.</summary>
+    [Fact]
+    public void A_settings_file_that_another_program_holds_for_a_moment_is_tried_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses a file that another program has open.");
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "theme": "light" }""");
+        FileStream? held = null;
+        int waits = 0;
+        using var store = new SettingsStore(dir.Paths, new SettingsStoreOptions
+        {
+            TransientPause = _ =>
+            {
+                waits++;
+                held?.Dispose();
+            },
+        });
+
+        held = new FileStream(dir.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        SettingsUpdateResult result = store.Update(s => s with { Theme = ThemeMode.Dark });
+        held.Dispose();
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(1, waits);
+        Assert.Contains("dark", File.ReadAllText(dir.SettingsFile), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NoFile_GivesDocumentedDefaults_AndCreatesNothing()
     {

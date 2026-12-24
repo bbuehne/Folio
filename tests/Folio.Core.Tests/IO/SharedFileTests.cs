@@ -7,6 +7,32 @@ namespace Folio.Core.Tests.IO;
 public sealed class SharedFileTests
 {
     [Fact]
+    public void A_limited_read_is_tried_again_while_another_program_holds_the_file_for_a_moment()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses a file that another program has open.");
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "abcdef");
+            using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            int waits = 0;
+
+            byte[] bytes = SharedFile.ReadUpToRetrying(path, 4, _ =>
+            {
+                waits++;
+                held.Dispose();
+            });
+
+            Assert.Equal("abcd"u8.ToArray(), bytes);
+            Assert.Equal(1, waits);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ReadAllBytes_ReturnsContent_AndHoldsNoHandle()
     {
         using var temp = new TempDirectory();

@@ -19,7 +19,7 @@ public sealed class FileSecretStore(string folder, Func<byte[], byte[]> protect,
         try
         {
             string path = PathOf(name);
-            return File.Exists(path) ? unprotect(SharedFile.ReadUpTo(path, MaxBytes)) : null;
+            return File.Exists(path) ? unprotect(SharedFile.ReadUpToRetrying(path, MaxBytes)) : null;
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {

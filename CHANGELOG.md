@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- A changed setting is no longer refused when another program, such as a virus scanner, holds the settings file for a moment. The same goes for reading the answers kept by the Inbox, a stored key and the copy for undoing Replace in Files. (folio-ij6)
+
 ## [0.13.2] - 2026-12-24
 
 ### Fixed

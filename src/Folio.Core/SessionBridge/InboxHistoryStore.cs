@@ -322,7 +322,7 @@ public sealed class InboxHistoryStore
         }
 
         // One byte more than the cap shows that the cap is exceeded (SharedFile: read with sharing, closed at once, ADR 0832).
-        byte[] bytes = SharedFile.ReadUpTo(FilePath, MaxFileBytes + 1);
+        byte[] bytes = SharedFile.ReadUpToRetrying(FilePath, MaxFileBytes + 1);
         if (bytes.Length <= MaxFileBytes && Parse(bytes) is { } parsed)
         {
             return [.. parsed];

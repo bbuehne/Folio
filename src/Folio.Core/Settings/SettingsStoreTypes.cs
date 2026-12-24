@@ -64,4 +64,7 @@ public sealed class SettingsStoreOptions
     /// When null the exception is rethrown on that thread (it is not swallowed).
     /// </summary>
     public Action<Exception>? SubscriberFailed { get; init; }
+
+    /// <summary>Waits between attempts to read a file another program holds; <see cref="Thread.Sleep(TimeSpan)"/> when null (tests).</summary>
+    internal Action<TimeSpan>? TransientPause { get; init; }
 }

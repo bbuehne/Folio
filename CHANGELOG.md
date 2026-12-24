@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-24
+
 ### Fixed
 - A changed setting is no longer refused when another program, such as a virus scanner, holds the settings file for a moment. The same goes for reading the answers kept by the Inbox, a stored key and the copy for undoing Replace in Files. (folio-ij6)
 
@@ -399,6 +401,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.3]: https://github.com/bbuehne/Folio/releases/tag/v0.13.3
 [0.13.2]: https://github.com/bbuehne/Folio/releases/tag/v0.13.2
 [0.13.1]: https://github.com/bbuehne/Folio/releases/tag/v0.13.1
 [0.13.0]: https://github.com/bbuehne/Folio/releases/tag/v0.13.0

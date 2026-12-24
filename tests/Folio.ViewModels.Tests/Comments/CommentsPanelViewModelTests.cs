@@ -9,6 +9,7 @@ using Folio.ViewModels.Editor;
 using Folio.ViewModels.Focus;
 using Folio.ViewModels.History;
 using Folio.ViewModels.Shell;
+using Folio.ViewModels.Tests.Editor;
 using Xunit;
 using DocTextEdit = Folio.Core.Documents.TextEdit;
 
@@ -20,6 +21,8 @@ public sealed class CommentsPanelViewModelTests : IDisposable
     private const string Text = "# Title\n\nThe quick brown fox jumps over the lazy dog.\n\nA second paragraph is here.\n\nA third one closes the document.\n";
     private static readonly CommentAuthor Agent = new(CommentAuthorKind.Agent, "Claude");
 
+    /// <summary>The panel's model belongs to one thread, as in the app. Without this, a pass could end on a pool thread in the middle of a call.</summary>
+    private readonly TestUiThread _ui = new();
     private readonly TestApp _t = new();
     private readonly FakeTimeProvider _time = new();
     private readonly CommentStore _store;
@@ -32,7 +35,11 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
     private static CancellationToken Ct => TestToken.Ct;
 
-    public void Dispose() => _t.Dispose();
+    public void Dispose()
+    {
+        _t.Dispose();
+        _ui.Dispose();
+    }
 
     private async Task<(DocumentTabViewModel Tab, FakePage Page)> OpenAsync(string name = "a.md", string text = Text)
     {
@@ -91,7 +98,7 @@ public sealed class CommentsPanelViewModelTests : IDisposable
     // ---- the list ----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Open_comments_come_in_document_order_and_resolved_ones_in_their_own_part()
+    public Task Open_comments_come_in_document_order_and_resolved_ones_in_their_own_part() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment third = await SeedAsync(path, "third one", "On the third");
@@ -114,10 +121,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.False(panel.Resolved[0].CanResolve);
         Assert.Equal(new HashSet<string> { first.Id, third.Id }, page.Marks.Select(m => m.Id).ToHashSet()); // resolved comments have no marks
         Assert.Empty(tab.CommentNoticeText); // what was there at open is no news
-    }
+    });
 
     [Fact]
-    public async Task The_state_is_in_words_and_a_lost_comment_keeps_its_quote_but_has_no_go_to()
+    public Task The_state_is_in_words_and_a_lost_comment_keeps_its_quote_but_has_no_go_to() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "The quick brown fox jumps over the lazy dog.", "Too well known");
@@ -136,10 +143,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal("Passage not found", lost.StateText);
         Assert.False(lost.GoToCommand.CanExecute(null));
         Assert.Equal("A second paragraph is here.", lost.Quote);
-    }
+    });
 
     [Fact]
-    public async Task Go_to_reveals_the_passage_where_it_is_now()
+    public Task Go_to_reveals_the_passage_where_it_is_now() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "x");
@@ -150,10 +157,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
         Assert.Equal(4, tab.PendingRevealLine);
         Assert.Equal(11, tab.PendingRevealColumn);
-    }
+    });
 
     [Fact]
-    public async Task Agent_text_and_names_are_shown_as_they_are_and_as_a_claim()
+    public Task Agent_text_and_names_are_shown_as_they_are_and_as_a_claim() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment comment = await SeedAsync(path, "brown fox", "x");
@@ -164,12 +171,12 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal("Agent (Claude)", reply.AuthorText);
         Assert.Equal("See [this](https://example.com) **now**", reply.Text);
         Assert.Contains(", 1 reply", tab.Comments.Open[0].AccessibleName, StringComparison.Ordinal);
-    }
+    });
 
     // ---- a new comment -----------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Add_comment_opens_the_panel_with_the_passage_and_saving_shows_the_comment()
+    public Task Add_comment_opens_the_panel_with_the_passage_and_saving_shows_the_comment() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, FakePage page) = await OpenAsync();
         WindowViewModel window = _t.App.MostRecentWindow!;
@@ -199,10 +206,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal([row.Id], page.Marks.Select(m => m.Id));
         Assert.False(tab.IsDirty);
         Assert.Equal(Text, File.ReadAllText(tab.FilePath!));
-    }
+    });
 
     [Fact]
-    public async Task The_anchor_is_made_from_the_text_the_page_answered_for()
+    public Task The_anchor_is_made_from_the_text_the_page_answered_for() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, FakePage page) = await OpenAsync();
         TextDocument asked = tab.Document;
@@ -212,10 +219,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         await tab.Comments.StartDraftAsync();
 
         Assert.Equal("brown fox", tab.Comments.DraftQuote);
-    }
+    });
 
     [Fact]
-    public async Task What_is_being_written_survives_a_tab_switch_a_store_change_and_a_second_add_comment()
+    public Task What_is_being_written_survives_a_tab_switch_a_store_change_and_a_second_add_comment() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment comment = await SeedAsync(path, "third one", "x");
@@ -242,10 +249,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal("half a reply", row.ReplyText);
         Assert.True(row.IsReplying);
         Assert.Single(row.Replies);
-    }
+    });
 
     [Fact]
-    public async Task A_write_that_fails_says_why_and_keeps_the_text()
+    public Task A_write_that_fails_says_why_and_keeps_the_text() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "third one", "x");
@@ -274,7 +281,7 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         await tab.Comments.SaveDraftCommand.ExecuteAsync(null);
         Assert.Empty(tab.Comments.DraftError);
         Assert.Equal(2, tab.Comments.Open.Count);
-    }
+    });
 
     [Theory]
     [InlineData(CommentStatus.NotFound)]
@@ -288,7 +295,7 @@ public sealed class CommentsPanelViewModelTests : IDisposable
     public void Every_failure_has_its_words(CommentStatus status) => Assert.EndsWith(".", CommentsText.Explain(status, null), StringComparison.Ordinal);
 
     [Fact]
-    public async Task An_untitled_document_and_a_secret_file_take_no_comment_and_say_why()
+    public Task An_untitled_document_and_a_secret_file_take_no_comment_and_say_why() => _ui.RunAsync(async () =>
     {
         WindowViewModel window = _t.App.NewWindow();
         await _t.App.Commands.ExecuteAsync(CommandIds.FileNew, cancellationToken: Ct);
@@ -303,10 +310,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal(CommentStore.WhyExcluded(secret.FilePath, []), secret.CommentNoticeText);
         Assert.NotEmpty(secret.CommentNoticeText);
         Assert.False(secret.Comments.IsComposing);
-    }
+    });
 
     [Fact]
-    public async Task Without_a_passage_the_status_bar_says_why_and_the_next_edit_clears_it()
+    public Task Without_a_passage_the_status_bar_says_why_and_the_next_edit_clears_it() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, FakePage page) = await OpenAsync();
         page.Answer = () => new CommentPassage(CommentPassageStatus.NoSelection, EditPane.Preview);
@@ -317,12 +324,12 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.False(_t.App.MostRecentWindow!.IsCommentsPanelOpen);
         SetText(tab, Text + "x");
         Assert.Empty(tab.CommentNoticeText);
-    }
+    });
 
     // ---- actions -----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Resolve_and_reopen_move_the_same_row_and_the_keyboard_goes_to_the_next_comment()
+    public Task Resolve_and_reopen_move_the_same_row_and_the_keyboard_goes_to_the_next_comment() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -347,10 +354,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Same(one, Assert.Single(panel.Open));
         Assert.Same(one, focus!.Item);
         Assert.True((await _store.ListAsync(path, Ct)).Comments.Single(c => c.Id == one.Id).IsOpen);
-    }
+    });
 
     [Fact]
-    public async Task Delete_asks_first_and_then_goes_to_the_next_comment_else_the_one_before()
+    public Task Delete_asks_first_and_then_goes_to_the_next_comment_else_the_one_before() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -371,10 +378,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Same(one, Assert.Single(tab.Comments.Open));
         Assert.Same(one, focus!.Item);
         Assert.Single((await _store.ListAsync(path, Ct)).Comments);
-    }
+    });
 
     [Fact]
-    public async Task A_reply_is_saved_as_yours_and_closes_its_box()
+    public Task A_reply_is_saved_as_yours_and_closes_its_box() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -389,10 +396,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.False(row.IsReplying);
         Assert.Empty(row.ReplyText);
         Assert.Empty(tab.CommentNoticeText); // your own reply is no news
-    }
+    });
 
     [Fact]
-    public async Task A_comment_deleted_elsewhere_stays_while_a_reply_to_it_is_being_written()
+    public Task A_comment_deleted_elsewhere_stays_while_a_reply_to_it_is_being_written() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment comment = await SeedAsync(path, "brown fox", "one");
@@ -414,12 +421,12 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
         row.CancelReplyCommand.Execute(null);
         Assert.Empty(tab.Comments.Open);
-    }
+    });
 
     // ---- following the store -----------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task An_agents_reply_is_announced_and_nothing_takes_the_keyboard()
+    public Task An_agents_reply_is_announced_and_nothing_takes_the_keyboard() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment comment = await SeedAsync(path, "brown fox", "Which fox?");
@@ -439,10 +446,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.NotEmpty(tab.CommentNoticeText); // it stays until the person looks at the comments
         _t.App.MostRecentWindow!.ToggleCommentsPanel();
         Assert.Empty(tab.CommentNoticeText);
-    }
+    });
 
     [Fact]
-    public async Task Several_store_events_are_one_read_and_an_unchanged_revision_changes_nothing()
+    public Task Several_store_events_are_one_read_and_an_unchanged_revision_changes_nothing() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -462,10 +469,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         await tab.Comments.WhenIdleAsync();
         Assert.Equal(0, refreshed);
         Assert.Equal(sent, page.Sends);
-    }
+    });
 
     [Fact]
-    public async Task A_change_of_another_files_comments_or_of_another_folder_is_ignored()
+    public Task A_change_of_another_files_comments_or_of_another_folder_is_ignored() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, _) = await OpenAsync();
         string other = Path.Combine(_store.RootDirectory, "other.json");
@@ -473,10 +480,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.False(_t.App.Comments!.OnFolderChange(new FolderEntryChange(_time.GetUtcNow(), _t.Temp.Path, other, FolderEntryChangeKind.Changed, false, ChildrenOnly: true)));
         Assert.Equal(0, _time.ActiveTimers);
         Assert.Empty(tab.Comments.Open);
-    }
+    });
 
     [Fact]
-    public async Task A_rename_onto_the_file_counts_as_a_change_of_it()
+    public Task A_rename_onto_the_file_counts_as_a_change_of_it() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, _) = await OpenAsync();
         await SeedAsync(tab.FilePath!, "brown fox", "from elsewhere");
@@ -485,10 +492,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         _time.Advance(CommentsPanelViewModel.StoreDelay);
         await tab.Comments.WhenIdleAsync();
         Assert.Single(tab.Comments.Open);
-    }
+    });
 
     [Fact]
-    public async Task Comments_that_cannot_be_read_leave_a_note_and_the_rows_stay()
+    public Task Comments_that_cannot_be_read_leave_a_note_and_the_rows_stay() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -499,10 +506,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
         Assert.NotEmpty(tab.Comments.NoteText);
         Assert.Single(tab.Comments.Open);
-    }
+    });
 
     [Fact]
-    public async Task Deleting_all_comments_empties_open_tabs_and_their_marks()
+    public Task Deleting_all_comments_empties_open_tabs_and_their_marks() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -515,12 +522,12 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Equal(1, result.FilesDeleted);
         Assert.Empty(tab.Comments.Open);
         Assert.Empty(page.Marks);
-    }
+    });
 
     // ---- stored places -----------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Stored_places_follow_saved_text_and_never_unsaved_edits()
+    public Task Stored_places_follow_saved_text_and_never_unsaved_edits() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -536,10 +543,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         _time.Advance(CommentsPanelViewModel.EditDelay);
         await tab.Comments.WhenIdleAsync();
         Assert.Equal(4, (await _store.ListAsync(path, Ct)).Comments[0].Anchor.StartLine);
-    }
+    });
 
     [Fact]
-    public async Task A_tab_that_starts_with_unsaved_text_does_not_store_places_from_it()
+    public Task A_tab_that_starts_with_unsaved_text_does_not_store_places_from_it() => _ui.RunAsync(async () =>
     {
         // A tab restored with unsaved changes (hot exit) has text that is not the file's when the comments are attached.
         string path = _t.Temp.Write("a.md", Text);
@@ -554,10 +561,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
         Assert.Equal("Line 4", tab.Comments.Open[0].StateText);
         Assert.Equal(3, (await _store.ListAsync(path, Ct)).Comments[0].Anchor.StartLine);
-    }
+    });
 
     [Fact]
-    public async Task Save_as_leaves_the_comments_with_the_old_file_and_keeps_what_is_being_written()
+    public Task Save_as_leaves_the_comments_with_the_old_file_and_keeps_what_is_being_written() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -575,12 +582,12 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.Empty(page.Marks);
         Assert.Equal("draft", tab.Comments.DraftText);
         Assert.Single((await _store.ListAsync(path, Ct)).Comments);
-    }
+    });
 
     // ---- marks, window, commands -------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task A_page_that_comes_later_gets_the_marks()
+    public Task A_page_that_comes_later_gets_the_marks() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment comment = await SeedAsync(path, "brown fox", "one");
@@ -592,10 +599,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         await tab.Comments.WhenIdleAsync();
 
         Assert.Equal([comment.Id], second.Marks.Select(m => m.Id));
-    }
+    });
 
     [Fact]
-    public async Task An_activated_mark_opens_the_panel_at_its_comment()
+    public Task An_activated_mark_opens_the_panel_at_its_comment() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         await SeedAsync(path, "brown fox", "one");
@@ -610,10 +617,10 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         Assert.True(openThen);
         Assert.Equal(two.Id, focus!.Item!.Id);
         Assert.True(focus.Enters);
-    }
+    });
 
     [Fact]
-    public async Task The_panel_belongs_to_the_window_and_is_a_focus_region_between_history_and_activity()
+    public Task The_panel_belongs_to_the_window_and_is_a_focus_region_between_history_and_activity() => _ui.RunAsync(async () =>
     {
         await OpenAsync();
         WindowViewModel window = _t.App.MostRecentWindow!;
@@ -626,7 +633,7 @@ public sealed class CommentsPanelViewModelTests : IDisposable
 
         await _t.App.Commands.ExecuteAsync(CommandIds.ViewComments, cancellationToken: Ct);
         Assert.False(window.IsCommentsPanelOpen);
-    }
+    });
 
     [Fact]
     public void Add_comment_has_a_shortcut_of_its_own_and_the_page_may_invoke_it()
@@ -639,7 +646,7 @@ public sealed class CommentsPanelViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Copy_open_comments_writes_plain_text_with_the_places_and_replies()
+    public Task Copy_open_comments_writes_plain_text_with_the_places_and_replies() => _ui.RunAsync(async () =>
     {
         string path = _t.Temp.Write("a.md", Text);
         ReviewComment one = await SeedAsync(path, "brown fox", "Which fox?\nTell me.");
@@ -661,16 +668,16 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         _t.Clipboard.TextWriteFailure = new IOException("held");
         await _t.App.Commands.ExecuteAsync(CommandIds.EditCopyOpenComments, cancellationToken: Ct);
         Assert.Contains("Nothing was copied", tab.CommentNoticeText, StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
-    public async Task Without_open_comments_nothing_is_copied()
+    public Task Without_open_comments_nothing_is_copied() => _ui.RunAsync(async () =>
     {
         (DocumentTabViewModel tab, _) = await OpenAsync();
         await _t.App.Commands.ExecuteAsync(CommandIds.EditCopyOpenComments, cancellationToken: Ct);
         Assert.Null(_t.Clipboard.Text);
         Assert.Equal("This document has no open comments.", tab.CommentNoticeText);
-    }
+    });
 
     /// <summary>The editor page as the comments see it.</summary>
     private sealed class FakePage(DocumentTabViewModel tab) : IEditorPageLink

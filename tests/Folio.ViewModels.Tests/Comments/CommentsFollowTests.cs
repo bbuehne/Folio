@@ -4,6 +4,7 @@ using Folio.Core.Watching;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Settings;
+using Folio.ViewModels.Tests.Editor;
 using Xunit;
 
 namespace Folio.ViewModels.Tests.Comments;
@@ -11,17 +12,22 @@ namespace Folio.ViewModels.Tests.Comments;
 /// <summary>The comments folder followed through the app's change monitor, and Delete all comments in Settings (folio-d64.6.3).</summary>
 public sealed class CommentsFollowTests : IDisposable
 {
-    private readonly TestApp _t = new();
+    /// <summary>The monitor reports on its own threads; the models belong to one thread, as in the app.</summary>
+    private readonly TestUiThread _ui = new();
+    private readonly TestApp _t;
     private readonly SettingsHarness _settings = new();
+
+    public CommentsFollowTests() => _t = new TestApp(dispatcher: _ui);
 
     public void Dispose()
     {
         _t.Dispose();
         _settings.Dispose();
+        _ui.Dispose();
     }
 
     [Fact]
-    public async Task What_another_process_writes_appears_although_the_folder_did_not_exist()
+    public Task What_another_process_writes_appears_although_the_folder_did_not_exist() => _ui.RunAsync(async () =>
     {
         const string text = "one\ntwo\n";
         string path = _t.Temp.Write("a.md", text);
@@ -42,10 +48,10 @@ public sealed class CommentsFollowTests : IDisposable
         await Until(() => tab.CommentNoticeText.Length > 0, "the notice of the reply");
         await tab.Comments.WhenIdleAsync();
         Assert.Equal("Agent (Claude) replied to your comment \"hello\".", tab.CommentNoticeText);
-    }
+    });
 
     [Fact]
-    public async Task What_was_written_before_the_watch_had_its_first_listing_is_read_once_the_listing_is_done()
+    public Task What_was_written_before_the_watch_had_its_first_listing_is_read_once_the_listing_is_done() => _ui.RunAsync(async () =>
     {
         const string text = "one\ntwo\n";
         string path = _t.Temp.Write("a.md", text);
@@ -64,10 +70,10 @@ public sealed class CommentsFollowTests : IDisposable
 
         listed.SetResult();
         await Until(() => tab.Comments.Open.Count == 1, "the comment");
-    }
+    });
 
     [Fact]
-    public async Task On_a_tab_that_holds_updates_the_places_stay_with_the_shown_text()
+    public Task On_a_tab_that_holds_updates_the_places_stay_with_the_shown_text() => _ui.RunAsync(async () =>
     {
         const string text = "The first line opens the document.\nThe second line is the one to comment on.\nThe third line closes the document.\n";
         string path = _t.Temp.Write("a.md", text);
@@ -88,7 +94,7 @@ public sealed class CommentsFollowTests : IDisposable
 
         tab.SetHold(false);
         await Until(() => tab.Comments.Open.Single().StateText == "Line 3", "the place in the newest version");
-    }
+    });
 
     private static async Task Until(Func<bool> condition, string what)
     {
@@ -105,7 +111,7 @@ public sealed class CommentsFollowTests : IDisposable
     [InlineData(CommentStatus.Done, 1, "The comments of 1 file were deleted.")]
     [InlineData(CommentStatus.Done, 3, "The comments of 3 files were deleted.")]
     [InlineData(CommentStatus.Failed, 1, "why")]
-    public async Task Delete_all_comments_asks_says_what_goes_and_how_it_ended(CommentStatus status, int files, string expected)
+    public Task Delete_all_comments_asks_says_what_goes_and_how_it_ended(CommentStatus status, int files, string expected) => _ui.RunAsync(async () =>
     {
         int calls = 0;
         using var settings = new SettingsViewModel(_settings.Store, _t.Dispatcher, _t.Dialogs, services: new SettingsWindowServices
@@ -128,7 +134,7 @@ public sealed class CommentsFollowTests : IDisposable
         await settings.DeleteAllCommentsCommand.ExecuteAsync(null);
         Assert.Equal(1, calls);
         Assert.Equal(expected, settings.CommentsStatusText);
-    }
+    });
 
     [Fact]
     public void Without_comments_the_card_is_hidden()

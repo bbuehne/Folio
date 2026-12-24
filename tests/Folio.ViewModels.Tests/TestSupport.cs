@@ -301,13 +301,14 @@ internal static class TestToken
 /// <summary>A complete app view model wired to fakes and a temp data directory.</summary>
 internal sealed class TestApp : IDisposable
 {
-    public TestApp(Folio.ViewModels.Commands.ShortcutPlatform shortcuts = Folio.ViewModels.Commands.ShortcutPlatform.Windows)
+    /// <param name="dispatcher">Used by the app instead of <see cref="Dispatcher"/>: a real thread, for tests where work is reported from other threads.</param>
+    public TestApp(Folio.ViewModels.Commands.ShortcutPlatform shortcuts = Folio.ViewModels.Commands.ShortcutPlatform.Windows, IUiDispatcher? dispatcher = null)
     {
         Temp = new TempDir();
         string dataDir = Temp.File("appdata");
         AppPaths paths = AppPaths.Resolve(dataDir, _ => null, _ => dataDir);
         Recent = new RecentStore(paths, new RecentStoreOptions { PruneTimeout = TimeSpan.FromSeconds(5) });
-        App = new AppViewModel(Dialogs, Dispatcher, Clipboard, Theme, WindowManager, Recent, shortcuts);
+        App = new AppViewModel(Dialogs, dispatcher ?? Dispatcher, Clipboard, Theme, WindowManager, Recent, shortcuts);
     }
 
     public TempDir Temp { get; }

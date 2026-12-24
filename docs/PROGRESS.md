@@ -4308,5 +4308,7 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   proven: the test now says what the command answered.
 - After 0.13.2: the same short retry for the settings file, which is read again right before each write (folio-ij6), the Inbox history, stored
   keys and the copies of Replace in Files. Checked and fine already: unsaved text and the session at start, recent files, tab colours, comments.
+- CI has a second test job on a Mac for Core, ViewModels and the architecture rules (folio-kgc.11). A test that only fits Windows needs a skip
+  with its reason, or that job fails.
 - Not covered: SMB, NFS and Intel Macs.
 

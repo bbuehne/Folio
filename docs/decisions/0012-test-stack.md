@@ -57,7 +57,7 @@ Windows, their tests and the web suites are not run there.
 
 - A test that needs Windows is skipped elsewhere with `Assert.SkipUnless` and a reason; everything else has to pass on both.
 - A test of a write that fails uses `HeldFile`: a Mac replaces a file whoever has it open, so there the folder refuses instead.
-- Not verified: the job on GitHub's runner. Its test step was run on a Mac by hand.
+- First runs on GitHub's runner: 51535793679 and 51603608540, green, about 3 minutes.
 
 ## Alternatives considered
 

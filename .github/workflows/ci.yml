@@ -1,4 +1,4 @@
-# Folio CI (folio-53h.9). One job on windows-latest: Folio is a Windows-only WPF + WebView2 app, and the
+# Folio CI (folio-53h.9). The main job runs on windows-latest: Folio is a Windows-only WPF + WebView2 app, and the
 # .NET build runs the web build (src/Folio.Web) as part of Folio.App.Wpf, so one checkout, one set of
 # toolchains and one set of caches serve both halves. Every step that can fail is its own named step so a
 # red run says which stage broke (web checks, Playwright, build, unit tests, UI tests, tools). A second job, "macos", builds

@@ -53,6 +53,14 @@ internal static class SharedFile
         return bytes;
     }
 
+    /// <summary><see cref="ReadUpTo(string, long)"/>, retried as <see cref="ReadAllBytesRetrying"/> is.</summary>
+    public static byte[] ReadUpToRetrying(string path, long limit, Action<TimeSpan>? pause = null)
+    {
+        byte[] bytes = [];
+        AtomicFile.RetryTransient(() => bytes = ReadUpTo(path, limit), pause);
+        return bytes;
+    }
+
     /// <summary>
     /// Reads at most <paramref name="limit"/> bytes from the start of the file with <see cref="Sharing"/> and closes it before
     /// returning. Callers that refuse files above a size ask for one byte more than that size to see that it is exceeded.

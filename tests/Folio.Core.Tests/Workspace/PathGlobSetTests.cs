@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Workspace;
 using Xunit;
 
@@ -5,6 +6,17 @@ namespace Folio.Core.Tests.Workspace;
 
 public sealed class PathGlobSetTests
 {
+    [Theory]
+    [InlineData("caf\u00e9", "docs/cafe\u0301/a.md")]
+    [InlineData("cafe\u0301/*.md", "caf\u00e9/a.md")]
+    [InlineData("caf?.md", "cafe\u0301.md")]
+    [InlineData("*.{md,\u00e9}", "a.e\u0301")]
+    public void Names_with_accents_match_however_the_box_and_the_disk_spell_them(string text, string path)
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        Assert.True(PathGlobSet.Parse(text).MatchesPathOrAncestor(path));
+    }
+
     [Theory]
     [InlineData("*.md", "a.md", true)]
     [InlineData("*.md", "docs/deep/a.md", true)]

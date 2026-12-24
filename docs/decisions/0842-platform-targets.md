@@ -124,8 +124,17 @@ of names. As text the two differ, so one file could get two tabs, two histories 
   Core. A network volume may know only the other spelling, and one missed entrance would be a silent difference.)
 - Not followed: APFS also takes "ß" for "ss", "ﬁ" for "fi" and "ſ" for "s". Volumes that tell the forms apart (some network volumes) are compared
   by the same rule, as case-sensitive ones are.
-- Known gap: `GitIndex.Ranges` is looked up by the exact spelling. When a folder is NFD on disk and NFC in the git index, files deleted
-  from it may be missing from the git status of that folder.
+- The known gap of the git index is closed: the entries below a folder are found by the platform's rule (`GitIndex.EntriesBelow`), so files
+  deleted from a folder are told when the disk and the index spell the folder differently, in letter case too.
+- Matching a name with a pattern or with typed text composes the name (NFC, `PathIdentity.Composed`), on macOS and iOS only. Git does the same
+  with names it reads from the disk (`core.precomposeunicode`) and takes the patterns of `.gitignore` and `.gitattributes` as they are
+  written, so Folio leaves those as they are too. Folio's own patterns and typed text are composed as well: the local history exclusions, the
+  files to include and exclude in Find in Files, Quick Open and the filter of the activity feed. An exclusion is also tried as it is written,
+  so it never excludes less than before. Quick Open shows the composed name and opens the file by its own path.
+- The names of skipped folders (`search.excludedFolders`) are compared by `PathIdentity.TypedNameComparer`: without letter case on every
+  platform, as before, and on macOS and iOS in either form.
+- The name on disk (`NameOnDisk`) and the folders of open requests are compared by `PathIdentity`, and so is a rename to another
+  spelling of the same name on a volume without an exclusive rename.
 
 **Amendment 2026-12-23 (folio-kgc.9): words of the system, and names that only Windows refuses.**
 
@@ -134,5 +143,5 @@ of names. As text the two differ, so one file could get two tabs, two histories 
 - `"`, `<`, `>`, `|`, `*` and `?` are ordinary characters of a name on a Mac. The command line, the instance channel, relative links and
   the folder that serves a document's pictures refuse them on Windows only (`PathCharacters`); before, `Why?.md` could not be opened that
   way on a Mac. Control characters stay refused everywhere, and so does a colon in a relative link.
-- Open: whether a new file or a rename in the folder tree may use such a name on a Mac. `WorkspaceFileOperations.ValidateName` keeps the
-  Windows rules on every platform until the owner decides.
+- Decided by the owner 2026-12-24: a new file or a rename in the folder tree follows the Windows rules on every platform
+  (`WorkspaceFileOperations.ValidateName`), because folders are shared between systems. Existing files with such names open on a Mac.

@@ -475,11 +475,13 @@ public sealed class SettingsStore : IDisposable
 
     private sealed record FileRead(bool Exists, byte[] Bytes, string Hash);
 
-    private FileRead ReadFile()
+    /// <summary>Reads the file. By default it tries again for about 0.15 s while another program, such as a virus scanner looking at what was
+    /// just saved, holds it: a change of a setting must not be refused for that (folio-ij6).</summary>
+    private FileRead ReadFile(bool retry = true)
     {
         try
         {
-            byte[] bytes = SharedFile.ReadAllBytes(_filePath);
+            byte[] bytes = retry ? SharedFile.ReadAllBytesRetrying(_filePath, _options.TransientPause) : SharedFile.ReadAllBytes(_filePath);
             return new FileRead(true, bytes, ContentHash.Compute(bytes));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -494,7 +496,7 @@ public sealed class SettingsStore : IDisposable
         FileRead read;
         try
         {
-            read = ReadFile();
+            read = ReadFile(retry: force || _timer is null); // the timer comes back by itself, and nobody waits for the gate meanwhile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Tests.Documents;
 using Folio.Core.Workspace;
 using Xunit;
@@ -52,6 +53,23 @@ public sealed class WorkspaceFileEnumeratorTests
         List<string> files = List(temp.Path, new WorkspaceEnumerationOptions { ExcludedDirectoryNames = ["drafts"] });
 
         Assert.Equal(["node_modules/a.js"], files);
+    }
+
+    [Theory]
+    [InlineData("Priv\u00e9", "prive\u0301")]
+    [InlineData("Prive\u0301", "priv\u00e9")]
+    public void A_skipped_folder_with_accents_is_skipped_however_the_disk_spells_it(string setting, string onDisk)
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md");
+        Write(temp.Path, onDisk + "/b.md");
+        var lister = new WorkspaceTreeLister(temp.Path);
+
+        Assert.Equal(["a.md"], List(temp.Path, new WorkspaceEnumerationOptions { ExcludedDirectoryNames = [setting] }));
+        Assert.Equal(
+            ["a.md"],
+            lister.List(temp.Path, new WorkspaceTreeOptions { ShowIgnored = false, ExcludedDirectoryNames = [setting] }, TestContext.Current.CancellationToken).Select(e => e.Name));
     }
 
     [Fact]

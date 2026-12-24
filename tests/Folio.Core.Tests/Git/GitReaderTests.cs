@@ -1,6 +1,7 @@
 using Xunit;
 using System.Text;
 using Folio.Core.Git;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Tests.Git;
 
@@ -273,6 +274,70 @@ public sealed class GitReaderTests : IDisposable
         GitTreeSnapshot scan = _git.Reader().Scan(_git.P("in"), TestContext.Current.CancellationToken)!;
         Assert.Equal(["in/a.md"], scan.Changed.Keys);
         Assert.Null(scan.StatusOf(Path.Join(_git.Root, "elsewhere.md"), isFolder: false));
+    }
+
+    [Fact]
+    public void A_folder_whose_letter_case_changed_since_the_commit_still_tells_its_deleted_files()
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase != PathCase.Sensitive, "Where letter case matters it is another folder.");
+        _git.Init();
+        _git.Write("Docs/a.md", "x\n");
+        _git.Write("Docs/gone.md", "y\n");
+        _git.Commit();
+        File.Delete(_git.P("Docs/gone.md"));
+        Directory.Move(_git.P("Docs"), _git.P("moving"));
+        Directory.Move(_git.P("moving"), _git.P("docs"));
+        GitTreeSnapshot scan = _git.Reader().Scan(_git.P("docs"), TestContext.Current.CancellationToken)!;
+        Assert.Equal(["Docs/gone.md"], scan.Changed.Keys);
+        Assert.Equal(GitFileState.Deleted, scan.StatusOf(_git.P("docs/gone.md"), isFolder: false)!.State);
+    }
+
+    // git on a Mac composes the names it reads from the disk (core.precomposeunicode), so the index has "é" as one character and the disk
+    // may have it as two.
+    [Fact]
+    public void Names_with_accents_agree_with_git_however_the_disk_spells_them()
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        _git.Init();
+        foreach (string name in new[] { "clean.md", "changed.md", "gone.md", "untracked now.md" })
+        {
+            _git.Write("cafe\u0301/" + name, $"the text of {name}\n");
+        }
+
+        _git.Write(".gitignore", "caf\u00e9/not\u00e9s.md\nre\u0301sum\u00e9.md\n\u00fcber/\n*.\u00e9\n");
+        _git.Commit();
+        Assert.Contains("caf\u00e9/clean.md", _git.Git("ls-files", "-z"), StringComparison.Ordinal);
+        _git.Write("cafe\u0301/changed.md", "other\n");
+        _git.Write("cafe\u0301/new.md", "new\n");
+        _git.Write("r\u00e9sum\u00e9.md", "x\n"); // git does not compose a pattern, so the one above does not match it
+        File.Delete(_git.P("cafe\u0301/gone.md"));
+        _git.Git("rm", "-q", "--cached", "caf\u00e9/untracked now.md");
+        foreach (string ignored in new[] { "cafe\u0301/note\u0301s.md", "u\u0308ber/x.md", "a.e\u0301" })
+        {
+            _git.Write(ignored, "x\n");
+        }
+
+        GitReader reader = _git.Reader();
+        GitTreeSnapshot scan = Scan(reader);
+        static string Composed(string text) => text.Normalize(NormalizationForm.FormC);
+        static string Told(GitTreeSnapshot from, string below) => Lines(from.Changed
+            .Where(p => Composed(p.Key).StartsWith(below, StringComparison.Ordinal))
+            .ToDictionary(p => Composed(p.Key), p => Describe(p.Value)));
+        Assert.Equal(Lines(Expected(_git.Repo)), Told(scan, string.Empty));
+        foreach (string folder in new[] { "cafe\u0301", "caf\u00e9" })
+        {
+            GitTreeSnapshot below = reader.Scan(_git.P(folder), TestContext.Current.CancellationToken)!;
+            Assert.Equal(Told(scan, "caf\u00e9/"), Told(below, string.Empty));
+        }
+
+        Assert.False(scan.StatusOf(_git.P("caf\u00e9/untracked now.md"), isFolder: false)!.IsNew);
+        Assert.False(Status(reader, "cafe\u0301/untracked now.md")!.IsNew);
+        Assert.True(scan.StatusOf(_git.P("caf\u00e9/new.md"), isFolder: false)!.IsNew);
+        foreach (string ignored in new[] { "cafe\u0301/note\u0301s.md", "u\u0308ber/x.md", "a.e\u0301" })
+        {
+            Assert.Equal(GitFileState.Ignored, Status(reader, ignored)!.State);
+            Assert.Equal(GitFileState.Ignored, scan.StatusOf(_git.P(ignored), isFolder: false)!.State);
+        }
     }
 
     [Fact]

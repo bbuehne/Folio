@@ -96,6 +96,7 @@ dotnet test --solution Folio.slnx -c Debug --no-build # xUnit v3 on Microsoft.Te
 pnpm --dir src/Folio.Web install --frozen-lockfile
 pnpm --dir src/Folio.Web run ci          # typecheck + lint + Vitest + build
 pnpm --dir src/Folio.Web run test:e2e    # Playwright (msedge channel) against dist/; run after build
+FOLIO_E2E_PORT=$(qm ports claim e2e) pnpm --dir src/Folio.Web run test:e2e   # the same on the owner's PC (Bash): each checkout has its own port
 node --test "tools/**/*.test.mjs" "connectors/**/*.test.mjs"  # tools, release version, folio-link
 ```
 MTP fails a test run that discovers zero tests (exit 8): never add an empty test project, and never mask it with `--ignore-exit-code`.

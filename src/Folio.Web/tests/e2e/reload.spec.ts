@@ -191,9 +191,9 @@ test.describe('scroll and cursor stay put across a reload', () => {
     await emit(page, 'view.setMode', { docId: 'd1', mode: 'raw' });
     // Three lines are added above the viewport (paragraph 5 grows to four lines).
     await reload(page, [replaceLine(lineOf(5), paragraphLength(5), 'Paragraph 5 a.\nPara 5 b.\nPara 5 c.\nPara 5 d.')]);
-    const after = await viewState(page);
     // The same paragraph is still the first one in view, three lines further down, at the same pixel offset within the view.
-    expect(after.firstVisibleLine).toBe(before.firstLine + 3);
+    await expect.poll(async () => (await viewState(page)).firstVisibleLine).toBe(before.firstLine + 3);
+    const after = await viewState(page);
     expect(Math.abs(after.scrollTop - (before.scrollTop + 3 * LINE_HEIGHT))).toBeLessThanOrEqual(2);
     expect(after.cursor).toEqual({ line: lineOf(52) + 3, column: 1 });
     expect(await modelText(page)).toContain('Paragraph 52 text.');
@@ -208,6 +208,43 @@ test.describe('scroll and cursor stay put across a reload', () => {
     expect(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThanOrEqual(2);
     expect(after.cursor).toEqual({ line: lineOf(22), column: 1 });
   });
+});
+
+// Split view: the reader scrolled the preview, then the file was rewritten (folio-w6kt). The preview is the side that counts.
+test.describe('the preview keeps its place in Split view across a reload', () => {
+  /** Where paragraph `text` is, in pixels below the top of the preview pane. */
+  const offsetOf = (page: Page, text: string): Promise<number> =>
+    page.evaluate((wanted) => {
+      const pane = document.getElementById('folio-preview');
+      const p = [...document.querySelectorAll('#folio-preview .folio-markdown p')].find((e) => e.textContent === wanted);
+      return pane === null || p === undefined ? Number.NaN : p.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    }, text);
+
+  for (const [where, changed] of [['above', 5], ['below', 95]] as const) {
+    test(`a change ${where} the visible part`, async ({ page }) => {
+      await openEditorPage(page, { hello: FADE });
+      await open(page, docOpen(), 'split');
+      const pane = page.locator('#folio-preview');
+      const box = await pane.boundingBox();
+      if (box === null) throw new Error('no preview');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      // Not a whole number of paragraphs: the first one in view is cut off.
+      await page.mouse.wheel(0, 1613);
+      await expect.poll(() => pane.evaluate((e) => e.scrollTop)).toBe(1613);
+      await expect.poll(async () => (await viewState(page)).firstVisibleLine).toBeGreaterThan(lineOf(10));
+      const reading = await page.evaluate(() => {
+        const top = document.getElementById('folio-preview')?.getBoundingClientRect().top ?? 0;
+        return [...document.querySelectorAll('#folio-preview .folio-markdown p')].find((e) => e.getBoundingClientRect().bottom > top + 1)?.textContent ?? '';
+      });
+      const before = await offsetOf(page, reading);
+      await reload(page, [replaceLine(lineOf(changed), paragraphLength(changed), 'New one.\n\nNew two.\n\nNew three.\n\nNew four.')]);
+      await expect(pane.getByText('New four.')).toBeAttached();
+      await page.waitForTimeout(500); // a late sync would move it now
+      const after = await offsetOf(page, reading);
+      console.log(`[split place] ${where}: "${reading}" at ${String(before)} px, then ${String(after)} px`);
+      expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+    });
+  }
 });
 
 // Follow end (folio-a0n.3, ADR 0846): a growing log keeps its end in view while the reader is at the end, and keeps the reader's

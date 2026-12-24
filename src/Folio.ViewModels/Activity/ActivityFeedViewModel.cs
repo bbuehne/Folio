@@ -492,7 +492,7 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
     }
 
     private bool Matches(ActivityRowViewModel row) =>
-        _filterText.Length == 0 || row.RelativePath.Contains(_filterText.Trim(), StringComparison.OrdinalIgnoreCase);
+        _filterText.Length == 0 || PathIdentity.Composed(row.RelativePath).Contains(PathIdentity.Composed(_filterText.Trim()), StringComparison.OrdinalIgnoreCase);
 
     private void Clear()
     {

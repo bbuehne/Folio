@@ -869,6 +869,47 @@ public sealed class HistoryStoreTests : IDisposable
 
     // ---- helpers -----------------------------------------------------------------------------------------------------
 
+    /// <summary>folio-1s8x: a virus scanner opens a file just written, for a moment and without sharing it. A version must not be lost for it.</summary>
+    [Fact]
+    public async Task A_file_of_the_store_that_another_program_holds_for_a_moment_is_tried_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses a file that another program has open.");
+        string path = _temp.File("held.md");
+        HistoryStore store = Store();
+        HistoryRecordResult first = await Record(store, path, "one", time: Start);
+        int waits = 0;
+
+        async Task<T> WhileHeld<T>(string file, Func<Task<T>> action)
+        {
+            var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+            store.HeldPauseForTest = _ =>
+            {
+                waits++;
+                held.Dispose();
+            };
+            try
+            {
+                return await action();
+            }
+            finally
+            {
+                held.Dispose();
+                store.HeldPauseForTest = null;
+            }
+        }
+
+        HistoryRecordResult second = await WhileHeld(IndexOf(path), () => Record(store, path, "two", time: Start.AddMinutes(1)));
+        HistoryListResult list = await WhileHeld(IndexOf(path), () => store.ListAsync(path, Ct));
+        HistoryReadResult read = await WhileHeld(BlobOf(first.Entry!.Hash!), () => store.ReadAsync(first.Entry.Hash!, Ct));
+
+        Assert.Equal(HistoryRecordStatus.Stored, second.Status);
+        Assert.Null(list.Error);
+        Assert.Equal(2, list.Entries.Count);
+        Assert.Equal(HistoryReadStatus.Ok, read.Status);
+        Assert.Equal("one", Encoding.UTF8.GetString(read.Bytes!));
+        Assert.Equal(3, waits);
+    }
+
     private static async Task<string[]> Texts(HistoryStore store, string path)
     {
         HistoryListResult list = await store.ListAsync(path, Ct);

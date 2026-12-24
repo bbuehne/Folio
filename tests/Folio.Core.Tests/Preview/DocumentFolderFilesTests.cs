@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Preview;
 using Xunit;
 
@@ -35,6 +36,23 @@ public sealed class DocumentFolderFilesTests : IDisposable
     }
 
     private DocumentFileResult Get(string pathAndQuery) => DocumentFolderFiles.Resolve(_folder, _host, $"https://{_host}{pathAndQuery}");
+
+    // A Mac finds a name with an accent by either spelling, and the disk keeps the one it was made with.
+    [Theory]
+    [InlineData("cafe\u0301", "caf\u00e9")]
+    [InlineData("caf\u00e9", "cafe\u0301")]
+    public void A_picture_is_found_however_the_document_and_the_disk_spell_its_accents(string onDisk, string inDocument)
+    {
+        Assert.SkipUnless(PathIdentity.PlatformCase == PathCase.InsensitiveAnyForm, "Elsewhere the two spellings are two names.");
+        Directory.CreateDirectory(Path.Combine(_folder, onDisk));
+        File.WriteAllBytes(Path.Combine(_folder, onDisk, onDisk + ".png"), Png);
+        string name = Uri.EscapeDataString(inDocument);
+
+        DocumentFileResult result = Get($"/{name}/{name}.png");
+
+        Assert.Null(result.Reason);
+        Assert.Equal("image/png", result.ContentType);
+    }
 
     [Theory]
     [InlineData("/images/a.png", "image/png")]

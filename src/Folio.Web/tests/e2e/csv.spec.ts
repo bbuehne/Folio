@@ -233,7 +233,8 @@ test.describe('CSV table view', () => {
     const editorLine = (await lastViewState(page))?.firstVisibleLine ?? 0;
     const tableLine = await tableTopLine(page);
     console.log(`[csv sync] editor top line ${String(editorLine)} -> table top row line ${String(tableLine)}`);
-    expect(Math.abs(tableLine - editorLine)).toBeLessThanOrEqual(3);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await tableTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(3);
 
     await wheel(page, '#folio-preview', 20, 300);
     await page.waitForTimeout(500);
@@ -241,7 +242,8 @@ test.describe('CSV table view', () => {
     await expect.poll(async () => (await lastViewState(page))?.firstVisibleLine ?? 0, { timeout: 5000 }).toBeGreaterThan(editorLine + 20);
     const editorLine3 = (await lastViewState(page))?.firstVisibleLine ?? 0;
     console.log(`[csv sync] table top row line ${String(tableLine2)} -> editor top line ${String(editorLine3)}`);
-    expect(Math.abs(tableLine2 - editorLine3)).toBeLessThanOrEqual(3);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await tableTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(3);
 
     // Sorted rows are not in source order: scrolling the table no longer moves the editor.
     await page.locator('#folio-preview thead th button').nth(2).click();

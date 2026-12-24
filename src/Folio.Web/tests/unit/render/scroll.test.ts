@@ -153,6 +153,29 @@ describe('ScrollSync', () => {
     expect(sync.lastSource).toBe('editor');
   });
 
+  it('ignores a move that is reported while it is being made, as Monaco does', () => {
+    const { editor, preview, sync, run } = setup();
+    const set = editor.setScrollTop.bind(editor);
+    editor.setScrollTop = (top) => {
+      const reached = set(top);
+      sync.scrolled('editor');
+      return reached;
+    };
+    preview.top = 1500; // the user scrolled the preview to line 51
+    sync.scrolled('preview');
+    run();
+    expect(editor.sets).toEqual([1000]);
+    expect(preview.sets).toEqual([]); // the preview stays where the user put it
+    expect(sync.lastSource).toBe('preview'); // and keeps its place when the document is drawn again
+
+    // The user's next scroll of the editor counts.
+    editor.top = 2000;
+    sync.scrolled('editor');
+    run();
+    expect(preview.top).toBe(3000);
+    expect(sync.lastSource).toBe('editor');
+  });
+
   it('handles a user scroll of the other side during the echo window', () => {
     const { editor, preview, sync, run, clock } = setup();
     editor.top = 2000;

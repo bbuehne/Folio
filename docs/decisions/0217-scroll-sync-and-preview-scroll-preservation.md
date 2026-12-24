@@ -30,6 +30,8 @@ other side. Both ends are pinned (top to top, bottom to bottom) so short documen
 it causes, arriving within 150 ms at that position, is recognised as an echo and ignored. A user
 scroll during the window lands elsewhere and is handled. Sync runs only in Split mode; entering
 Split syncs from the side last scrolled.
+Amended 2026-12-24 (folio-w6kt): Monaco reports a scroll while the position is still being set, before it
+is recorded. An event of the side that is being set is therefore ignored too.
 
 **Preservation.** Before a patch the preview records an anchor: the first visible block element and
 the offset within it (or the top line if that node goes away). After the patch it restores that

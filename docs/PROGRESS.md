@@ -4295,5 +4295,18 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
 - Tests: `slicedRender.spec.ts` measures the wait of a queued task inside the page; the limit is unchanged (folio-3h5, still open for its
   earlier cause).
 - The same for an expanded folder that the tree's watch skips, such as `node_modules` (folio-xrtg).
+- Split view: a scroll that Folio makes in the editor no longer counts as the reader's. Monaco reports it while the position is still being
+  set, so the preview was moved again and the editor became the last scrolled side (folio-w6kt). The browser tests missed it: with a sync
+  that was 40 lines off from preview to editor they still passed; now they fail for both directions.
+- Browser tests: scroll sync and reload poll for the result with the same tolerances (folio-hjx2); the test server takes its port from
+  `FOLIO_E2E_PORT` (folio-l1gd).
+- Names of files are compared by the platform's rule in the remaining places: ignore rules, history exclusions, Quick Open, the activity
+  filter, file filters of the search and skipped folders (folio-kgc.19, ADR 0842). On Windows one thing changes: files deleted from a
+  folder whose letter case changed since the commit are told in the folder tree.
+- Local history tries again for about 0.15 s when another program holds its index or a stored version (folio-1s8x); before, a refused append
+  lost that version. Found after main's CI run 51529363604 failed once in ShowWhatChangedTests. That this was the cause is likely, not
+  proven: the test now says what the command answered.
+- After 0.13.2: the same short retry for the settings file, which is read again right before each write (folio-ij6), the Inbox history, stored
+  keys and the copies of Replace in Files. Checked and fine already: unsaved text and the session at start, recent files, tab colours, comments.
 - Not covered: SMB, NFS and Intel Macs.
 

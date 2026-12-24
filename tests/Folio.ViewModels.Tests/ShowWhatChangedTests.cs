@@ -89,7 +89,9 @@ public sealed class ShowWhatChangedTests : IDisposable
 
         await RunAsync();
 
-        (string text, string label) = Assert.Single(page.Comparisons);
+        // It failed once on CI without saying what the command had answered.
+        Assert.True(page.Comparisons.Count == 1, $"{page.Comparisons.Count} comparisons; the command says '{tab.WhatChangedText}'; {_recorder.Counts}");
+        (string text, string label) = page.Comparisons[0];
         Assert.Equal("two\n", text);
         Assert.StartsWith("Before the outside write at ", label, StringComparison.Ordinal);
         Assert.Empty(page.ReadOnlyDiffs);

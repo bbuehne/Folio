@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.History;
 
 /// <summary>What kind of secret a built-in exclusion pattern stands for (the group Settings lists it under).</summary>
@@ -110,7 +112,7 @@ public static class HistoryExclusions
         {
             foreach (string pattern in userPatterns)
             {
-                if (ValidatePattern(pattern) is null && GlobMatches(pattern, name))
+                if (ValidatePattern(pattern) is null && MatchesInAnyForm(pattern, name))
                 {
                     return new HistoryExclusionPattern(pattern, HistoryExclusionGroup.User);
                 }
@@ -119,6 +121,11 @@ public static class HistoryExclusions
 
         return null;
     }
+
+    // A Mac may store an accented letter as one character or as two, and the pattern may have it either way. As they are written is
+    // tried as well, so that a pattern never excludes less than its own text says.
+    private static bool MatchesInAnyForm(string pattern, string name) =>
+        GlobMatches(pattern, name) || GlobMatches(PathIdentity.Composed(pattern), PathIdentity.Composed(name));
 
     private static bool IsEnvironmentTemplate(string name)
     {

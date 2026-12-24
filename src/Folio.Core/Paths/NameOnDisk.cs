@@ -4,8 +4,8 @@ using System.Runtime.Versioning;
 namespace Folio.Core.Paths;
 
 /// <summary>
-/// The name a file or folder has in its own folder. A path can reach the same entry in other ways: another case, or on Windows a
-/// short (8.3) name that the volume made. Rules about names must look at the real one.
+/// The name a file or folder has in its own folder. A path can reach the same entry in other ways: another case, on a Mac
+/// another spelling of an accented letter, or on Windows a short (8.3) name that the volume made. Rules about names must look at the real one.
 /// </summary>
 internal static partial class NameOnDisk
 {
@@ -50,7 +50,7 @@ internal static partial class NameOnDisk
         {
             string[] names = parent is null ? [] : [.. Directory.EnumerateFileSystemEntries(parent).Select(e => Path.GetFileName(e))];
             return names.FirstOrDefault(n => string.Equals(n, name, StringComparison.Ordinal))
-                ?? names.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                ?? names.FirstOrDefault(n => PathIdentity.Equals(n, name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

@@ -69,13 +69,19 @@ public static class PathPolicy
 
     /// <summary>
     /// True when change notifications for the path are not trusted, so it is polled only: UNC paths (<c>\\server\share</c>,
-    /// <c>\\?\UNC\</c>), WSL (<c>\\wsl$</c>, <c>\\wsl.localhost</c>, which are UNC), and drive letters mapped to a network share.
+    /// <c>\\?\UNC\</c>), WSL (<c>\\wsl$</c>, <c>\\wsl.localhost</c>, which are UNC), drive letters mapped to a network share,
+    /// and network volumes of a Mac.
     /// </summary>
     public static bool IsPollOnly(string path)
     {
         if (IsUncPath(path))
         {
             return true;
+        }
+
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+        {
+            return MacVolumes.IsNetwork(path);
         }
 
         string? root = Path.GetPathRoot(path);

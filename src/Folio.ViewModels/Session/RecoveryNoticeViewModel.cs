@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Folio.Core;
 using Folio.Core.Diagnostics;
 using Folio.ViewModels.ExternalChanges;
 
@@ -87,7 +88,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     [ObservableProperty]
     public partial string DetailsToolTip { get; private set; } = RevealToolTip;
 
-    private const string RevealToolTip = "Shows the file in File Explorer. It holds technical details only, never your text.";
+    private static readonly string RevealToolTip = $"Shows the file in {SystemWords.FileManager}. It holds technical details only, never your text.";
 
     /// <summary>Why revealing the file failed, or null.</summary>
     [ObservableProperty]
@@ -178,7 +179,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         Message = titles.Count == 1
             ? $"Unsaved text in {names} is not protected."
             : string.Create(CultureInfo.InvariantCulture, $"Unsaved text in {titles.Count} tabs is not protected.");
-        Detail = "Folio cannot write its safety copy to disk. If Folio or Windows stops now, that text is lost"
+        Detail = $"Folio cannot write its safety copy to disk. If Folio or {SystemWords.SystemName} stops now, that text is lost"
             + (titles.Count == 1 ? ". Save the document. " : $": {names}. Save these documents. ")
             + "Folio keeps trying, and this message goes away when it works.";
         DetailsPath = logFile ?? LogsDirectory;
@@ -325,7 +326,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
 
         if (DetailsPath is { } path)
         {
-            RevealError = _reveal(path) ? null : "File Explorer could not be opened. The file is " + path;
+            RevealError = _reveal(path) ? null : $"{SystemWords.FileManager} could not be opened. The file is {path}";
         }
     }
 

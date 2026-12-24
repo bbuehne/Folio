@@ -177,9 +177,7 @@ public static partial class LinkResolver
             return LinkTarget.Refuse("link to the document itself");
         }
 
-        if (decoded.Any(char.IsControl) || decoded.Contains(':', StringComparison.Ordinal)
-            || decoded.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || decoded.Contains('*') || decoded.Contains('?')
-            || decoded.Contains('"') || decoded.Contains('<') || decoded.Contains('>') || decoded.Contains('|'))
+        if (PathCharacters.HasRefused(decoded) || decoded.Contains(':', StringComparison.Ordinal))
         {
             return LinkTarget.Refuse("characters a relative path must not have");
         }

@@ -349,6 +349,8 @@ public sealed class CommandLineParserTests
     [Fact]
     public void TrailingBackslashQuoteArtifact_IsExplained()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only a Windows command line leaves such a quote; elsewhere it is part of the name.");
+
         // cmd.exe: folio "C:\my dir\" yields the argument C:\my dir" (the backslash escapes the quote).
         Assert.Contains("trailing backslash", Fails("C:\\my dir\""), StringComparison.Ordinal);
     }
@@ -371,6 +373,7 @@ public sealed class CommandLineParserTests
     [InlineData("1:\"")]
     public void QuoteArtifactsOtherThanADriveRoot_StayErrors(string arg)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only a Windows command line leaves such a quote; elsewhere it is part of the name.");
         Assert.Contains("quote", Fails(arg), StringComparison.Ordinal);
     }
 
@@ -391,7 +394,19 @@ public sealed class CommandLineParserTests
     [InlineData("a\u0001b")]
     public void ForbiddenCharacters_AreAnError(string path)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || path.Any(char.IsControl), "Only Windows refuses these characters in a name.");
         Assert.Contains("not allowed", Fails(path), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Why?.md")]
+    [InlineData("*.md")] // the shell has replaced a wildcard already, so this is a name
+    [InlineData("\"a|b\" <c>.md")]
+    public void Characters_that_only_Windows_refuses_are_part_of_a_name_elsewhere(string name)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses these characters in a name.");
+        Assert.True(CommandLineParser.TryResolvePath(name, "/Users/ada", out string? path, out string? error), error);
+        Assert.Equal("/Users/ada/" + name, path);
     }
 
     [Fact]

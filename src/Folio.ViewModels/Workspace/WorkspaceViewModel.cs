@@ -40,6 +40,9 @@ internal interface IWorkspaceHost
     /// <summary>Starts watching one folder's direct children (an expanded skipped folder); null when no change monitor is attached.</summary>
     IDisposable? WatchFolderChildren(string folder);
 
+    /// <summary>Completes when that watch reports every later change; what changed before it did is not reported.</summary>
+    Task WhenFolderChildrenListed(string folder) => Task.CompletedTask;
+
     /// <summary>Holds autosave off while a rename runs; null when autosave is not attached.</summary>
     IDisposable? PauseAutosave();
 
@@ -655,9 +658,38 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 _pendingFolders.Add(folder.FullPath);
                 relist = true;
             }
+
+            if (_host.WhenFolderChildrenListed(folder.FullPath) is { IsCompleted: false } listed)
+            {
+                _ = RelistOnceListedAsync(key, handle, folder.FullPath, listed);
+            }
         }
 
         if (relist && !_drainingChanges)
+        {
+            _ = DrainChangesAsync();
+        }
+    }
+
+    // As RefreshOnceListedAsync, for the watch of one skipped folder (folio-xrtg).
+    private async Task RelistOnceListedAsync(string key, IDisposable watch, string folder, Task listed)
+    {
+        try
+        {
+            await listed.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_disposed || !_childWatches.TryGetValue(key, out IDisposable? current) || !ReferenceEquals(current, watch))
+        {
+            return; // collapsed meanwhile, or watched anew
+        }
+
+        _pendingFolders.Add(folder);
+        if (!_drainingChanges)
         {
             _ = DrainChangesAsync();
         }

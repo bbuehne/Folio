@@ -41,6 +41,11 @@ internal sealed class ChildWatchHost : IWorkspaceHost
         return handle;
     }
 
+    /// <summary>The first listing of every children-only watch; done from the start unless a test replaces it.</summary>
+    public Task ChildrenListed { get; set; } = Task.CompletedTask;
+
+    public Task WhenFolderChildrenListed(string folder) => ChildrenListed;
+
     public IDisposable? PauseAutosave() => null;
 }
 
@@ -182,6 +187,33 @@ public sealed class WorkspaceSkippedFolderWatchTests : IDisposable
         Assert.Empty(_host.LiveChildWatches);
         Assert.False(workspace.WatchesChildrenOf(NodeModules));
         Assert.Empty(workspace.ChildWatchFolders);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_changed_before_the_watch_of_a_skipped_folder_was_ready_shows_once_it_is(bool collapsed)
+    {
+        using var ui = new Editor.TestUiThread(); // the tree belongs to one thread, as in the app
+        Write("node_modules/left-pad/index.js");
+        var listed = new TaskCompletionSource();
+        _host.ChildrenListed = listed.Task;
+        await ui.RunAsync(async () =>
+        {
+            using WorkspaceViewModel workspace = await OpenAsync();
+            WorkspaceItemViewModel nm = await ExpandAsync(workspace, workspace.Items, "node_modules");
+            Write("node_modules/zod/index.js");
+            nm.IsExpanded = !collapsed;
+
+            listed.SetResult(); // the watch takes zod as known, so no change is ever reported for it
+            if (!collapsed)
+            {
+                await Editor.TestUiThread.UntilAsync(() => nm.Children.Count == 2, "the new folder");
+            }
+
+            await IdleAsync(workspace);
+            Assert.Equal(collapsed ? ["left-pad"] : ["left-pad", "zod"], Names(nm.Children)); // collapsed: listed again when it is expanded
+        });
     }
 
     [Fact]

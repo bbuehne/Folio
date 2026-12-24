@@ -4294,5 +4294,6 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   (ADR 0342), a backslash in a relative link separates folders on every system (ADR 0232).
 - Tests: `slicedRender.spec.ts` measures the wait of a queued task inside the page; the limit is unchanged (folio-3h5, still open for its
   earlier cause).
-- Not covered: the same gap for an expanded folder that the tree's watch skips (`node_modules`, `.git`), and SMB, NFS and Intel Macs.
+- The same for an expanded folder that the tree's watch skips, such as `node_modules` (folio-xrtg).
+- Not covered: SMB, NFS and Intel Macs.
 

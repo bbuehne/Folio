@@ -978,6 +978,8 @@ public sealed partial class WindowViewModel : ObservableObject
 
         public IDisposable? WatchFolderChildren(string folder) => window._app.WatchFolderChildren(folder);
 
+        public Task WhenFolderChildrenListed(string folder) => window._app.WhenFolderChildrenListed(folder);
+
         public IDisposable? PauseAutosave() => window._app.PauseAutosave();
 
         public IReadOnlyList<string> ExcludedFolders => window._app.ExcludedFolders;

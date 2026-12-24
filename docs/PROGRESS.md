@@ -4310,5 +4310,7 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   keys and the copies of Replace in Files. Checked and fine already: unsaved text and the session at start, recent files, tab colours, comments.
 - CI has a second test job on a Mac for Core, ViewModels and the architecture rules (folio-kgc.11). A test that only fits Windows needs a skip
   with its reason, or that job fails.
+- A screen reader toggle on a task checkbox right after the first drawing was lost once in 15 launches here and never in 120 on CI; pressing again
+  works. Cause not proven, no change made (folio-0tv, ADR 0283 addendum). 0.13.2 was published on 2026-12-24.
 - Not covered: SMB, NFS and Intel Macs.
 

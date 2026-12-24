@@ -7,6 +7,8 @@
  * Loop suppression: every programmatic scroll is remembered with its resulting position for a short
  * window; the scroll event it causes is recognised by that position and ignored, so a sync never
  * triggers a sync back. A user scroll during the window lands elsewhere and is handled normally.
+ * The DOM reports a programmatic scroll later, Monaco while it is being made: an event that arrives
+ * before the position is known is ignored as well.
  */
 
 export type Side = 'editor' | 'preview';
@@ -45,6 +47,8 @@ export class ScrollSync {
   readonly #schedule: (fn: () => void) => void;
   readonly #echoWindowMs: number;
   readonly #expect = new Map<Side, Expectation>();
+  /** The side whose position is being set right now. */
+  #setting: Side | undefined;
   #enabled = false;
   #pending: Side | undefined;
   #lastSource: Side = 'editor';
@@ -74,6 +78,7 @@ export class ScrollSync {
 
   /** Call from the side's scroll event. */
   scrolled(side: Side): void {
+    if (this.#setting === side) return; // Monaco reports the move while it is still being made (folio-w6kt)
     const surface = side === 'editor' ? this.#editor : this.#preview;
     if (this.#isEcho(side, surface.scrollTop())) return;
     this.#lastSource = side;
@@ -107,7 +112,15 @@ export class ScrollSync {
     const surface = side === 'editor' ? this.#editor : this.#preview;
     if (!Number.isFinite(top)) return;
     const before = surface.scrollTop();
-    const reached = surface.setScrollTop(Math.max(0, top));
+    const outer = this.#setting;
+    this.#setting = side;
+    let reached: number;
+    try {
+      reached = surface.setScrollTop(Math.max(0, top));
+    } finally {
+      this.#setting = outer;
+    }
+
     if (Math.abs(reached - before) < 0.5) return; // no movement, no event to expect
     this.#expect.set(side, { top: reached, until: this.#now() + this.#echoWindowMs });
   }

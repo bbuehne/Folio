@@ -314,12 +314,13 @@ test.describe('live preview', () => {
     await expect.poll(async () => (await lastViewState(page))?.firstVisibleLine ?? 1, { timeout: 5000 }).toBeGreaterThan(100);
     await page.waitForTimeout(400);
     const editorLine = (await lastViewState(page))?.firstVisibleLine ?? 0;
-    const editorScroll = (await lastViewState(page))?.scrollTop ?? 0;
     const previewLine = await previewTopLine(page);
     console.log(`[sync] editor top line ${String(editorLine)} -> preview top block line ${String(previewLine)}`);
-    expect(Math.abs(previewLine - editorLine)).toBeLessThanOrEqual(12);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await previewTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(12);
 
     // No feedback: the editor stays where the user put it.
+    const editorScroll = (await lastViewState(page))?.scrollTop ?? 0;
     await page.waitForTimeout(500);
     expect((await lastViewState(page))?.scrollTop).toBe(editorScroll);
 
@@ -330,7 +331,8 @@ test.describe('live preview', () => {
     await expect.poll(async () => (await lastViewState(page))?.firstVisibleLine ?? 0, { timeout: 5000 }).toBeGreaterThan(editorLine + 50);
     const editorLine2 = (await lastViewState(page))?.firstVisibleLine ?? 0;
     console.log(`[sync] preview top block line ${String(previewLine2)} -> editor top line ${String(editorLine2)}`);
-    expect(Math.abs(previewLine2 - editorLine2)).toBeLessThanOrEqual(12);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await previewTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(12);
     const previewScroll = await page.locator('#folio-preview').evaluate((e) => e.scrollTop);
     await page.waitForTimeout(500);
     expect(await page.locator('#folio-preview').evaluate((e) => e.scrollTop)).toBe(previewScroll);

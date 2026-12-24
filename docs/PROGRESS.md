@@ -4295,5 +4295,10 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
 - Tests: `slicedRender.spec.ts` measures the wait of a queued task inside the page; the limit is unchanged (folio-3h5, still open for its
   earlier cause).
 - The same for an expanded folder that the tree's watch skips, such as `node_modules` (folio-xrtg).
+- Split view: a scroll that Folio makes in the editor no longer counts as the reader's. Monaco reports it while the position is still being
+  set, so the preview was moved again and the editor became the last scrolled side (folio-w6kt). The browser tests missed it: with a sync
+  that was 40 lines off from preview to editor they still passed; now they fail for both directions.
+- Browser tests: scroll sync and reload poll for the result with the same tolerances (folio-hjx2); the test server takes its port from
+  `FOLIO_E2E_PORT` (folio-l1gd).
 - Not covered: SMB, NFS and Intel Macs.
 

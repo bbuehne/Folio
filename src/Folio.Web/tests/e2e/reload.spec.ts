@@ -191,9 +191,9 @@ test.describe('scroll and cursor stay put across a reload', () => {
     await emit(page, 'view.setMode', { docId: 'd1', mode: 'raw' });
     // Three lines are added above the viewport (paragraph 5 grows to four lines).
     await reload(page, [replaceLine(lineOf(5), paragraphLength(5), 'Paragraph 5 a.\nPara 5 b.\nPara 5 c.\nPara 5 d.')]);
-    const after = await viewState(page);
     // The same paragraph is still the first one in view, three lines further down, at the same pixel offset within the view.
-    expect(after.firstVisibleLine).toBe(before.firstLine + 3);
+    await expect.poll(async () => (await viewState(page)).firstVisibleLine).toBe(before.firstLine + 3);
+    const after = await viewState(page);
     expect(Math.abs(after.scrollTop - (before.scrollTop + 3 * LINE_HEIGHT))).toBeLessThanOrEqual(2);
     expect(after.cursor).toEqual({ line: lineOf(52) + 3, column: 1 });
     expect(await modelText(page)).toContain('Paragraph 52 text.');

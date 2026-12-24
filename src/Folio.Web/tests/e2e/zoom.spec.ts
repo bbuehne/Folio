@@ -147,7 +147,8 @@ test.describe('content zoom', () => {
     const editorLine = (await lastViewState(page))?.firstVisibleLine ?? 0;
     const previewLine = await previewTopLine(page);
     console.log(`[zoom sync] 200%: editor top line ${String(editorLine)} -> preview top block line ${String(previewLine)}`);
-    expect(Math.abs(previewLine - editorLine)).toBeLessThanOrEqual(12);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await previewTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(12);
 
     await wheel(page, '#folio-preview', 30, 300);
     await page.waitForTimeout(500);
@@ -155,7 +156,8 @@ test.describe('content zoom', () => {
     await expect.poll(async () => (await lastViewState(page))?.firstVisibleLine ?? 0, { timeout: 5000 }).toBeGreaterThan(editorLine + 20);
     const editorLine2 = (await lastViewState(page))?.firstVisibleLine ?? 0;
     console.log(`[zoom sync] 200%: preview top block line ${String(previewLine2)} -> editor top line ${String(editorLine2)}`);
-    expect(Math.abs(previewLine2 - editorLine2)).toBeLessThanOrEqual(12);
+    // Read again until both sides are there: a slow machine is still scrolling after the wait above.
+    await expect.poll(async () => Math.abs((await previewTopLine(page)) - ((await lastViewState(page))?.firstVisibleLine ?? 1e6))).toBeLessThanOrEqual(12);
   });
 
   test('an HTML export of a zoomed view carries no zoom', async ({ page }) => {

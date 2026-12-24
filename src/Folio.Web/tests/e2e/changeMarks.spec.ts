@@ -163,16 +163,17 @@ test.describe('lasting marks in the raw view', () => {
     await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
     await page.locator('.monaco-editor textarea').first().focus();
     await page.keyboard.press(DOCUMENT_START);
-    const visit = async (key: string): Promise<number> => {
+    // One press, then the line it must reach: waited for, because a slow machine reports the caret late.
+    const visit = async (key: string, line: number): Promise<void> => {
       await page.keyboard.press(key);
-      return cursorLine(page);
+      await expect.poll(() => cursorLine(page), `the line after ${key}`).toBe(line);
     };
-    expect(await visit('F8')).toBe(lineOf(3));
-    expect(await visit('F8')).toBe(lineOf(10));
-    expect(await visit('F8')).toBe(lineOf(30));
-    expect(await visit('F8')).toBe(lineOf(3)); // wraps
-    expect(await visit('Shift+F8')).toBe(lineOf(30)); // wraps back
-    expect(await visit('Shift+F8')).toBe(lineOf(10));
+    await visit('F8', lineOf(3));
+    await visit('F8', lineOf(10));
+    await visit('F8', lineOf(30));
+    await visit('F8', lineOf(3)); // wraps
+    await visit('Shift+F8', lineOf(30)); // wraps back
+    await visit('Shift+F8', lineOf(10));
     // The line is brought into view.
     await expect.poll(() => markedLines(page)).toContain('Ten.');
   });
@@ -187,10 +188,14 @@ test.describe('lasting marks in the raw view', () => {
       await emit(page, 'editor.action', { docId: 'd1', action });
       return cursorLine(page);
     };
+    const step = async (action: string, line: number): Promise<void> => {
+      await emit(page, 'editor.action', { docId: 'd1', action });
+      await expect.poll(() => cursorLine(page), `the line after ${action}`).toBe(line);
+    };
     await expect.poll(() => act('nextChange')).toBe(lineOf(3));
-    expect(await act('nextChange')).toBe(lineOf(10));
-    expect(await act('previousChange')).toBe(lineOf(3));
-    expect(await act('previousChange')).toBe(lineOf(30)); // wraps
+    await step('nextChange', lineOf(10));
+    await step('previousChange', lineOf(3));
+    await step('previousChange', lineOf(30)); // wraps
   });
 
   test('the host action firstChange (follow mode, ADR 0835) goes to the first mark wherever the caret is, and waits for marks still on their way', async ({ page }) => {

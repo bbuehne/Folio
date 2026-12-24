@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- The comments of a file no longer disappear for a moment while another program saves them. (folio-08xs)
+
 ## [0.13.1] - 2026-12-23
 
 ### Fixed

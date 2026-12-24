@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Folio.Core.History;
@@ -67,6 +68,12 @@ public sealed partial class CommentStore
 
     /// <summary>How long a change waits for another one of the same document before it gives up as <see cref="CommentStatus.Busy"/>.</summary>
     public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long reading waits for a change when the file is not there. A file that is there is read without waiting.</summary>
+    internal TimeSpan ReadTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Called when a read did not find the file, before it looks again (tests).</summary>
+    internal Action? OnMissing { get; init; }
 
     /// <summary>The store for <paramref name="paths"/>.</summary>
     public static CommentStore For(AppPaths paths, TimeProvider? clock = null, ILoggerFactory? loggerFactory = null)
@@ -554,34 +561,82 @@ public sealed partial class CommentStore
         }
     }
 
-    /// <summary>The file's bytes (at most one more than the limit), or null when there is none. Throws for a link.</summary>
+    /// <summary>The file's bytes (at most one more than the limit), or null when there is none. Throws for a link, and as busy when a change does not end.</summary>
+    /// <remarks>
+    /// While another process replaces the file there is a moment without one, which must not be taken for "no comments". Whoever replaces
+    /// it holds the document's lock, so a file that is not there is looked for again: under the lock when its lock file is there, else once more.
+    /// </remarks>
     private byte[]? ReadBytes(string key, bool underLock)
     {
-        string path = FilePath(key);
-        for (int attempt = 0; ; attempt++)
+        for (int look = 1; ; look++)
         {
-            // While another process replaces the file there can be a moment without one; its lock file tells that from "no comments".
-            bool changing = !underLock && File.Exists(LockPath(key));
-            try
+            if (TryReadBytes(key) is { } bytes)
             {
-                if (IsLink(new FileInfo(path)))
-                {
-                    throw new IOException("A link is in the comments folder where a file should be; it is left alone.");
-                }
-
-                byte[] bytes = [];
-                AtomicFile.RetryTransient(() => bytes = SharedFile.ReadUpTo(path, MaxReadBytes + 1L));
                 return bytes;
             }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                if (!changing || attempt == 2)
-                {
-                    return null;
-                }
 
-                Thread.Sleep(LockPoll);
+            if (underLock)
+            {
+                return null;
             }
+
+            OnMissing?.Invoke();
+            if (File.Exists(LockPath(key)))
+            {
+                return ReadBytesInTurn(key);
+            }
+
+            if (look == 2)
+            {
+                return null;
+            }
+        }
+    }
+
+    private byte[]? ReadBytesInTurn(string key)
+    {
+        long start = Stopwatch.GetTimestamp();
+        CacheFileLock? held;
+        while ((held = CacheFileLock.TryAcquire(LockPath(key))) is null)
+        {
+            if (Stopwatch.GetElapsedTime(start) > ReadTimeout)
+            {
+                throw new IOException("another program is changing them.");
+            }
+
+            Thread.Sleep(LockPoll);
+        }
+
+        try
+        {
+            using (held)
+            {
+                return TryReadBytes(key);
+            }
+        }
+        finally
+        {
+            RemoveIdleLock(key);
+        }
+    }
+
+    private byte[]? TryReadBytes(string key)
+    {
+        string path = FilePath(key);
+        try
+        {
+            if (IsLink(new FileInfo(path)))
+            {
+                throw new IOException("A link is in the comments folder where a file should be; it is left alone.");
+            }
+
+            byte[] bytes = [];
+            AtomicFile.RetryTransient(() => bytes = SharedFile.ReadUpTo(path, MaxReadBytes + 1L));
+            return bytes;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 

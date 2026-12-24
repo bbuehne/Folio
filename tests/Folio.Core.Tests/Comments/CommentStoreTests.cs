@@ -299,6 +299,52 @@ public sealed class CommentStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_is_gone_while_a_change_runs_is_waited_for()
+    {
+        await Add(Store(), _doc);
+        string file = FileOf(_doc);
+        Task<CommentListResult> reading;
+        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        {
+            File.Move(file, file + ".away");
+            reading = Store().ListAsync(_doc, Ct);
+            await Task.Delay(300, Ct); // far longer than a replace leaves the folder without the file
+            Assert.False(reading.IsCompleted);
+            File.Move(file + ".away", file);
+        }
+
+        Assert.Single((await reading).Comments);
+    }
+
+    [Fact]
+    public async Task A_file_that_was_gone_for_a_moment_is_looked_for_again()
+    {
+        await Add(Store(), _doc);
+        string file = FileOf(_doc);
+        File.Delete(Path.ChangeExtension(file, ".lock"));
+        File.Move(file, file + ".away");
+        var store = new CommentStore(Folder, _clock) { OnMissing = () => File.Move(file + ".away", file) };
+        Assert.Single((await store.ListAsync(_doc, Ct)).Comments);
+    }
+
+    [Fact]
+    public async Task A_change_that_does_not_end_is_said_and_not_shown_as_no_comments()
+    {
+        await Add(Store(), _doc);
+        string file = FileOf(_doc);
+        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        {
+            File.Delete(file);
+            var store = new CommentStore(Folder, _clock) { ReadTimeout = TimeSpan.FromMilliseconds(50) };
+            CommentListResult seen = await store.ListAsync(_doc, Ct);
+            Assert.Equal((CommentStatus.Failed, "The comments could not be read: another program is changing them."), (seen.Status, seen.Reason));
+        }
+
+        CommentListResult after = await Store().ListAsync(_doc, Ct);
+        Assert.Equal((CommentStatus.Done, 0), (after.Status, after.Comments.Count));
+    }
+
+    [Fact]
     public async Task A_document_that_stays_locked_is_busy_and_unchanged()
     {
         await Add(Store(), _doc);

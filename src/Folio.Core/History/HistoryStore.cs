@@ -429,6 +429,10 @@ public sealed partial class HistoryStore : IHistoryStore
     /// <summary>How many times an existing blob was read to compare it (tests check the cost bound of ADR 0833's addendum).</summary>
     internal long BlobComparisons => Interlocked.Read(ref _blobComparisons);
 
+    /// <summary>Waits between attempts while another program holds one of the store's files (a virus scanner on a file just written);
+    /// null sleeps (<see cref="AtomicFile.RetryTransient"/>).</summary>
+    internal Action<TimeSpan>? HeldPauseForTest { get; set; }
+
     /// <summary>
     /// Appends one line. A last line without its newline is the remains of an append that crashed or failed: it is cut off
     /// first (we hold the file's lock, so no append is in progress). A failing write is cut back too, best effort.
@@ -436,7 +440,11 @@ public sealed partial class HistoryStore : IHistoryStore
     private void Append(string index, byte[] line)
     {
         RefuseLink(index);
-        using var stream = new FileStream(index, FileMode.OpenOrCreate, FileAccess.ReadWrite, SharedFile.Sharing, bufferSize: 0);
+        FileStream? opened = null;
+        AtomicFile.RetryTransient(
+            () => opened = new FileStream(index, FileMode.OpenOrCreate, FileAccess.ReadWrite, SharedFile.Sharing, bufferSize: 0),
+            HeldPauseForTest);
+        using FileStream stream = opened!;
         long length = stream.Length;
         long keep = CompleteLinesLength(stream.SafeFileHandle, length);
         if (keep != length)
@@ -555,14 +563,14 @@ public sealed partial class HistoryStore : IHistoryStore
     }
 
     /// <summary>Reads and parses an index; a missing index is empty. Refuses a link.</summary>
-    private static List<HistoryEntry> ReadIndex(string index, out int skipped)
+    private List<HistoryEntry> ReadIndex(string index, out int skipped)
     {
         skipped = 0;
         byte[] bytes;
         try
         {
             RefuseLink(index);
-            bytes = SharedFile.ReadAllBytes(index);
+            bytes = SharedFile.ReadAllBytesRetrying(index, HeldPauseForTest);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -600,7 +608,7 @@ public sealed partial class HistoryStore : IHistoryStore
                 return new HistoryReadResult(HistoryReadStatus.Corrupt, null, "The stored version is not a plain file.");
             }
 
-            byte[] bytes = SharedFile.ReadAllBytes(path);
+            byte[] bytes = SharedFile.ReadAllBytesRetrying(path, HeldPauseForTest);
             if (!string.Equals(ContentHash.Compute(bytes), name, StringComparison.Ordinal))
             {
                 _log.LogWarning("History: a stored version does not match its hash (damaged on disk)");

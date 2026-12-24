@@ -4303,5 +4303,8 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
 - Names of files are compared by the platform's rule in the remaining places: ignore rules, history exclusions, Quick Open, the activity
   filter, file filters of the search and skipped folders (folio-kgc.19, ADR 0842). On Windows one thing changes: files deleted from a
   folder whose letter case changed since the commit are told in the folder tree.
+- Local history tries again for about 0.15 s when another program holds its index or a stored version (folio-1s8x); before, a refused append
+  lost that version. Found after main's CI run 51529363604 failed once in ShowWhatChangedTests. That this was the cause is likely, not
+  proven: the test now says what the command answered.
 - Not covered: SMB, NFS and Intel Macs.
 

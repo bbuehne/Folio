@@ -13,6 +13,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - The folder tree no longer misses a file that was added or removed right after you opened a large folder. (folio-o942)
 - In Split view the preview now stays exactly where you scrolled it, also when the file changes. Before, the editor could push it back a little. (folio-w6kt)
 - The Git status of a folder also lists its deleted files when the letter case of the folder's name has changed since the last commit. (folio-kgc.19)
+- Local history no longer misses a version when another program, such as a virus scanner, holds one of its files for a moment. (folio-1s8x)
 
 ## [0.13.1] - 2026-12-23
 

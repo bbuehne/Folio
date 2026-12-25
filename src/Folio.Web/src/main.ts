@@ -57,6 +57,7 @@ import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from './views/focusRegions';
 import { createViewLayout } from './views/viewLayout';
+import { windowErrorReport } from './host/pageErrors';
 import { createEditorFind } from './find/editorFind';
 import { PreviewFindBar } from './find/findBar';
 import { FindRouter, parseFindAction } from './find/findCommands';
@@ -791,8 +792,8 @@ async function connectHost(): Promise<void> {
   }
 
   window.addEventListener('error', (e) => {
-    const stack = e.error instanceof Error ? e.error.stack : undefined;
-    emit('error.report', stack === undefined ? { message: e.message, source: 'error' } : { message: e.message, stack, source: 'error' });
+    const report = windowErrorReport(e);
+    if (report !== undefined) emit('error.report', report);
   });
   window.addEventListener('unhandledrejection', (e) => {
     const reason: unknown = e.reason;

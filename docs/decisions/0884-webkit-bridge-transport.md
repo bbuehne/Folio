@@ -34,7 +34,14 @@ configures, so this part does not wait for that choice.
 
 - The Windows pages behave as before. The protocol is unchanged.
 - A shell must register the handler `folio` only in the web view of the app pages, never in the one for a user's HTML.
-- **Not tested here:** a real WKWebView. The tests use a stand-in for the handler; the Mac session tries the bundle.
+- **Checked in a real WKWebView** (2026-12-25, macOS 27.2.1, a small AppKit program; the unit tests use a stand-in): the
+  handshake, opening, editing and a reload work; 900 kB in one message and 1.7 MB in 13 parts come back identical; `frameInfo`
+  gives `folio-app`, `app`, 0 and `isMainFrame`; frames, `folio-user://doc` and other hosts are refused. The rule of `FromWebKit`
+  was applied in Swift there. **Not checked:** the .NET host on a Mac, Mac Catalyst, iOS, typing by a person.
+- A shell must wait for the page's hello before it calls `folioReceive` (before that the call fails), and must answer
+  `content.readData`, even with "not found", or the preview stays pending.
+- A shell must allow navigation only to the exact app address. `frameInfo` does not tell `folio-app://app:0` or
+  `folio-app://user@app` from it; both would still be Folio's own pages from Folio's own scheme handler.
 - **Not covered:** the web addresses of a document's images (`doc-<hash>.folio.invalid`, also in the pages' content security
   policy) need a WebKit counterpart (ADR 0017, 0233); the LaTeX PDF view, the Explorer preview and the Copy as Rich Text
   page have channels of their own, for WebView2 only.

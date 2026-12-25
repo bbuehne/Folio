@@ -4317,3 +4317,12 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   the older DOMPurify is built into Monaco, which does not use the option the advisories are about. Folio's own copies are newer. It goes with the next Monaco.
 - Not covered: SMB, NFS and Intel Macs.
 
+### M9: Mermaid 13 (folio-s4h, ADR 0883)
+
+**Built.** Mermaid 12.4.1 to 13.0.0 with its hand-drawn plugin. The scope accepts Mermaid's own variables on the root only; the
+front matter filter steps over the same lines Mermaid does and is tested against the real Mermaid; the diagram's role lets
+a screen reader read the labels; a Gantt chart gets the width of its block; a timeline's lines show in high contrast.
+**Licenses.** The build step now fails when it cannot find Mermaid, and ships the notices inside its packages.
+**Changed on purpose.** Test data re-recorded from 13.0.0. The tests that asserted the `<style>` element, extra ids and the sequence menu
+links (never reachable in Folio) now assert the variables, a hand-written reference and flowchart links.
+**Lost.** `look: neo`. **Not checked.** WKWebView on the Mac; a screen reader by ear.

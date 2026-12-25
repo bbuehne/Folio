@@ -1,6 +1,7 @@
 # 0291. The mermaid scope: Folio rebuilds Mermaid's SVG, with a constrained `<style>`
 
 - **Status:** Accepted (revisit)
+- **Amended by:** ADR 0883 (Mermaid 13)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.7
 

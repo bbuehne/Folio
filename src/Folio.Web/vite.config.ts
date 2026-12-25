@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from 'vite';
 /** The fields of an output chunk the notices plugin reads. */
 interface OutputChunk {
   readonly type: 'chunk';
+  readonly name: string;
   readonly fileName: string;
   readonly isEntry: boolean;
   readonly imports: readonly string[];
@@ -169,52 +170,6 @@ function vegaNotices(): Plugin {
 }
 
 /**
- * Mermaid's optional dependencies Folio does not ship (folio-7aq.7, ADR 0295): `elkjs` (EPL-2.0 OR GPL-3.0-or-later,
- * not on the license allowlist) and `katex` imported by Mermaid (math in labels needs foreignObject, which the
- * mermaid scope drops; it would also be a second KaTeX). Imports of them from inside Mermaid resolve to stubs that
- * throw a clear error. The build fails if Mermaid stops importing them under these names (the stubs would be dead).
- */
-function mermaidStubs(): Plugin {
-  const stubs: Record<string, string> = {
-    'elkjs/lib/elk.bundled.js': resolve(import.meta.dirname, 'src/render/stubs/mermaidElk.ts'),
-    katex: resolve(import.meta.dirname, 'src/render/stubs/mermaidKatex.ts'),
-  };
-  const seen = new Set<string>();
-  return {
-    name: 'folio-mermaid-stubs',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      const stub = stubs[source];
-      if (stub === undefined || importer === undefined || !/[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?mermaid[\\/]/.test(importer)) return null;
-      seen.add(source);
-      return stub;
-    },
-    buildEnd(error) {
-      if (error !== undefined) return;
-      const missing = Object.keys(stubs).filter((s) => !seen.has(s));
-      // Only a bundle that included Mermaid can tell (the worker bundles do not, and see nothing).
-      if (seen.size > 0 && missing.length > 0) this.error(`mermaidStubs: Mermaid no longer imports ${missing.join(', ')}; check its dependencies again.`);
-    },
-  };
-}
-
-/**
- * Packages @mermaid-js/parser 2.0.1 pre-bundles that are not installed (folio-7aq.21): name@version -> license. The
- * versions come from the parser's source maps and "// ../../node_modules/.pnpm/" markers; path-browserify is inside
- * vscode-uri's own webpack bundle (its index.js is byte-identical to path-browserify 1.0.1).
- */
-const INLINED_IN_PARSER: ReadonlyMap<string, string> = new Map([
-  ['langium@4.4.0', 'MIT'],
-  ['chevrotain-allstar@0.5.0', 'MIT'],
-  ['vscode-jsonrpc@9.0.3', 'MIT'],
-  ['vscode-languageserver-protocol@3.18.4', 'MIT'],
-  ['vscode-languageserver-types@3.18.4', 'MIT'],
-  ['vscode-languageserver-textdocument@1.0.15', 'MIT'],
-  ['vscode-uri@3.1.0', 'MIT'],
-  ['path-browserify@1.0.1', 'MIT'],
-]);
-
-/**
  * Mermaid's license, its THIRD_PARTY_NOTICES, and the license file of every npm package bundled into the chunks
  * `import('mermaid')` can load (folio-7aq.7, ADR 0295). The closure is read from the bundle itself, so a Mermaid
  * update that pulls in a new package is caught here: the build fails when a package in it has no license file or a
@@ -222,16 +177,20 @@ const INLINED_IN_PARSER: ReadonlyMap<string, string> = new Map([
  */
 function mermaidNotices(): Plugin {
   const ALLOWED = /^(?:MIT|ISC|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|0BSD|\(MPL-2\.0 OR Apache-2\.0\))$/;
-  // khroma 2.1.0 has no `license` field in package.json; its license file is MIT (checked 2026-12-10).
-  const LICENSE_FILE_ONLY = new Set(['khroma@2.1.0']);
   return {
     name: 'folio-mermaid-notices',
     apply: 'build',
     generateBundle(_options, bundle) {
       const chunks = new Map<string, OutputChunk>();
       for (const out of Object.values(bundle)) if (out.type === 'chunk') chunks.set(out.fileName, out);
-      const start = [...chunks.values()].find((c) => c.moduleIds.some((id) => /[\\/]mermaid[\\/]dist[\\/]mermaid\.core\.mjs$/.test(id)));
-      if (start === undefined) return; // a build without Mermaid (worker bundles)
+      const start = [...chunks.values()].find((c) => c.moduleIds.some((id) => /[\\/]node_modules[\\/]mermaid[\\/]dist[\\/]index\.js$/.test(id)));
+      if (start === undefined) {
+        // Worker bundles have no Mermaid. The page build always does: not finding it means its entry file was renamed,
+        // and the licenses would silently not ship (folio-s4h, ADR 0883).
+        if ([...chunks.values()].some((c) => c.isEntry && c.name === 'editor')) this.error('mermaidNotices: the page build has no node_modules/mermaid/dist/index.js; find Mermaid\'s new entry file.');
+        return;
+      }
+
       const seen = new Set<string>();
       const queue = [start];
       while (queue.length > 0) {
@@ -252,6 +211,17 @@ function mermaidNotices(): Plugin {
         }
       }
 
+      // roughjs (the hand-drawn look) publishes one file with its four dependencies already inside, so the module list
+      // names only roughjs. They are installed next to it: ship their licenses as well.
+      for (const dir of [...dirs.values()]) {
+        if (!/[\\/]roughjs$/.test(dir)) continue;
+        const rough = JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+        for (const name of Object.keys(rough.dependencies ?? {})) {
+          const real = realpathSync(resolve(dir, '..', name));
+          dirs.set(real, real);
+        }
+      }
+
       const root = resolve(import.meta.dirname, 'node_modules/mermaid');
       this.emitFile({ type: 'asset', fileName: 'licenses/mermaid/LICENSE.txt', source: readFileSync(resolve(root, 'LICENSE'), 'utf8') });
       this.emitFile({ type: 'asset', fileName: 'licenses/mermaid/THIRD_PARTY_NOTICES.txt', source: readFileSync(resolve(root, 'THIRD_PARTY_NOTICES'), 'utf8') });
@@ -260,41 +230,34 @@ function mermaidNotices(): Plugin {
         const id = `${pkg.name}@${pkg.version}`;
         if (pkg.name === 'mermaid') continue;
         const license = typeof pkg.license === 'string' ? pkg.license : '';
-        if (!ALLOWED.test(license) && !LICENSE_FILE_ONLY.has(id)) this.error(`mermaidNotices: ${id} is licensed "${license}", not on the allowlist.`);
+        if (!ALLOWED.test(license)) this.error(`mermaidNotices: ${id} is licensed "${license}", not on the allowlist.`);
         const file = readdirSync(dir).find((f) => /^(?:licen[sc]e|copying)(?:\.(?:md|txt))?$/i.test(f));
         if (file === undefined) this.error(`mermaidNotices: ${id} has no license file to ship.`);
-        this.emitFile({ type: 'asset', fileName: `licenses/mermaid/packages/${id.replace('/', '+')}.txt`, source: readFileSync(resolve(dir, file), 'utf8') });
+        // A package may hold ported code with notices of its own (Mermaid's core, Sankey, treemap, Venn, ZenUML ...).
+        const notices = readdirSync(dir).find((f) => /^THIRD_PARTY_NOTICES(?:\.(?:md|txt))?$/i.test(f));
+        const texts = [file, ...(notices === undefined ? [] : [notices])].map((f) => readFileSync(resolve(dir, f), 'utf8').trim());
+        this.emitFile({ type: 'asset', fileName: `licenses/mermaid/packages/${id.replace('/', '+')}.txt`, source: `${texts.join('\n\n')}\n` });
       }
 
-      // @mermaid-js/parser ships its dependencies pre-bundled (they are not installed, so their license files cannot be
-      // copied from node_modules). Their full texts are committed in third-party/mermaid-inlined/ (taken from the
-      // published npm tarballs of exactly these versions, folio-7aq.21) and shipped next to the installed packages'.
-      // The parser's source marks every package it inlined with a "// ../../node_modules/.pnpm/<name>@<version>/"
-      // comment; one that is neither installed (shipped above) nor listed in INLINED_IN_PARSER fails the build, and so
-      // does a listed package whose text is missing or empty.
+      // Mermaid 12 shipped a parser with other packages already bundled into it (folio-7aq.21). Mermaid 13 does not. A
+      // package built that way marks what it holds with "// ../../node_modules/.pnpm/<name>@<version>/" comments; one
+      // that is not installed (so its license is not shipped above) fails the build.
       const shipped = new Set<string>([...dirs.values()].map((d) => {
         const p = JSON.parse(readFileSync(resolve(d, 'package.json'), 'utf8')) as { name: string; version: string };
         return `${p.name}@${p.version}`;
       }));
-      for (const [id, license] of INLINED_IN_PARSER) {
-        const file = resolve(import.meta.dirname, 'third-party/mermaid-inlined', `${id}.txt`);
-        const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-        if (text.trim().length === 0) this.error(`mermaidNotices: ${id} (${license}) is inlined in @mermaid-js/parser but third-party/mermaid-inlined/${id}.txt is missing or empty.`);
-        this.emitFile({ type: 'asset', fileName: `licenses/mermaid/packages/${id.replace('/', '+')}.txt`, source: text });
-        shipped.add(id);
-      }
       const unlicensed = new Set<string>();
       for (const name of seen) {
         for (const raw of chunks.get(name)?.moduleIds ?? []) {
           const id = raw.replace(/\0/g, '').replace(/[?#].*$/, '');
-          if (!/[\\/]@mermaid-js[\\/]parser[\\/]/.test(id) || !existsSync(id)) continue;
+          if (!/[\\/]node_modules[\\/](?:@mermaid-js[\\/]|mermaid[\\/])/.test(id) || !existsSync(id)) continue;
           for (const m of readFileSync(id, 'utf8').matchAll(/^\/\/ (?:\.\.\/)+node_modules\/\.pnpm\/([^/\r\n]+)\//gm)) {
             const pkg = (m[1] ?? '').replace(/_.*$/, '').replace('+', '/');
             if (!shipped.has(pkg)) unlicensed.add(pkg);
           }
         }
       }
-      if (unlicensed.size > 0) this.error(`mermaidNotices: @mermaid-js/parser inlines ${[...unlicensed].join(', ')} with no license text shipped; add third-party/mermaid-inlined/<name>@<version>.txt and an INLINED_IN_PARSER entry (and THIRD_PARTY_NOTICES.md).`);
+      if (unlicensed.size > 0) this.error(`mermaidNotices: Mermaid bundles ${[...unlicensed].join(', ')} with no license text shipped; add it here and to THIRD_PARTY_NOTICES.md.`);
     },
   };
 }
@@ -373,7 +336,7 @@ export default defineConfig({
   define: {
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
-  plugins: [katexWoff2Only(), mermaidStubs(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile()],
+  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile()],
   // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
   worker: {
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk

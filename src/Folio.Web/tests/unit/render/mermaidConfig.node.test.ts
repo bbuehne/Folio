@@ -2,6 +2,7 @@
  * Mermaid's configuration (folio-7aq.7, ADR 0292): which keys a document may set through `%%{init}%%` directives and
  * front matter, and that Folio's security keys always win. DOM-free (node environment).
  */
+import mermaid from 'mermaid';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PALETTES,
@@ -102,11 +103,49 @@ describe('prepareMermaidSource: front matter', () => {
   });
 });
 
+describe('what Mermaid itself still reads from a prepared source', () => {
+  // The real Mermaid, told that `fontSize` is a key the text may not set: it warns when it finds one. The raw source must
+  // make it warn (so the form is one Mermaid reads) and the prepared source must not (so Folio took it out).
+  const readsConfig = async (text: string): Promise<boolean> => {
+    mermaid.initialize({ securityLevel: 'strict', secure: ['fontSize'] });
+    return (await mermaid.render('t', text)).warnings.some((w) => w.code === 'CONFIG_SECURE_KEY');
+  };
+  const block = '---\nconfig:\n  fontSize: 40\n---\n';
+  const flow = 'flowchart LR\nA-->B';
+
+  it.each([
+    ['front matter', `${block}${flow}`],
+    ['front matter after a byte order mark', `\uFEFF${block}${flow}`],
+    ['front matter after blank lines', `\n  \n${block}${flow}`],
+    ['front matter after a comment', `%% note\n${block}${flow}`],
+    ['front matter after a directive', `%%{wrap}%%\n${block}${flow}`],
+    ['indented front matter', `  ---\n  config:\n    fontSize: 40\n  ---\n  ${flow}`],
+    ['front matter with CRLF', `${block}${flow}`.replaceAll('\n', '\r\n')],
+    ['front matter with CR', `${block}${flow}`.replaceAll('\n', '\r')],
+    ['a directive', `%%{init: {"fontSize": 40}}%%\n${flow}`],
+    ['a directive over several lines', `%%{init:\n{'fontSize': 40}\n}%%\n${flow}`],
+    ['a directive inside the diagram', `flowchart LR\n%%{initialize: {"fontSize": 40}}%%\nA-->B`],
+  ])('%s', async (_name, source) => {
+    expect(await readsConfig(source)).toBe(true);
+    const prepared = prepareMermaidSource(source);
+    expect(await readsConfig(prepared.text)).toBe(false);
+    expect(prepared.config).toMatchObject({ fontSize: 40 });
+    expect(prepared.text.split('\n').length).toBe(source.split(/\r\n?|\n/).length);
+  });
+
+  it.each([
+    ['a second block after one without a title', `---\nconfig: {}\n---\n${block}${flow}`],
+    ['a block uncovered by a removed directive', `%%{init:\n{}\n}%%\n${block}${flow}`],
+  ])('refuses %s', (_name, source) => {
+    expect(() => prepareMermaidSource(source)).toThrow(MermaidSourceError);
+  });
+});
+
 describe('filterDocumentConfig', () => {
   it('keeps layout, look and section options', () => {
-    expect(filterDocumentConfig({ layout: 'cose-bilkent', look: 'neo', fontSize: 14, sequence: { mirrorActors: false, actorMargin: 60 }, gantt: { dateFormat: '%Y-%m-%d' } })).toEqual({
+    expect(filterDocumentConfig({ layout: 'cose-bilkent', look: 'handDrawn', fontSize: 14, sequence: { mirrorActors: false, actorMargin: 60 }, gantt: { dateFormat: '%Y-%m-%d' } })).toEqual({
       layout: 'cose-bilkent',
-      look: 'neo',
+      look: 'handDrawn',
       fontSize: 14,
       sequence: { mirrorActors: false, actorMargin: 60 },
       gantt: { dateFormat: '%Y-%m-%d' },
@@ -128,6 +167,10 @@ describe('filterDocumentConfig', () => {
     expect(filterDocumentConfig({ pie: { textPosition: 'url(x)', a: 'javascript:alert(1)', b: 'data:text/html,x', c: 'x'.repeat(101), d: 1e9, e: '<b>', f: 0.5 } })).toEqual({ pie: { f: 0.5 } });
   });
 
+  it('drops the neo look, which Mermaid 13 made part of its themes', () => {
+    expect(filterDocumentConfig({ look: 'neo' })).toEqual({});
+  });
+
   it('refuses layouts that are not bundled', () => {
     expect(filterDocumentConfig({ layout: 'elk' })).toEqual({});
     expect(filterDocumentConfig({ flowchart: { layout: 'elk.stress' } })).toEqual({});
@@ -135,6 +178,13 @@ describe('filterDocumentConfig', () => {
 });
 
 describe('mermaidSiteConfig', () => {
+  it('lays a Gantt chart out for the width of the block, unless the document sets its own', () => {
+    expect(mermaidSiteConfig(light, {}, 700)['gantt']).toEqual({ useWidth: 700 });
+    expect(mermaidSiteConfig(light, { gantt: { barHeight: 30 } }, 700)['gantt']).toEqual({ useWidth: 700, barHeight: 30 });
+    expect(mermaidSiteConfig(light, { gantt: { useWidth: 900 } }, 700)['gantt']).toEqual({ useWidth: 900 });
+    expect(mermaidSiteConfig(light)).not.toHaveProperty('gantt');
+  });
+
   it('puts every Folio security key last, whatever the document says', () => {
     const site = mermaidSiteConfig(light, { securityLevel: 'loose', htmlLabels: true, theme: 'dark', flowchart: { htmlLabels: true } });
     expect(site['securityLevel']).toBe('strict');

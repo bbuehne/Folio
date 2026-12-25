@@ -57,7 +57,8 @@ async function diagramColours(page: Page): Promise<string[]> {
   });
 }
 
-const MERMAID_CHUNK = /mermaid\.core|mermaid-parser|cytoscape|dagre/;
+/** Chunks only Mermaid has (13.0.0): the flowchart and sequence parsers. The first test proves the names still match. */
+const MERMAID_CHUNK = /\/(?:flow-parser|flow-tables|sequence)-[\w-]+\.js/;
 
 test.describe('mermaid diagrams', () => {
   test('mermaid.md renders every diagram in light and dark, after which render.completed is sent', async ({ page }) => {
@@ -84,7 +85,7 @@ test.describe('mermaid diagrams', () => {
     await expect(pane.locator('svg', { hasText: 'Read bytes' })).toHaveCount(1);
     // Each diagram has its own id; every id in a diagram is prefixed into it.
     const ids = await page.evaluate(() => [...document.querySelectorAll('#folio-preview .folio-mermaid-diagram [id]')].map((e) => e.id));
-    expect(ids.length).toBeGreaterThan(12);
+    expect(ids.length).toBeGreaterThanOrEqual(12); // Mermaid 13 gives only the root an id
     for (const id of ids) expect(id).toMatch(/^user-content-mermaid-[a-z0-9]+(?:[-_].*)?$/);
     const roots = await page.evaluate(() => [...document.querySelectorAll('#folio-preview .folio-mermaid-diagram > svg')].map((e) => e.id));
     expect(new Set(roots).size).toBe(12);
@@ -140,6 +141,48 @@ test.describe('mermaid diagrams', () => {
       await settled(page);
       const { text, page: colour } = await fill();
       expect(text, mode).toBe(colour);
+    }
+  });
+
+  test('look: handDrawn sketches the diagram (Mermaid 13 needs its plugin for that)', async ({ page }) => {
+    await openEditorPage(page);
+    const flow = 'flowchart LR\n  A[One] --> B[Two]';
+    await open(page, `\`\`\`mermaid\n${flow}\n\`\`\`\n\n\`\`\`mermaid\n---\nconfig:\n  look: handDrawn\n---\n${flow}\n\`\`\`\n`, 1);
+    const diagrams = page.locator('#folio-preview .folio-mermaid-diagram > svg');
+    await expect(diagrams).toHaveCount(2);
+    // A plain box is a rectangle; a sketched one is a path of many strokes.
+    await expect(diagrams.nth(0).locator('.node rect')).toHaveCount(2);
+    await expect(diagrams.nth(1).locator('.node rect')).toHaveCount(0);
+    expect(await diagrams.nth(1).locator('.node path').count()).toBeGreaterThanOrEqual(2);
+    await expect(diagrams.nth(1).locator('text', { hasText: 'One' }).first()).toBeVisible();
+  });
+
+  test('a Gantt chart is drawn at its natural size, not shrunk to fit', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, '```mermaid\ngantt\n  dateFormat YYYY-MM-DD\n  section S\n  Task :a, 2026-12-01, 30d\n```\n', 1);
+    const svg = page.locator('#folio-preview .folio-mermaid-diagram > svg');
+    await expect(svg).toHaveCount(1);
+    const scale = await svg.evaluate((e) => e.getBoundingClientRect().width / Number((e.getAttribute('viewBox') ?? '').split(/\s+/)[2]));
+    expect(scale).toBeGreaterThan(0.9);
+    expect(scale).toBeLessThanOrEqual(1.01);
+  });
+
+  test("a timeline's arrow and connectors show in every theme", async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, '```mermaid\ntimeline\n  2004 : Released\n  2014 : CommonMark\n```\n', 1);
+    for (const mode of ['light', 'dark', 'highContrast', 'highContrastLight'] as const) {
+      await setTheme(page, mode);
+      await settled(page);
+      const { lines, text, background } = await page.evaluate(() => ({
+        lines: [...document.querySelectorAll('#folio-preview svg line[stroke-width="2"], #folio-preview svg line[stroke-width="4"]')].map((e) => getComputedStyle(e).stroke),
+        text: getComputedStyle(document.querySelector('#folio-preview .folio-markdown') ?? document.body).color,
+        background: getComputedStyle(document.querySelector('#folio-preview') ?? document.body).backgroundColor,
+      }));
+      expect(lines.length, mode).toBeGreaterThanOrEqual(2);
+      for (const line of lines) {
+        expect(line, mode).toBe(text);
+        expect(line, mode).not.toBe(background);
+      }
     }
   });
 

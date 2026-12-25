@@ -29,6 +29,13 @@ import { sanitizeMermaidSvg } from './mermaidSvg';
 import { purifyScopeContent } from './purify';
 import { themeAt } from './themeAt';
 
+/** Mermaid with its hand-drawn plugin (`look: handDrawn`; ADR 0883), each in its own chunks. */
+async function loadMermaid(): Promise<MermaidApi> {
+  const [{ default: mermaid }, { handDrawn }] = await Promise.all([import('mermaid'), import('@mermaid-js/plugin-hand-drawn')]);
+  await mermaid.registerPlugins([handDrawn]);
+  return mermaid;
+}
+
 /** The part of Mermaid's API Folio uses. */
 export interface MermaidApi {
   initialize(config: Record<string, unknown>): void;
@@ -155,7 +162,7 @@ export class MermaidBlocks {
   renders = 0;
 
   constructor(options: MermaidBlocksOptions = {}) {
-    this.#load = options.load ?? (async () => (await import('mermaid')).default);
+    this.#load = options.load ?? loadMermaid;
     this.#cache = new Lru(options.cacheSize ?? 100);
     this.#renderLimitMs = options.renderLimitMs ?? DEFAULT_BLOCK_TIMEOUT_MS;
   }
@@ -291,7 +298,7 @@ export class MermaidBlocks {
     this.renders++;
     let svg: string;
     try {
-      mermaid.initialize(mermaidSiteConfig(palette, prepared.config));
+      mermaid.initialize(mermaidSiteConfig(palette, prepared.config, width));
       svg = (await mermaid.render(id, prepared.text, work)).svg;
     } catch (e) {
       return { error: messageOf(e) };

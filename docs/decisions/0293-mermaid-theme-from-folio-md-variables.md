@@ -1,6 +1,7 @@
 # 0293. Mermaid diagrams take their colours from `--folio-md-*` and are drawn again on a theme change
 
 - **Status:** Accepted (revisit)
+- **Amended by:** ADR 0883 (Mermaid 13)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.7
 

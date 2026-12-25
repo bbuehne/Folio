@@ -3,10 +3,10 @@
  * check of the placeholder, `patch.ts`, the scoped DOMPurify pass) and by the page's SVG builder (`mermaid.ts`).
  *
  * A Mermaid block is `div.folio-mermaid[data-folio-block=mermaid]` holding the source (`pre.folio-mermaid-source >
- * code`, from the worker) and, once rendered on the page, `div.folio-mermaid-diagram > svg`. What Mermaid 12.4.1
+ * code`, from the worker) and, once rendered on the page, `div.folio-mermaid-diagram > svg`. What Mermaid 13.0.0
  * emits with Folio's configuration (`htmlLabels: false`, recorded in `tests/unit/render/mermaid-recorded/`) is SVG
- * shapes, text, markers, gradients, clip paths, drop-shadow filters, one `<style>` element scoped to the diagram's
- * id, inline `style` attributes, and for links an `a` element. The scope lets through:
+ * shapes and text with inline `style` attributes, variables on the root (ADR 0883), and for links an `a` element. Markers,
+ * gradients, clip paths, filters and a `<style>` element, which Mermaid 12 wrote, stay allowed. The scope lets through:
  *
  * - **Elements:** SVG shapes, text, structure, paint servers, markers, clip paths and the drop-shadow filter
  *   primitives ({@link MERMAID_SVG_TAGS}), and `a`. Never `foreignObject` (HTML labels), `script`, `image`, `use`,
@@ -121,6 +121,47 @@ const FONT_STACK = /^[A-Za-z0-9 ,'"_-]{1,300}$/;
 const CLASS_TOKEN = /^[A-Za-z_-][\w-]{0,63}$/;
 const URL_REF = /^url\(\s*(['"]?)#([^'")\s]{1,260})\1\s*\)$/;
 
+/**
+ * Mermaid 13's own variables. It writes a diagram's colours, font and line widths as custom properties on the root `svg`
+ * (`--_l: var(--mermaid-lineColor, #888)`) and refers to them from the shapes (`stroke="var(--_l)"`). The page may set
+ * `--mermaid-*`; Folio does not. Any other variable, such as the page's own, is refused.
+ */
+const OWN_VARIABLE = /^--_[A-Za-z][A-Za-z0-9]{0,15}$/;
+const KNOWN_VARIABLE = /^--(?:_[A-Za-z][A-Za-z0-9]{0,15}|mermaid-[A-Za-z][A-Za-z0-9-]{0,63})$/;
+const VARIABLE_REF = /^var\(\s*(--_[A-Za-z][A-Za-z0-9]{0,15})\s*\)$/;
+/** The functions a variable's value may use: they compute a colour or a number. Never `url`, `image-set`, `attr`, `env` or others. */
+const VALUE_FUNCTIONS: ReadonlySet<string> = new Set(['var', 'calc', 'clamp', 'min', 'max', 'color', 'color-mix', 'rgb', 'rgba', 'hsl', 'hsla']);
+const VARIABLE_VALUE = /^[A-Za-z0-9 #%()*+,./'"_-]{1,1024}$/;
+
+/** The value of one of the root's variables when it is made of known functions, known variables, words and numbers only; or null. */
+function variableValue(value: string): string | null {
+  if (!VARIABLE_VALUE.test(value) || value.includes('/*') || value.includes('//')) return null;
+  let depth = 0;
+  for (const [token, name] of value.matchAll(/([A-Za-z0-9_-]*)\(|\)/g)) {
+    if (token === ')') depth--;
+    else {
+      // A bare `(` groups inside `calc`.
+      if (name !== undefined && name !== '' && !VALUE_FUNCTIONS.has(name)) return null;
+      depth++;
+    }
+
+    if (depth < 0 || depth > 32) return null;
+  }
+
+  if (depth !== 0 || value.split('"').length % 2 === 0 || value.split("'").length % 2 === 0) return null;
+  for (const [name] of value.matchAll(/--[A-Za-z0-9_-]+/g)) if (!KNOWN_VARIABLE.test(name)) return null;
+  return value;
+}
+
+/** `var(--_x)`, exactly one of the diagram's own variables without a fallback, normalised; or null. */
+function variableRef(value: string): string | null {
+  const name = VARIABLE_REF.exec(value.trim())?.[1];
+  return name === undefined ? null : `var(${name})`;
+}
+
+/** The properties that may take a diagram's own variable. */
+const VARIABLE_PROPERTIES = new Set(['fill', 'stroke', 'color', 'stop-color', 'flood-color', 'stroke-width', 'font-size', 'font-family']);
+
 function isColor(value: string): boolean {
   return HEX.test(value) || COLOR_FUNCTION.test(value) || COLOR_WORD.test(value);
 }
@@ -198,6 +239,7 @@ function filterValue(value: string, diagramId: string | null): string | null {
 export function mermaidDeclarationValue(property: string, value: string, diagramId: string | null): string | null {
   const v = value.trim();
   if (v.length === 0 || v.length > 512 || /[\\<>{};@]/.test(v)) return null;
+  if (v.startsWith('var(')) return VARIABLE_PROPERTIES.has(property) ? variableRef(v) : null;
   if (COLOR_PROPERTIES.has(property)) return paint(v, diagramId);
   if (LENGTH_PROPERTIES.has(property)) return LENGTH_LIST.test(v) || LENGTH_KEYWORDS.has(v) ? v : null;
   if (OPACITY_PROPERTIES.has(property)) return LENGTH.test(v) ? v : null;
@@ -213,15 +255,23 @@ const MAX_STYLE_LENGTH = 4096;
 /**
  * A `style` attribute's declarations that pass, re-serialised (`prop: value; ...`), or null when none does.
  * Unlike the math scope, declarations are kept one by one: Mermaid writes junk such as `undefined;` among them.
+ * Only the diagram's root `svg` (`isDiagramRoot`) may define variables.
  */
-export function sanitizeMermaidDeclarations(style: string, diagramId: string | null): string | null {
+export function sanitizeMermaidDeclarations(style: string, diagramId: string | null, isDiagramRoot = false): string | null {
   if (style.length > MAX_STYLE_LENGTH) return null;
   const kept: string[] = [];
   for (const part of style.split(';')) {
     const colon = part.indexOf(':');
     if (colon < 0) continue;
-    const property = part.slice(0, colon).trim().toLowerCase();
+    const written = part.slice(0, colon).trim();
     let value = part.slice(colon + 1).trim();
+    if (OWN_VARIABLE.test(written)) {
+      const own = isDiagramRoot ? variableValue(value) : null;
+      if (own !== null) kept.push(`${written}: ${own}`);
+      continue;
+    }
+
+    const property = written.toLowerCase();
     const important = /\s*!\s*important$/i.test(value);
     if (important) value = value.replace(/\s*!\s*important$/i, '');
     const clean = mermaidDeclarationValue(property, value, diagramId);
@@ -325,7 +375,8 @@ const SVG_ATTRIBUTES: Record<string, Check> = {
   x: lengthList, y: lengthList, dx: lengthList, dy: lengthList, x1: length, x2: length, y1: length, y2: length,
   cx: length, cy: length, r: length, rx: length, ry: length, fx: length, fy: length, width: length, height: length,
   refx: length, refy: length, markerwidth: length, markerheight: length, offset: length, stddeviation: lengthList,
-  'stroke-width': length, 'stroke-dashoffset': length, 'stroke-miterlimit': numberOnly, 'font-size': length,
+  'stroke-width': (v) => variableRef(v) ?? length(v, null), 'stroke-dashoffset': length, 'stroke-miterlimit': numberOnly,
+  'font-size': (v) => variableRef(v) ?? length(v, null),
   textlength: length, rotate: lengthList,
   d: (v) => (PATH_DATA.test(v) ? v : null),
   points: (v) => (NUMBER_LIST.test(v.trim()) ? v.trim() : null),
@@ -345,8 +396,8 @@ const SVG_ATTRIBUTES: Record<string, Check> = {
   mode: (v) => (/^(?:normal|multiply|screen|darken|lighten)$/.test(v) ? v : null),
   type: (v) => (/^(?:matrix|saturate|hueRotate|luminanceToAlpha)$/.test(v) ? v : null),
   values: (v) => (NUMBER_LIST.test(v.trim()) ? v.trim() : null),
-  fill: (v, id) => paint(v, id),
-  stroke: (v, id) => paint(v, id),
+  fill: css('fill'),
+  stroke: css('stroke'),
   'stop-color': css('stop-color'),
   'flood-color': css('flood-color'),
   color: css('color'),
@@ -420,10 +471,13 @@ export function mermaidAttributeValue(tag: string, name: string, value: string, 
       return kept.length > 0 ? kept.slice(0, 32).join(' ') : null;
     }
     case 'style':
-      return sanitizeMermaidDeclarations(value, diagramId);
+      return sanitizeMermaidDeclarations(value, diagramId, t === 'svg');
     case 'href':
       return t === 'a' && isSafeHref(value) ? value : null;
     case 'role':
+      // Mermaid 13 calls the whole diagram one image, which hides its labels from a screen reader. Mermaid 12 called it a
+      // document of graphics, whose text can be read; Folio keeps that.
+      if (t === 'svg' && value === 'img') return 'graphics-document document';
       return ROLES.has(value) ? value : null;
     case 'aria-roledescription':
       return /^[\w -]{1,64}$/.test(value) ? value : null;

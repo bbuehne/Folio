@@ -1,6 +1,7 @@
 # 0294. Mermaid labels are SVG text: `htmlLabels: false`, no `foreignObject`
 
 - **Status:** Accepted (revisit)
+- **Amended by:** ADR 0883 (Mermaid 13)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.7
 

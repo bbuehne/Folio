@@ -12,6 +12,7 @@
  */
 import type { LineRange } from '../editor/changedRegions';
 import { stepRun } from '../editor/changeMarks';
+import { usedByInputMethod } from '../editor/composing';
 import { hasCtrl, hasWin } from '../platform';
 import { cut, displayText } from './display';
 import { type JsonSummary, prettyJson, summarize } from './jsonLine';
@@ -183,7 +184,7 @@ export class LogView {
       this.#filterChanged();
     });
     this.#bar.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (usedByInputMethod(e) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       if (e.key === 'ArrowDown' && e.target !== this.#level) {
         e.preventDefault();
         this.#moveTo(this.#activePosition());

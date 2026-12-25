@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-25
+
 ### Changed
 - Code blocks use newer colouring rules for C#, CSS, Dart, diff, Erlang, Go, Java, LaTeX, log files, PHP and Rust. (folio-yq7y)
 - Diagrams are drawn with Mermaid 13. Flowcharts, state and entity diagrams have right-angled connectors and boxed labels, and drawing is faster. The `neo` look has no effect any more. (folio-s4h)
@@ -412,6 +414,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.4]: https://github.com/bbuehne/Folio/releases/tag/v0.13.4
 [0.13.3]: https://github.com/bbuehne/Folio/releases/tag/v0.13.3
 [0.13.2]: https://github.com/bbuehne/Folio/releases/tag/v0.13.2
 [0.13.1]: https://github.com/bbuehne/Folio/releases/tag/v0.13.1

@@ -33,8 +33,9 @@ with an error on anything else, so a construct C# cannot represent fails loudly.
 | `transfer.ts` | Chunked transfers: split with the surrogate-pair rule, reassembly with a SHA-256 check (ADR 0045). |
 | `text.ts` | `lfSha256` (pre-save hash, equal to `TextDocument.ComputeLfNormalizedSha256()`), UTF-8 length, `toWellFormed`. |
 | `monaco.ts` | `fromMonacoChanges`: Monaco content changes to `doc.changed` edits (ADR 0049). No Monaco import. |
-| `transport.ts` | `BridgeTransport`, `WebView2Transport` over `window.chrome.webview`, `TestTransport` for Vitest. |
-| `guards.ts` | `createBridgeTransport`: a transport only in the top window of `https://app.folio.invalid` inside WebView2. |
+| `transport.ts` | `BridgeTransport`, `WebView2Transport` over `window.chrome.webview`, `WebKitTransport` for a WKWebView (ADR 0884), `TestTransport` for Vitest. |
+| `webHost.ts` | Which web view the bundle is built for, and the app origin there. Fixed by the build (`FOLIO_WEB_HOST`). |
+| `guards.ts` | `createBridgeTransport`: a transport only in the top window of the app origin, inside the web view the bundle is built for. |
 | `client.ts` | `BridgeClient`: handshake, correlation, timeouts, chunking, ordered dispatch, typed `emit`/`on`/`handle`. |
 
 ## Use

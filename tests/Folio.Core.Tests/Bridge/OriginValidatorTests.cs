@@ -82,4 +82,36 @@ public class OriginValidatorTests
         Assert.False(OriginValidator.IsAppOrigin("https://app.folio.invalid./"));
         Assert.True(OriginValidator.IsAppOrigin("https://app.folio.invalid/"));
     }
+
+    [Fact]
+    public void The_main_frame_of_the_WebKit_app_pages_counts_as_the_app_origin()
+    {
+        string? source = OriginValidator.FromWebKit("folio-app", "app", 0, isMainFrame: true);
+        Assert.Equal(OriginValidator.AppOrigin, source);
+        Assert.True(OriginValidator.IsAppOrigin(source));
+    }
+
+    [Theory]
+    [InlineData("folio-app", "app", 0, false)] // a frame, even of the app pages
+    [InlineData("folio-app", "app", 80, true)]
+    [InlineData("folio-app", "app", -1, true)]
+    [InlineData("folio-user", "doc", 0, true)] // a user's own HTML
+    [InlineData("folio-user", "app", 0, true)]
+    [InlineData("folio-app", "doc", 0, true)]
+    [InlineData("folio-app", "app.", 0, true)]
+    [InlineData("folio-app", "", 0, true)]
+    [InlineData("folio-app", null, 0, true)]
+    [InlineData("Folio-App", "app", 0, true)]
+    [InlineData("folio-app:", "app", 0, true)]
+    [InlineData("https", "app.folio.invalid", 0, true)] // the Windows address has no meaning in WebKit
+    [InlineData("https", "app", 0, true)]
+    [InlineData("file", "", 0, true)]
+    [InlineData("", "", 0, true)] // an opaque origin
+    [InlineData(null, null, 0, true)]
+    public void Any_other_WebKit_sender_is_refused(string? protocol, string? host, long port, bool isMainFrame)
+    {
+        string? source = OriginValidator.FromWebKit(protocol, host, port, isMainFrame);
+        Assert.Null(source);
+        Assert.False(OriginValidator.IsAppOrigin(source));
+    }
 }

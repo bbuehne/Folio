@@ -294,6 +294,29 @@ function mapClosure(): Plugin {
 
 const BUILD_ID = process.env.FOLIO_BUILD_ID ?? 'dev';
 
+/** The web view the pages are built for (ADR 0884): WebView2, or WebKit for a Mac or iOS shell (`pnpm run build:webkit`). */
+const WEB_HOST = process.env.FOLIO_WEB_HOST ?? 'webview2';
+if (WEB_HOST !== 'webview2' && WEB_HOST !== 'webkit') throw new Error(`FOLIO_WEB_HOST is '${WEB_HOST}'; it must be 'webview2' or 'webkit'.`);
+
+/** Stops the build when the editor page holds the other web view's origin or channel (ADR 0884), or lacks its own origin. */
+function oneWebHost(): Plugin {
+  const webkit = ['folio-app://', 'folioReceive', 'messageHandlers'];
+  const webview2 = ['https://app.folio.invalid'];
+  const [own, other] = WEB_HOST === 'webkit' ? [webkit, webview2] : [webview2, webkit];
+  return {
+    name: 'folio-one-web-host',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const code = Object.values(bundle).map((file) => (file.type === 'chunk' ? file.code : '')).join('\n');
+      const extra = other.filter((text) => code.includes(text));
+      const missing = own.filter((text) => !code.includes(text));
+      if (extra.length > 0 || missing.length > 0) {
+        throw new Error(`The ${WEB_HOST} bundle must hold only its own bridge channel; found: ${extra.join(', ') || 'none'}; missing: ${missing.join(', ') || 'none'}.`);
+      }
+    },
+  };
+}
+
 /**
  * Writes the build id the bundle was stamped with to dist/folio-build-id.txt (ADR 0133), so the MSBuild web step can
  * tell that a dist built by hand (`pnpm run build`, id `dev`) does not belong to the current Folio.exe and rebuild it.
@@ -335,8 +358,9 @@ export default defineConfig({
   // Vitest and Playwright runs have none and use 'dev', like the test hosts.
   define: {
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
+    __FOLIO_WEB_HOST__: JSON.stringify(WEB_HOST),
   },
-  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile()],
+  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile(), oneWebHost()],
   // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
   worker: {
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk
@@ -345,7 +369,8 @@ export default defineConfig({
     plugins: () => [workerSafeEntityDecoder(), vegaNotices()],
   },
   build: {
-    outDir: 'dist',
+    // A folder of its own, so a WebKit build can never end up in the Windows package.
+    outDir: WEB_HOST === 'webkit' ? 'dist-webkit' : 'dist',
     emptyOutDir: true,
     // The editor chunk is Monaco's core (about 3.5 MB, ADR 0121). It is read from the app folder
     // through the WebView2 virtual host, never downloaded, so the 500 kB network-oriented warning

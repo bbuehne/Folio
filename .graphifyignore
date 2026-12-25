@@ -3,6 +3,7 @@
 fixtures/
 docs/screenshots/
 src/Folio.Web/dist/
+src/Folio.Web/dist-webkit/
 src/Folio.Web/node_modules/
 **/bin/
 **/obj/

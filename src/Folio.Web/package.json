@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "vite build && vite build -c vite.pdfview.config.ts",
+    "build:webkit": "node scripts/build-webkit.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

@@ -2,7 +2,8 @@
  * Transports carry envelopes between the page and the host. `WebView2Transport` uses
  * `window.chrome.webview`: `postMessage(object)` arrives at the host's `WebMessageReceived` (read
  * with `args.WebMessageAsJson`), and the host's `PostWebMessageAsJson` arrives as a `message`
- * event whose `data` is the parsed object. `TestTransport` stands in for it in Vitest.
+ * event whose `data` is the parsed object. `WebKitTransport` is its counterpart for a WKWebView (ADR 0884).
+ * `TestTransport` stands in for both in Vitest.
  */
 
 export type MessageListener = (data: unknown) => void;
@@ -49,6 +50,63 @@ export class WebView2Transport implements BridgeTransport {
       this.webview.removeEventListener('message', handler);
     };
   }
+}
+
+/** The part of a WebKit script message handler (`webkit.messageHandlers.folio`) the bridge uses. */
+export interface WebKitHandler {
+  postMessage(message: unknown): unknown;
+}
+
+/** The name the shell registers its script message handler under. */
+export const WEBKIT_HANDLER = 'folio';
+
+/** The function the shell calls to give the page a message; it exists while the page listens. */
+export const WEBKIT_RECEIVE = 'folioReceive';
+
+/** Returns `window.webkit.messageHandlers.folio` if the page runs in a WKWebView that has it. */
+export function findWebKitHandler(win: object): WebKitHandler | undefined {
+  const webkit: unknown = Reflect.get(win, 'webkit');
+  if (typeof webkit !== 'object' || webkit === null) return undefined;
+  const handlers: unknown = Reflect.get(webkit, 'messageHandlers');
+  if (typeof handlers !== 'object' || handlers === null) return undefined;
+  const handler: unknown = Reflect.get(handlers, WEBKIT_HANDLER);
+  if (typeof handler !== 'object' || handler === null) return undefined;
+  return typeof Reflect.get(handler, 'postMessage') === 'function' ? (handler as WebKitHandler) : undefined;
+}
+
+/**
+ * The bridge in a WKWebView. Both ways an envelope travels as JSON text: WebKit would turn an object into Objective-C values,
+ * in which `true` and `1` are hard to tell apart. The page posts to the script message handler `folio`; the shell calls
+ * `folioReceive(json)` in the page (`callAsyncJavaScript`, with the text as an argument, never pasted into the script).
+ */
+export class WebKitTransport implements BridgeTransport {
+  readonly #listeners = new Set<MessageListener>();
+
+  constructor(
+    private readonly handler: WebKitHandler,
+    private readonly win: object,
+  ) {}
+
+  send(message: object): void {
+    this.handler.postMessage(JSON.stringify(message));
+  }
+
+  subscribe(listener: MessageListener): () => void {
+    if (this.#listeners.size === 0) {
+      Object.defineProperty(this.win, WEBKIT_RECEIVE, { value: this.#receive, configurable: true, enumerable: false, writable: false });
+    }
+
+    this.#listeners.add(listener);
+    return () => {
+      if (this.#listeners.delete(listener) && this.#listeners.size === 0) Reflect.deleteProperty(this.win, WEBKIT_RECEIVE);
+    };
+  }
+
+  /** Text that is not JSON throws, so the shell's call fails instead of the message getting lost unseen. */
+  readonly #receive = (json: string): void => {
+    const data: unknown = JSON.parse(json);
+    for (const listener of [...this.#listeners]) listener(data);
+  };
 }
 
 /** In-memory transport for tests: records what the page sends and delivers host messages. */

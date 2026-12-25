@@ -58,6 +58,26 @@ public static class OriginValidator
                uri.UserInfo.Length == 0;
     }
 
+    /// <summary>The scheme of the app pages in a WebKit shell: <c>folio-app://app</c> (ADR 0850, 0884).</summary>
+    public const string WebKitAppScheme = "folio-app";
+
+    /// <summary>The host of the app pages in a WebKit shell.</summary>
+    public const string WebKitAppHost = "app";
+
+    /// <summary>
+    /// The source URI a WebKit shell passes to <see cref="BridgeEndpoint.ReceiveAsync"/>: <see cref="AppOrigin"/> for a message
+    /// from the main frame of the app pages, else null, which the endpoint refuses. The arguments are the fields of the message's
+    /// <c>WKFrameInfo</c>: <c>securityOrigin.protocol</c>, <c>.host</c>, <c>.port</c> (0 when the address names none) and
+    /// <c>isMainFrame</c>. They compare exactly: WebKit reports scheme and host in lower case.
+    /// </summary>
+    public static string? FromWebKit(string? protocol, string? host, long port, bool isMainFrame) =>
+        isMainFrame &&
+        port == 0 &&
+        string.Equals(protocol, WebKitAppScheme, StringComparison.Ordinal) &&
+        string.Equals(host, WebKitAppHost, StringComparison.Ordinal)
+            ? AppOrigin
+            : null;
+
     private static bool AsciiEqualsIgnoreCase(ReadOnlySpan<char> value, string expected)
     {
         for (int i = 0; i < expected.Length; i++)

@@ -181,6 +181,13 @@ export function themeVariables(p: MermaidPalette): Record<string, unknown> {
     vars[`cScale${String(i)}`] = c;
     vars[`cScaleLabel${String(i)}`] = hc ? p.bg : p.fg;
   });
+  // A timeline's arrow and connectors take the label colour of the twelfth series, which in high contrast is the page
+  // colour: they would not show. That one series is text on the page colour instead, readable both ways.
+  if (hc) {
+    vars['cScale11'] = p.bg;
+    vars['cScaleLabel11'] = p.fg;
+  }
+
   series.slice(0, 8).forEach((c, i) => {
     vars[`git${String(i)}`] = c;
     vars[`gitBranchLabel${String(i)}`] = hc ? p.bg : p.bg;
@@ -205,9 +212,10 @@ export const SECURE_KEYS: readonly string[] = [
   'logLevel', 'wrap', 'look', 'layout', 'handDrawnSeed',
 ];
 
-/** Layouts a document may choose (ADR 0292). ELK is not bundled (ADR 0295). */
+/** Layouts a document may choose (ADR 0292). ELK is an optional Mermaid plugin Folio does not ship (ADR 0883). */
 export const DOCUMENT_LAYOUTS: ReadonlySet<string> = new Set(['dagre', 'layered', 'cose-bilkent']);
-const LOOKS: ReadonlySet<string> = new Set(['classic', 'handDrawn', 'neo']);
+/** `handDrawn` is drawn by Mermaid's hand-drawn plugin. Mermaid 13 made `neo` part of its themes, and Folio sets the theme. */
+const LOOKS: ReadonlySet<string> = new Set(['classic', 'handDrawn']);
 
 export type MermaidSiteConfig = Record<string, unknown>;
 
@@ -230,14 +238,15 @@ export function deepMerge(a: Record<string, unknown>, b: Record<string, unknown>
  * The configuration for `mermaid.initialize`: Folio's defaults, then the document's filtered configuration, then
  * every security-relevant key again (so nothing a document says can change them, whatever the filter let through).
  */
-export function mermaidSiteConfig(palette: MermaidPalette, documentConfig: Record<string, unknown> = {}): MermaidSiteConfig {
+export function mermaidSiteConfig(palette: MermaidPalette, documentConfig: Record<string, unknown> = {}, width?: number): MermaidSiteConfig {
   const defaults: Record<string, unknown> = {
     layout: 'dagre',
-    look: 'classic',
     handDrawnSeed: 1,
     wrap: false,
     markdownAutoWrap: true,
     fontSize: 16,
+    // Mermaid 13 no longer looks at the page: without this a Gantt chart is laid out 1200 px wide and then scaled down.
+    ...(width === undefined ? {} : { gantt: { useWidth: width } }),
   };
   const fixed: Record<string, unknown> = {
     startOnLoad: false,
@@ -324,7 +333,7 @@ function filterObject(raw: Record<string, unknown>, depth: number): Record<strin
 
 /**
  * The part of a document's Mermaid configuration Folio honours (ADR 0292). Top level: `layout` (dagre, layered,
- * cose-bilkent), `look` (classic, handDrawn, neo), `handDrawnSeed`, `fontSize` (8 to 48), `wrap`,
+ * cose-bilkent), `look` (classic, handDrawn), `handDrawnSeed`, `fontSize` (8 to 48), `wrap`,
  * `markdownAutoWrap`, and the per-diagram sections in {@link DOCUMENT_SECTIONS}. Inside a section: keys not matching
  * the deny pattern, with booleans, numbers up to 10,000 in magnitude, plain strings up to 100 characters, arrays of
  * those, nested at most three levels. Everything else is dropped silently (as Mermaid drops unknown keys).
@@ -379,14 +388,14 @@ export interface PreparedMermaidSource {
 }
 
 /**
- * Mermaid 12.4.1's directive pattern (`src/diagram-api/regexes.ts`, MIT): `%%{type: args}%%` or `%%{type}%%`.
+ * Mermaid's directive pattern (12.4.1; Mermaid 13 reads the same forms) (`src/diagram-api/regexes.ts`, MIT): `%%{type: args}%%` or `%%{type}%%`.
  * Folio removes every match, exactly as Mermaid's own `removeDirectives` would, after reading `init`/`initialize`
  * arguments and `wrap`.
  */
 const DIRECTIVE = /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
 
 /**
- * Mermaid 12.4.1's front matter matcher (`matchFrontMatter` in `src/diagram-api/regexes.ts`, MIT), so Folio finds
+ * Mermaid's front matter matcher (12.4.1; what may come before the block in Mermaid 13 is {@link BEFORE_FRONT_MATTER}) (`matchFrontMatter` in `src/diagram-api/regexes.ts`, MIT), so Folio finds
  * exactly the front matter Mermaid would: an optional indent, `---`, a line break, the body, and the last line
  * that is the indent plus `---`.
  */
@@ -422,6 +431,13 @@ export function matchFrontMatter(text: string): { indent: string; body: string; 
   return undefined;
 }
 
+/** The lines Mermaid 13 steps over to find the front matter: blank ones, `%%` comments and directives of one line. */
+const BEFORE_FRONT_MATTER = /^(?:[^\S\n]*(?:%%(?!\{)[^\n]*|%%\{[^\n]*\}%%[^\S\n]*)?\n)+/;
+
+function lengthBeforeFrontMatter(text: string): number {
+  return BEFORE_FRONT_MATTER.exec(text)?.[0].length ?? 0;
+}
+
 function lineBreaks(text: string): number {
   let n = 0;
   for (const c of text) if (c === '\n') n++;
@@ -439,10 +455,11 @@ export function prepareMermaidSource(source: string): PreparedMermaidSource {
     throw new MermaidSourceError(`The diagram is longer than ${String(MAX_MERMAID_SOURCE)} characters.`);
   }
 
-  let text = source.replace(/\r\n?/g, '\n');
+  let text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   let raw: Record<string, unknown> = {};
   let head = '';
-  const front = matchFrontMatter(text);
+  const before = text.slice(0, lengthBeforeFrontMatter(text));
+  const front = matchFrontMatter(text.slice(before.length));
   if (front !== undefined) {
     const body = front.indent.length > 0 ? front.body.split('\n').map((l) => (l.startsWith(front.indent) ? l.slice(front.indent.length) : l)).join('\n') : front.body;
     let parsed: unknown;
@@ -461,12 +478,13 @@ export function prepareMermaidSource(source: string): PreparedMermaidSource {
 
     if (isRecord(meta['config'])) raw = meta['config'];
     if (typeof kept['displayMode'] === 'string') raw = deepMerge(raw, { gantt: { displayMode: kept['displayMode'] } });
-    const original = text.slice(0, front.length);
+    const original = text.slice(before.length, before.length + front.length);
     head = Object.keys(kept).length > 0 ? `---\n${stringifyYaml(kept, { lineWidth: 0 })}---\n` : '';
     // Keep the line count, so Mermaid's error messages name the lines of the original source.
     const missing = lineBreaks(original) - lineBreaks(head);
     if (missing > 0) head += '\n'.repeat(missing);
-    text = text.slice(front.length);
+    // The lines before the block go behind it: the diagram's own lines keep their numbers.
+    text = before + text.slice(before.length + front.length);
   }
 
   // Directives: read init and wrap, then remove every match until none is left (removal could join two halves).
@@ -497,7 +515,13 @@ export function prepareMermaidSource(source: string): PreparedMermaidSource {
 
     if (!found) break;
     if (round >= 8) throw new MermaidSourceError('The diagram has directives Folio cannot take apart.');
-    text = text.replace(DIRECTIVE, '');
+    // A directive over several lines leaves its line breaks, so error messages name the right line.
+    text = text.replace(DIRECTIVE, (m) => '\n'.repeat(lineBreaks(m)));
+  }
+
+  // A second block, or one that only a removed directive uncovered, would be read by Mermaid without Folio's filter.
+  if (matchFrontMatter(text.slice(lengthBeforeFrontMatter(text))) !== undefined) {
+    throw new MermaidSourceError('The diagram has more than one front matter block, or something before it that Folio cannot step over.');
   }
 
   let merged: Record<string, unknown> = {};

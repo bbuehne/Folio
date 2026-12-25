@@ -78,6 +78,10 @@ describe('attributes', () => {
     expect(mermaidAttributeValue('div', 'data-source-start', '12', true, null)).toBe('12');
   });
 
+  it('makes a diagram a document a screen reader can read into, not one image', () => {
+    expect(mermaidAttributeValue('svg', 'role', 'img', false, D)).toBe('graphics-document document');
+  });
+
   it('keeps passing declarations one by one', () => {
     expect(sanitizeMermaidDeclarations('fill:#f00;undefined;stroke:url(https://x);stroke-width:4px;position:fixed', D)).toBe('fill: #f00; stroke-width: 4px');
     expect(sanitizeMermaidDeclarations('font-family: x;background:url(y)', D)).toBe('font-family: x');

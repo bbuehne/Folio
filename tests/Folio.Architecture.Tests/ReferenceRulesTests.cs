@@ -68,6 +68,7 @@ public class ReferenceRulesTests
     public void The_folio_launcher_references_no_Folio_assembly()
     {
         // src/Folio.Cli (assembly "folio") is published NativeAOT and must stay tiny and independent (ADR 0722).
+        ArchitectureRules.SkipUnlessBuiltHere("Folio.Cli");
         string[] folioReferences = ArchitectureRules.LoadFolioAssembly("Folio.Cli", "folio")
             .GetReferencedAssemblies()
             .Select(r => r.Name!)
@@ -82,6 +83,7 @@ public class ReferenceRulesTests
     public void The_setup_bootstrapper_references_no_Folio_assembly()
     {
         // src/Folio.Setup (assembly "Folio-Setup") runs before anything is installed, published NativeAOT (ADR 0732).
+        ArchitectureRules.SkipUnlessBuiltHere("Folio.Setup");
         string[] folioReferences = ArchitectureRules.LoadFolioAssembly("Folio.Setup", "Folio-Setup")
             .GetReferencedAssemblies()
             .Select(r => r.Name!)
@@ -98,6 +100,7 @@ public class ReferenceRulesTests
         // src/Folio.PreviewHandler (folio-4x5.4, ADR 0736) runs beside Explorer as its own COM server: Core for decoding,
         // settings and paths, WebView2's Core API for rendering; never the WPF shell, the ViewModels, WPF, WinForms or
         // the updater (it must start fast and never be mistaken for the app).
+        ArchitectureRules.SkipUnlessBuiltHere("Folio.PreviewHandler");
         string[] references = ArchitectureRules.LoadFolioAssembly("Folio.PreviewHandler")
             .GetReferencedAssemblies()
             .Select(r => r.Name!)

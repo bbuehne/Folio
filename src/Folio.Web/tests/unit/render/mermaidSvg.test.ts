@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Mermaid's SVG to safe DOM (folio-7aq.7, ADR 0291) on real Mermaid 12.4.1 output recorded in Edge
+// Mermaid's SVG to safe DOM (folio-7aq.7, ADR 0291) on real Mermaid 13.0.0 output recorded in Edge
 // (`scripts/record-mermaid.ts`, ids `user-content-mermaid-r1`) and on hostile SVG. jsdom, not happy-dom: DOMPurify
 // refuses to sanitize in place under happy-dom.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -107,9 +107,15 @@ describe('recorded Mermaid output', () => {
         .map((e) => e.textContent)
         .join('|');
     expect(text(host)).toBe(text(original));
-    const css = host.querySelector('style')?.textContent ?? '';
-    expect(css.length).toBeGreaterThan(200);
-    expect(css).toContain(`#${D}`);
+    // Mermaid 13 writes no <style>: colours, font and line widths are variables on the root, used by the shapes. Every
+    // variable it defines must survive with its value, and every reference to one must still be there.
+    const variables = (root: Element): string[] =>
+      (root.querySelector('svg')?.getAttribute('style') ?? '').split(';').filter((d) => /^\s*--/.test(d)).map((d) => d.replace(/\s+/g, '')).sort();
+    expect(variables(original).length).toBeGreaterThanOrEqual(2); // the font and its size, at least
+    expect(variables(host)).toEqual(variables(original));
+    const references = (root: Element): number => [...root.querySelectorAll('svg, svg *')].reduce((n, e) => n + e.getAttributeNames().filter((a) => (e.getAttribute(a) ?? '').includes('var(--_')).length, 0);
+    expect(references(original)).toBeGreaterThan(0);
+    expect(references(host)).toBe(references(original));
   });
 
   it.each(RECORDED)('%s: the DOMPurify pass agrees with the builder (changes nothing)', (_name, svg) => {
@@ -119,17 +125,22 @@ describe('recorded Mermaid output', () => {
     expect(diagram.outerHTML).toBe(before);
   });
 
-  it('turns Mermaid ids that are not prefixed into diagram ids and follows the references', () => {
-    const host = mount(RECORDED.find(([n]) => n === 'sequence')?.[1] ?? '');
-    expect(host.querySelector(`[id="${D}--actor0"], [id^="${D}--"]`)).not.toBeNull();
+  it('turns ids that are not prefixed into diagram ids and follows the references', () => {
+    // Mermaid 13 gives only the root an id, so the recordings no longer show this; a gradient of a later version would.
+    const host = mount(`<svg id="${D}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="grad"></linearGradient></defs><rect fill="url(#grad)" width="1" height="1"/></svg>`);
+    expect(host.querySelector(`[id="${D}--grad"]`)).not.toBeNull();
+    expect(host.querySelector('rect')?.getAttribute('fill')).toBe(`url(#${D}--grad)`);
   });
 
-  it('keeps a safe link from a sequence diagram as href and never a javascript: one', () => {
-    const host = mount(RECORDED.find(([n]) => n === 'hostileSequence')?.[1] ?? '');
+  it('keeps a safe link of a flowchart node as href and never a javascript: one', () => {
+    const host = mount(RECORDED.find(([n]) => n === 'hostileFlowchart')?.[1] ?? '');
     const links = [...host.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toContain('https://example.com/');
     expect(links.join(' ')).not.toMatch(/javascript/i);
-    // The label `<img src=x onerror=...>` is text in a tspan, never an element.
+  });
+
+  it('keeps markup in a label as text, never as an element', () => {
+    const host = mount(RECORDED.find(([n]) => n === 'hostileSequence')?.[1] ?? '');
     expect(host.querySelector('img, [onerror]')).toBeNull();
     expect(host.textContent).toContain('<img src=x onerror=alert(1)>');
   });
@@ -164,6 +175,32 @@ describe('hostile SVG (Mermaid bypassed)', () => {
     expect(host.textContent).toContain('ok');
     expect(host.querySelector('[id="app"], [id="folio-preview"], [id="getElementById"], [id="__proto__"]')).toBeNull();
     expect(host.querySelector('.folio-remote-bar, .folio-markdown')).toBeNull();
+  });
+
+  it.each([
+    ['a remote reference', '--_l: url(https://evil.test/x)'],
+    ['a function that is not known', '--_l: image-set("https://evil.test/x" 1x)'],
+    ['a fallback with a remote reference', '--_l: var(--mermaid-lineColor, url(https://evil.test/x))'],
+    ["the page's own variable", '--_l: var(--folio-md-bg)'],
+    ["setting the page's own variable", '--folio-md-bg: red'],
+    ['setting a Mermaid page variable', '--mermaid-lineColor: red'],
+    ['an escape', '--_l: \\75rl(x)'],
+    ['a comment', '--_l: red/**/'],
+    ['brackets that do not match', '--_l: calc(1px'],
+    ['a quote that does not close', "--_l: 'a"],
+  ])('drops a variable on the root with %s', (_name, declaration) => {
+    const host = mount(svg('<text>ok</text>', `style='${declaration.replaceAll("'", '&#39;')};--_ok: #123456'`));
+    assertSafe(host);
+    expect(host.querySelector('svg')?.getAttribute('style')).toBe('--_ok: #123456');
+  });
+
+  it('keeps variables only on the root, and references only to the diagram own variables', () => {
+    const host = mount(svg('<g style="--_l: red;fill: #fff"><rect fill="var(--_l)" stroke="var(--folio-md-bg)" width="var(--_l)"/><text fill="var(--_l, url(https://evil.test/x))">ok</text></g>'));
+    assertSafe(host);
+    expect(host.querySelector('g')?.getAttribute('style')).toBe('fill: #fff');
+    expect(host.querySelector('rect')?.getAttribute('fill')).toBe('var(--_l)');
+    for (const name of ['stroke', 'width']) expect(host.querySelector('rect')?.hasAttribute(name)).toBe(false);
+    expect(host.querySelector('text')?.hasAttribute('fill')).toBe(false);
   });
 
   it('prefixes clobbering ids instead of keeping them', () => {

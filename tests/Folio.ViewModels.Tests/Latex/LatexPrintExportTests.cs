@@ -3,6 +3,7 @@ using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
 using Folio.Core.Latex;
 using Folio.Core.Settings;
+using Folio.Core.Tests;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Latex;
@@ -166,7 +167,7 @@ public sealed class LatexPrintExportTests : IDisposable
         _dialogs.SaveAsAnswers.Enqueue(target);
 
         bool exported;
-        using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (HeldFile.AgainstReplacing(target))
         {
             exported = await tab.ExportPdfAsync(Ct);
         }

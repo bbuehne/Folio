@@ -252,6 +252,13 @@ internal sealed class TempDir : IDisposable
 
     public string Write(string name, string text) => Write(name, new System.Text.UTF8Encoding(false).GetBytes(text));
 
+    /// <summary>Writes the file into a new folder of its own in this one.</summary>
+    public string WriteInFolder(string folder, string name, string text)
+    {
+        Directory.CreateDirectory(File(folder));
+        return Write(System.IO.Path.Combine(folder, name), text);
+    }
+
     /// <summary>Copies a fixture from <c>fixtures/&lt;folder&gt;/&lt;name&gt;</c> into this folder and returns the copy's path.</summary>
     public string CopyFixture(string folder, string name)
     {

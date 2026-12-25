@@ -1,6 +1,7 @@
 # 0292. What a document may configure in Mermaid
 
 - **Status:** Accepted (revisit)
+- **Amended by:** ADR 0883 (Mermaid 13)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.7
 

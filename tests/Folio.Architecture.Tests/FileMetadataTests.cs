@@ -25,6 +25,7 @@ public sealed class FileMetadataTests
     [MemberData(nameof(ShippedFiles))]
     public void Shipped_file_names_Folio_as_product_and_publisher(string project, string fileName, string description)
     {
+        ArchitectureRules.SkipUnlessBuiltHere(project);
         FileVersionInfo info = FileVersionInfo.GetVersionInfo(FindBuiltFile(project, fileName));
 
         Assert.Equal("Folio", info.ProductName);

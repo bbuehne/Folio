@@ -4308,5 +4308,21 @@ Written by the Folio(mac) session, read and tested on Windows here, merged with 
   proven: the test now says what the command answered.
 - After 0.13.2: the same short retry for the settings file, which is read again right before each write (folio-ij6), the Inbox history, stored
   keys and the copies of Replace in Files. Checked and fine already: unsaved text and the session at start, recent files, tab colours, comments.
+- CI has a second test job on a Mac for Core, ViewModels and the architecture rules (folio-kgc.11). A test that only fits Windows needs a skip
+  with its reason, or that job fails.
+- A screen reader toggle on a task checkbox right after the first drawing was lost once in 15 launches here and never in 120 on CI; pressing again
+  works. Cause not proven, no change made (folio-0tv, ADR 0283 addendum). 0.13.2 was published on 2026-12-24.
+- The first drawing of a long document kept its limits in 50 CI runs in a row (longest task at most 107 ms, limit 400), so folio-3h5 is closed.
+- Package check 2026-12-24: NuGet lists nothing. pnpm audit lists three advisories in packages inside other packages. The older KaTeX is not in the built app;
+  the older DOMPurify is built into Monaco, which does not use the option the advisories are about. Folio's own copies are newer. It goes with the next Monaco.
 - Not covered: SMB, NFS and Intel Macs.
 
+### M9: Mermaid 13 (folio-s4h, ADR 0883)
+
+**Built.** Mermaid 12.4.1 to 13.0.0 with its hand-drawn plugin. The scope accepts Mermaid's own variables on the root only; the
+front matter filter steps over the same lines Mermaid does and is tested against the real Mermaid; the diagram's role lets
+a screen reader read the labels; a Gantt chart gets the width of its block; a timeline's lines show in high contrast.
+**Licenses.** The build step now fails when it cannot find Mermaid, and ships the notices inside its packages.
+**Changed on purpose.** Test data re-recorded from 13.0.0. The tests that asserted the `<style>` element, extra ids and the sequence menu
+links (never reachable in Folio) now assert the variables, a hand-written reference and flowchart links.
+**Lost.** `look: neo`. **Not checked.** WKWebView on the Mac; a screen reader by ear.

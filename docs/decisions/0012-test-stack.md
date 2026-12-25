@@ -49,6 +49,16 @@ What the spec leaves open is versions and runner wiring; those were set in M0
   modules. Microsoft's docs say the whole-run zero-test verdict needs the .NET 11
   SDK, so on SDK 10 a single empty module fails the run.
 
+## Amendment 2026-12-23: the shared libraries are tested on a Mac too (folio-kgc.11)
+
+CI has a job of its own, `macos` on `macos-latest`, that builds and runs `Folio.Core.Tests` (with the real Tectonic tests),
+`Folio.ViewModels.Tests` and `Folio.Architecture.Tests`. The Windows job is unchanged and does not wait for it. The programs for
+Windows, their tests and the web suites are not run there.
+
+- A test that needs Windows is skipped elsewhere with `Assert.SkipUnless` and a reason; everything else has to pass on both.
+- A test of a write that fails uses `HeldFile`: a Mac replaces a file whoever has it open, so there the folder refuses instead.
+- First runs on GitHub's runner: 51535793679 and 51603608540, green, about 3 minutes.
+
 ## Alternatives considered
 
 - **xUnit v3 on VSTest:** works, but needs the two extra packages and the

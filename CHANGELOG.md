@@ -8,6 +8,15 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ### Changed
 - Code blocks use newer colouring rules for C#, CSS, Dart, diff, Erlang, Go, Java, LaTeX, log files, PHP and Rust. (folio-yq7y)
+- Diagrams are drawn with Mermaid 13. Flowcharts, state and entity diagrams have right-angled connectors and boxed labels, and drawing is faster. The `neo` look has no effect any more. (folio-s4h)
+
+### Fixed
+- The arrow and connecting lines of a timeline diagram now show in high contrast. (folio-s4h)
+- A finished task in a Gantt chart is now readable in the dark theme. (folio-s4h)
+- A diagram with math in a label is now drawn, with the math as you typed it. Before, you saw only an error. (folio-s4h)
+- An error message about a diagram now names the right line when a setting before it takes several lines. (folio-s4h)
+
+## [0.13.3] - 2026-12-24
 
 ### Fixed
 - A changed setting is no longer refused when another program, such as a virus scanner, holds the settings file for a moment. The same goes for reading the answers kept by the Inbox, a stored key and the copy for undoing Replace in Files. (folio-ij6)
@@ -402,6 +411,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.3]: https://github.com/bbuehne/Folio/releases/tag/v0.13.3
 [0.13.2]: https://github.com/bbuehne/Folio/releases/tag/v0.13.2
 [0.13.1]: https://github.com/bbuehne/Folio/releases/tag/v0.13.1
 [0.13.0]: https://github.com/bbuehne/Folio/releases/tag/v0.13.0

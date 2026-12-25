@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Changed
+- Code blocks use newer colouring rules for C#, CSS, Dart, diff, Erlang, Go, Java, LaTeX, log files, PHP and Rust. (folio-yq7y)
+
 ### Fixed
 - A changed setting is no longer refused when another program, such as a virus scanner, holds the settings file for a moment. The same goes for reading the answers kept by the Inbox, a stored key and the copy for undoing Replace in Files. (folio-ij6)
 

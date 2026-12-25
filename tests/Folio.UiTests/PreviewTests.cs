@@ -169,11 +169,11 @@ public class PreviewTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
-        // Mermaid writes each word of an SVG label as its own tspan, and UI Automation exposes each as a text node
-        // ("Show", " banner"): look for a one-word edge label and the first word of a node label.
+        // Since Mermaid 13 (ADR 0883) a line of a label is one text, so UI Automation reads it whole (before, each word
+        // was its own text node): look for an edge label and a node label of two words.
         AutomationElement edge = FolioApp.WaitForPageElementText(host, "folio-preview", "yes");
         Assert.False(edge.IsOffscreen);
-        FolioApp.WaitForPageElementText(host, "folio-preview", "Show");
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Show banner");
 
         Assert.Equal(before, File.ReadAllBytes(file));
     }

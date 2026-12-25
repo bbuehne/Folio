@@ -13,6 +13,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - The arrow and connecting lines of a timeline diagram now show in high contrast. (folio-s4h)
 - A finished task in a Gantt chart is now readable in the dark theme. (folio-s4h)
+- The circle for "zero or more" in an entity diagram is no longer a white dot in the dark theme. (folio-0im0)
 - A diagram with math in a label is now drawn, with the math as you typed it. Before, you saw only an error. (folio-s4h)
 - An error message about a diagram now names the right line when a setting before it takes several lines. (folio-s4h)
 

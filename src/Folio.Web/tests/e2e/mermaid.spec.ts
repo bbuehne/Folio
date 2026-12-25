@@ -186,6 +186,24 @@ test.describe('mermaid diagrams', () => {
     }
   });
 
+  test('the "zero or more" circle of an entity diagram is a ring on the page colour in every theme', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, '```mermaid\nerDiagram\n  A ||--o{ B : has\n```\n', 1);
+    for (const mode of ['light', 'dark', 'highContrast', 'highContrastLight'] as const) {
+      await setTheme(page, mode);
+      await settled(page);
+      const { circles, background } = await page.evaluate(() => ({
+        circles: [...document.querySelectorAll('#folio-preview svg circle')].map((e) => ({ fill: getComputedStyle(e).fill, stroke: getComputedStyle(e).stroke })),
+        background: getComputedStyle(document.querySelector('#folio-preview') ?? document.body).backgroundColor,
+      }));
+      expect(circles.length, mode).toBeGreaterThanOrEqual(1);
+      for (const circle of circles) {
+        expect(circle.fill, mode).toBe(background);
+        expect(circle.stroke, mode).not.toBe(background);
+      }
+    }
+  });
+
   test('a syntax error shows the inline error box, is counted, and the rest of the page renders', async ({ page }) => {
     const env = await openEditorPage(page);
     await open(page, fixture('broken/mermaid-malformed.md'), 1);

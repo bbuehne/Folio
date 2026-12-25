@@ -48,7 +48,9 @@ in four themes and the hostile cases showed what else changed.
 
 - **Logic:** web layer only (`src/render/mermaid*.ts`). No platform services, stored data or protocol.
 - **macOS, iOS companion, Linux:** same code. Mermaid 13's default colours use relative colours (`color(from ...)`), which need
-  a recent WebKit; Folio sets most colours itself. Not tested in WKWebView yet.
+  a recent WebKit; Folio sets most colours itself. Checked on 2026-12-25 in WKWebView (macOS 27.2.1): the twelve
+  diagrams of `fixtures/markdown/mermaid.md` draw correctly, light and dark. Not checked: older macOS, iOS, high contrast
+  themes, export and print there.
 
 ## Alternatives considered
 

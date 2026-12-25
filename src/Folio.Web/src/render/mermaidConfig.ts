@@ -157,6 +157,8 @@ export function themeVariables(p: MermaidPalette): Record<string, unknown> {
     noteBkgColor: fill(p.warning),
     noteTextColor: p.fg,
     noteBorderColor: hc ? p.fg : p.warning,
+    // The ring of 'zero or more' on an entity relationship line: Mermaid fixes it to white, a solid dot on a dark page.
+    erMarkerFill: p.bg,
     errorBkgColor: fill(p.error),
     errorTextColor: p.error,
     pieTitleTextColor: p.fg,

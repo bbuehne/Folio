@@ -4325,4 +4325,4 @@ a screen reader read the labels; a Gantt chart gets the width of its block; a ti
 **Licenses.** The build step now fails when it cannot find Mermaid, and ships the notices inside its packages.
 **Changed on purpose.** Test data re-recorded from 13.0.0. The tests that asserted the `<style>` element, extra ids and the sequence menu
 links (never reachable in Folio) now assert the variables, a hand-written reference and flowchart links.
-**Lost.** `look: neo`. **Not checked.** WKWebView on the Mac; a screen reader by ear.
+**Lost.** `look: neo`. **Checked on the Mac (2026-12-25).** The fixture's twelve diagrams in WKWebView, light and dark. **Not checked.** iOS, older macOS; a screen reader by ear.

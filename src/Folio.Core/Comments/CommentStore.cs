@@ -564,7 +564,7 @@ public sealed partial class CommentStore
     /// <summary>The file's bytes (at most one more than the limit), or null when there is none. Throws for a link, and as busy when a change does not end.</summary>
     /// <remarks>
     /// While another process replaces the file there is a moment without one, which must not be taken for "no comments". Whoever replaces
-    /// it holds the document's lock, so a file that is not there is looked for again: under the lock when its lock file is there, else once more.
+    /// it holds the document's lock, so a file that is not there is looked for again when its lock file is there, until it is back or the lock is free (only then "not there" is true), else once more.
     /// </remarks>
     private byte[]? ReadBytes(string key, bool underLock)
     {
@@ -599,6 +599,12 @@ public sealed partial class CommentStore
         CacheFileLock? held;
         while ((held = CacheFileLock.TryAcquire(LockPath(key))) is null)
         {
+            // Writers in a row can keep the lock taken, but each puts the file back at once.
+            if (TryReadBytes(key) is { } bytes)
+            {
+                return bytes;
+            }
+
             if (Stopwatch.GetElapsedTime(start) > ReadTimeout)
             {
                 throw new IOException("another program is changing them.");

@@ -328,6 +328,22 @@ public sealed class CommentStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_is_back_is_read_while_others_still_hold_the_lock()
+    {
+        await Add(Store(), _doc);
+        string file = FileOf(_doc);
+        File.Move(file, file + ".away");
+        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        {
+            // Busy writers can keep the lock from a reader for longer than it waits, although the file is back at once.
+            var store = new CommentStore(Folder, _clock) { OnMissing = () => File.Move(file + ".away", file) };
+            CommentListResult seen = await store.ListAsync(_doc, Ct);
+            Assert.Equal((CommentStatus.Done, null), (seen.Status, seen.Reason));
+            Assert.Single(seen.Comments);
+        }
+    }
+
+    [Fact]
     public async Task A_change_that_does_not_end_is_said_and_not_shown_as_no_comments()
     {
         await Add(Store(), _doc);

@@ -9,6 +9,7 @@
  * Custom Highlight API (previewFind.ts). While it is open a mutation observer recounts after every re-render (an agent
  * rewrote the file, a diagram finished drawing), keeping the query and not moving the view.
  */
+import { usedByInputMethod } from '../editor/composing';
 import { PreviewFinder } from './previewFind';
 import { formatCount, type FindOptions } from './textSearch';
 
@@ -93,7 +94,7 @@ export class PreviewFindBar {
       this.#scheduleSearch();
     });
     this.#input.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (usedByInputMethod(e) || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         this.#move(!e.shiftKey);
@@ -101,7 +102,7 @@ export class PreviewFindBar {
     });
     // Esc anywhere in the bar closes it; the preview's own keys (scrolling) are not reached from the bar.
     this.element.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      if (e.key === 'Escape' && !usedByInputMethod(e) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
         this.close(true);

@@ -36,8 +36,33 @@ must reload on `webViewWebContentProcessDidTerminate`, the WebKit counterpart of
 error code is: -6661`); Avalonia cannot hide a native web view with `Opacity` (the "hidden" print view drew over the window);
 Uno's Debug build tries to reach a development server (`RemoteControlClient: Failed to connect`).
 
+**Follow-up on 2026-12-24** (folio-kgc.1): a small MAUI Mac Catalyst app with Folio's own `WKWebView` handler (one web view, Folio
+main 79659c7) next to a plain Catalyst `UITextView`, U.S. input source, driven by a UI automation tool with two ways to send keys.
+
+| Input | Plain `UITextView` | Monaco in `WKWebView` |
+|---|---|---|
+| 22 letters as inserted text | All 22 | The first letter; then the last one repeated about every 84 ms until Return was pressed. Letters inserted during the repeat were lost |
+| Key presses about 40 ms apart, 10 different letters | Not run | 9 of 10. The missing one was `a`, pressed after the inserted text above |
+| Key presses about 40 ms apart, 20 times `x` | Not run | All 20 |
+| 5 letters as inserted text, then Return, then `a` three times and `s` | Not run | First letter, then the last one repeated until Return; then `aas` (the first `a` lost) |
+
+- So the loss is in the Catalyst web view, not in Catalyst text input as such. The spike's Avalonia run (AppKit `WKWebView`) lost
+  nothing.
+- **Likely cause, inferred from the pattern; the events themselves were not inspected:** the tool sends inserted text with key
+  code 0, which is also the `A` key, and the Catalyst web view takes events with the same key code as one key held down. That
+  explains the single letter, the repeat and the lost `a`. A keyboard gives every key its own code. WebKit's source (`main`, read
+  2026-12-25) takes the repeat flag from UIKit and makes no repeats itself in this path, so the cause is probably in UIKit, whose
+  source is closed. The spike's run at 50 ms per key (13 of 14) was not repeated.
+- UI automation of this shell must send key presses, not inserted text. **Open risk:** programs that insert text the same way
+  (text expanders, dictation, remote control) may fail in the editor. None was tried.
+- **Idle:** with the app open and idle for 40 minutes, no content process ended and the view stayed usable. The loss seen in the
+  spike (three web views, nearly full disk) was not reproduced and stays unexplained; the reload rule below stands.
+- **Input methods, from WebKit's source only (no input method was tried):** a keydown that an input method used always gets key
+  code 229, but `isComposing` is read from the page when the event is made, so it can already be false for the Return that accepts
+  a word. Folio.Web's find bar, log filter and "Escape clears the change marks" now check both (`editor/composing.ts`).
+
 **Not verified.** A real IME (Japanese, Chinese, Korean input sources were not switched on: only dead-key composition); typing on
-iOS; why synthetic bursts lose keys (Mac Catalyst or MAUI); the interactive print panels; signing, notarization, the App
+iOS; programs that insert text into the Catalyst web view; the interactive print panels; signing, notarization, the App
 Sandbox (the Catalyst app ran unsandboxed and ad-hoc signed) and App Store review of a private WebKit preference; Release, trimmed
 or AOT builds, startup time and memory; Mac Catalyst desktop conventions (menus, multiple windows, file panels, FSEvents);
 Avalonia with Folio's own `WKWebView` in a `NativeControlHost`; Uno with a loopback server or a classic-script bundle; license
@@ -51,9 +76,10 @@ Proposed, not yet decided:
   MAUI's `WebView`): Folio creates the `WKWebViewConfiguration`, so it owns the scheme handlers, script message handler,
   content worlds, content rule lists and data stores. MAUI is the only candidate that met items 1 to 6 with public APIs only.
 - **Gate before accepting:** typing with one CJK input source in the Catalyst build (fast typing on the hardware keyboard
-  passed). Before UI automation relies on synthetic key events, find why bursts lose keys, next to a plain Mac Catalyst
-  `UITextView`. If real input loses keys and the cause is Mac Catalyst, take the fallback instead: an AppKit desktop shell (Avalonia 12 hosting Folio's own `WKWebView` through `NativeControlHost`, to be
-  verified) with MAUI for the iOS companion, sharing the WebKit host code and Folio.ViewModels.
+  passed). The lost synthetic bursts were compared with a plain Mac Catalyst `UITextView` on 2026-12-24 (see the follow-up
+  above): key presses arrive, inserted text does not. If real input loses keys and the cause is Mac Catalyst, take the fallback
+  instead: an AppKit desktop shell (Avalonia 12 hosting Folio's own `WKWebView` through `NativeControlHost`, to be verified) with
+  MAUI for the iOS companion, sharing the WebKit host code and Folio.ViewModels.
 - **Not Uno 7**: its WebView cannot host Folio.Web from the package on either Apple head, exposes no origin, has no print API on
   Skia, and brings LGPL-2.0 assemblies and an EULA build package into a macOS build.
 
@@ -99,6 +125,8 @@ Proposed, not yet decided:
   https://developer.apple.com/documentation/webkit/wkscriptmessage/frameinfo,
   https://developer.apple.com/documentation/webkit/wkcontentruleliststore,
   https://developer.apple.com/documentation/uikit/uiprintpagerenderer
+- WebKit source: `Source/WebKit/UIProcess/ios/WKContentViewInteraction.mm`, `Source/WebCore/platform/ios/WebEvent.mm`,
+  `Source/WebCore/page/EventHandler.cpp`, `Source/WebCore/dom/KeyboardEvent.cpp` (https://github.com/WebKit/WebKit).
 - Avalonia WebView, no custom scheme: https://github.com/AvaloniaUI/Avalonia.Controls.WebView/issues/57 (open on 2026-12-20);
   `MaciosWebViewAdapter.cs` at 12.1.2.
 - Uno 7.0.65: https://github.com/unoplatform/uno/blob/7.0.65/doc/articles/controls/WebView.md;

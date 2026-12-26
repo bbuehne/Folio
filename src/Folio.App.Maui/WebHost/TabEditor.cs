@@ -129,6 +129,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             DocOpenPayload payload = await Session.CreateOpenPayloadAsync(stop).ConfigureAwait(false);
             DocOpenResult result = await Endpoint.RequestAsync(BridgeMessages.DocOpen, payload, stop).ConfigureAwait(false);
             Session.NotifyDocumentOpened(result.Version);
+            _log.LogInformation("An editor page opened its document"); // tools/mac/check-start.sh waits for this line
             _dispatcher.Post(TakeKeyboard);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || ex is BridgeException { Code: ErrorCode.Cancelled })

@@ -2,7 +2,8 @@
 # .NET build runs the web build (src/Folio.Web) as part of Folio.App.Wpf, so one checkout, one set of
 # toolchains and one set of caches serve both halves. Every step that can fail is its own named step so a
 # red run says which stage broke (web checks, Playwright, build, unit tests, UI tests, tools). A second job, "macos", builds
-# the libraries every platform shares and runs their tests on a Mac (folio-kgc.11). A third job, "package",
+# the libraries every platform shares and runs their tests on a Mac (folio-kgc.11). A third job, "mac-app",
+# builds Folio for Mac and starts it once (folio-kgc.22). A fourth job, "package",
 # builds the Velopack package as an artifact on pushes to main and manual runs (never publishes; see release.yml).
 #
 # Pin policy: every action is pinned to a full commit SHA (version in the trailing comment).
@@ -301,6 +302,71 @@ jobs:
         with:
           name: test-results-macos
           path: TestResults/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Folio for Mac (src/Folio.App.Maui, ADR 0850) is not in Folio.slnx: it needs Xcode and the MAUI workload. This job builds it, so a
+  # change made on Windows cannot break it unseen, and starts it once with a temporary data folder. It publishes nothing.
+  # The workload set and Xcode belong together (10.0.405.2 already wants Xcode 27.3): change both here and in docs/BUILDING_MAC.md.
+  mac-app:
+    name: Mac app (build and start)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      WORKLOAD_SET: 10.0.405.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          lfs: false
+          persist-credentials: false
+
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up pnpm (packageManager field)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/Folio.Web/package.json
+
+      - name: Set up Node.js 24 (with pnpm store cache)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+          cache-dependency-path: src/Folio.Web/pnpm-lock.yaml
+
+      - name: Show versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          dotnet --version
+
+      - name: Install the MAUI workload for Mac Catalyst
+        run: dotnet workload install maui-maccatalyst --version "$WORKLOAD_SET"
+
+      - name: Web - build the pages for WebKit
+        working-directory: src/Folio.Web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:webkit
+
+      - name: .NET - build the Mac app
+        run: dotnet build src/Folio.App.Maui -c Debug
+
+      - name: Start the app, open a document, quit
+        run: bash tools/mac/check-start.sh src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-start"
+
+      - name: Upload a picture of the window
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-app-window
+          path: ${{ runner.temp }}/folio-start/folio.png
           if-no-files-found: warn
           retention-days: 14
 

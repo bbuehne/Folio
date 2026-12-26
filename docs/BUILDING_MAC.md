@@ -12,7 +12,8 @@ Text from an input method (Chinese, Japanese, Korean) is not supported: the firs
 ## What you need
 
 - A Mac with Apple silicon, and Xcode 27.2 with its license accepted.
-- The .NET SDK that `global.json` names, with the MAUI workload for Mac Catalyst: `dotnet workload install maui-maccatalyst`.
+- The .NET SDK that `global.json` names, with the MAUI workload for Mac Catalyst:
+  `dotnet workload install maui-maccatalyst --version 10.0.405.1`. The next version, 10.0.405.2, needs Xcode 27.3.
 - Node.js and pnpm as for the web layer (`src/Folio.Web/package.json`).
 
 ## Build and run
@@ -26,7 +27,8 @@ dotnet build src/Folio.App.Maui
 open src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app
 ```
 
-The project is not in `Folio.slnx`, so the Windows build and its CI do not need the workload.
+The project is not in `Folio.slnx`, so the Windows build does not need the workload. The CI job "Mac app" builds it and starts it
+once with `tools/mac/check-start.sh`.
 
 ## Try it without touching your own data
 

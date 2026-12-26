@@ -17,7 +17,9 @@
  *   then always requested as https (the page is https; browsers upgrade such mixed content anyway);
  * - anything else is blocked.
  */
+import { toPageAddress } from '../bridge/documentAddress';
 import type { ContentPolicy } from '../bridge/protocol';
+import { WEB_HOST, type WebHost } from '../bridge/webHost';
 
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 // Browsers drop ASCII tab and newline anywhere in a URL and trim C0 controls and spaces at the ends,
@@ -55,10 +57,10 @@ export function isInlineImage(src: string): boolean {
   return /^data:image\//i.test(stripped(src));
 }
 
-/** The policy's resource base when it has the one accepted shape, else undefined. */
-export function resourceBaseOf(policy: ContentPolicy): string | undefined {
+/** The policy's resource base when it has the one accepted shape, as the page loads it (`toPageAddress`), else undefined. */
+export function resourceBaseOf(policy: ContentPolicy, host: WebHost = WEB_HOST): string | undefined {
   const base = policy.resourceBase;
-  return base !== undefined && RESOURCE_BASE.test(base) ? base : undefined;
+  return base !== undefined && RESOURCE_BASE.test(base) ? toPageAddress(base, host) : undefined;
 }
 
 /** Why an image does not load. */
@@ -78,7 +80,7 @@ function isSchemeRelative(url: string): boolean {
 }
 
 /** What an image `src` becomes under `policy`. */
-export function decideImage(src: string, policy: ContentPolicy): ImageDecision {
+export function decideImage(src: string, policy: ContentPolicy, host: WebHost = WEB_HOST): ImageDecision {
   if (stripped(src).length === 0) return { kind: 'blocked', reason: 'invalid' };
   if (isInlineImage(src)) return { kind: 'load', src, remote: false };
   const scheme = urlScheme(src);
@@ -97,7 +99,7 @@ export function decideImage(src: string, policy: ContentPolicy): ImageDecision {
     return { kind: 'load', src: url.href, remote: true };
   }
 
-  const base = resourceBaseOf(policy);
+  const base = resourceBaseOf(policy, host);
   if (base === undefined) return { kind: 'blocked', reason: 'unsaved' };
   let url: URL;
   try {
@@ -121,7 +123,7 @@ export function decideImage(src: string, policy: ContentPolicy): ImageDecision {
  * policy's resource base, or (remote allowed) any https URL. The worker's output is checked with this
  * again before it reaches the DOM.
  */
-export function isLoadableImageSrc(src: string, policy: ContentPolicy): boolean {
+export function isLoadableImageSrc(src: string, policy: ContentPolicy, host: WebHost = WEB_HOST): boolean {
   if (isInlineImage(src)) return true;
   let url: URL;
   try {
@@ -130,9 +132,10 @@ export function isLoadableImageSrc(src: string, policy: ContentPolicy): boolean 
     return false;
   }
 
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return false;
-  const base = resourceBaseOf(policy);
+  if (url.username !== '' || url.password !== '') return false;
+  const base = resourceBaseOf(policy, host);
   if (base !== undefined && url.href.startsWith(base)) return true;
+  if (url.protocol !== 'https:') return false;
   if (isFolioHost(url.hostname)) return false; // other documents' folders, the app
   return policy.remoteAllowed;
 }

@@ -15,6 +15,7 @@ import './find/find.css';
 import './render/issueMarks.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { PROTOCOL } from './bridge/catalogue';
+import { WEB_HOST } from './bridge/webHost';
 import type { CommentsPassagePayload, CommentsPassageResult } from './bridge/protocol';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -399,7 +400,7 @@ const editCommands = new EditCommands({
       selection.addRange(range);
     },
   },
-  forceCrlf: true, // WebView2 runs on Windows, where Monaco copies with CRLF
+  forceCrlf: WEB_HOST.windows, // as Monaco copies there
 });
 editing.commands = editCommands;
 

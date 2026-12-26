@@ -25,6 +25,8 @@
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
     <!-- Installer and updates, shell only (MIT). Same exact version as the vpk tool in dotnet-tools.json. ADR 0009, 0700. -->
     <PackageVersion Include="Velopack" Version="1.2.161" />
+    <!-- The Mac shell, src/Folio.App.Maui only (MIT). ADR 0850. -->
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.110" />
     <!-- UI automation (MIT) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />

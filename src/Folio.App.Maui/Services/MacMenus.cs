@@ -1,0 +1,85 @@
+using Folio.ViewModels.Commands;
+using Foundation;
+using ObjCRuntime;
+using UIKit;
+
+namespace Folio.App.Maui.Services;
+
+/// <summary>
+/// The menu bar: the commands this version can carry out, with their shortcuts from the registry. Cut, Copy, Paste and Select All
+/// stay the Mac's own, so they also work in the Save panel's name box.
+/// </summary>
+internal static class MacMenus
+{
+    private static readonly string[][] File =
+    [
+        [CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen],
+        [CommandIds.FileSave, CommandIds.FileSaveAs, CommandIds.FileSaveAll, CommandIds.FileRevert],
+        [CommandIds.FileCopyPath],
+        [CommandIds.FileClose, CommandIds.FileCloseWindow],
+    ];
+
+    private static readonly string[][] Undo = [[CommandIds.EditUndo, CommandIds.EditRedo]];
+
+    private static readonly string[][] Find = [[CommandIds.SearchFind, CommandIds.SearchFindNext, CommandIds.SearchFindPrevious, CommandIds.SearchReplace]];
+
+    private static readonly string[][] View =
+    [
+        [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
+        [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
+        [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic, CommandIds.ViewHoldUpdates],
+    ];
+
+    private static readonly string[][] Tab =
+    [
+        [CommandIds.TabNext, CommandIds.TabPrevious],
+        [CommandIds.TabMoveLeft, CommandIds.TabMoveRight, CommandIds.TabMoveToNewWindow],
+    ];
+
+    public static void Build(IUIMenuBuilder builder, ICommandRegistry commands, Selector run, Selector quit)
+    {
+        // The system's own items would take the same keys, or offer what Folio does not have (fonts, printing).
+        foreach (UIMenuIdentifier unused in new[] { UIMenuIdentifier.File, UIMenuIdentifier.Format, UIMenuIdentifier.UndoRedo, UIMenuIdentifier.Find, UIMenuIdentifier.View, UIMenuIdentifier.Help })
+        {
+            builder.RemoveMenu(unused.GetConstant()!);
+        }
+
+        builder.InsertSiblingMenuAfter(Menu("File", File), UIMenuIdentifier.Application.GetConstant()!);
+        builder.InsertChildMenuAtStart(Inline(Undo[0]), UIMenuIdentifier.Edit.GetConstant()!);
+        builder.InsertChildMenuAtEnd(Inline(Find[0]), UIMenuIdentifier.Edit.GetConstant()!);
+        builder.InsertSiblingMenuAfter(Menu("View", View), UIMenuIdentifier.Edit.GetConstant()!);
+        builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
+
+        // Quit asks about unsaved text first; the system's would not.
+        UIKeyCommand quitItem = UIKeyCommand.Create("Quit Folio", null, quit, "q", UIKeyModifierFlags.Command, null);
+        builder.ReplaceMenu(UIMenuIdentifier.Quit.GetConstant()!, UIMenu.Create(string.Empty, null, UIMenuIdentifier.Quit, UIMenuOptions.DisplayInline, [quitItem]));
+
+        UIMenu Menu(string title, string[][] groups) => UIMenu.Create(title, [.. groups.Select(Inline)]);
+        UIMenu Inline(string[] ids) => UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [.. ids.Select(Item).OfType<UIMenuElement>()]);
+
+        UICommand? Item(string id)
+        {
+            if (!commands.TryGet(id, out FolioCommand? command)) return null;
+            var tag = new NSString(id);
+            return MacMenuKey.FromGesture(command!.ShownShortcut) is { } key
+                ? UIKeyCommand.Create(command.DisplayName, null, run, InputOf(key), ModifiersOf(key), tag)
+                : UICommand.Create(command.DisplayName, null, run, tag);
+        }
+    }
+
+    private static string InputOf(MacMenuKey key) => key.Special switch
+    {
+        MacSpecialKey.None => key.Character,
+        MacSpecialKey.Left => UIKeyCommand.LeftArrow.ToString(),
+        MacSpecialKey.Right => UIKeyCommand.RightArrow.ToString(),
+        MacSpecialKey.Up => UIKeyCommand.UpArrow.ToString(),
+        MacSpecialKey.Down => UIKeyCommand.DownArrow.ToString(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key)),
+    };
+
+    private static UIKeyModifierFlags ModifiersOf(MacMenuKey key) =>
+        (key.Command ? UIKeyModifierFlags.Command : 0)
+        | (key.Shift ? UIKeyModifierFlags.Shift : 0)
+        | (key.Option ? UIKeyModifierFlags.Alternate : 0)
+        | (key.Control ? UIKeyModifierFlags.Control : 0);
+}

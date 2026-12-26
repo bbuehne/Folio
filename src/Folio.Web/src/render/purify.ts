@@ -10,13 +10,20 @@
  */
 import createDOMPurify, { type Config, type DOMPurify } from 'dompurify';
 import type { ContentPolicy } from '../bridge/protocol';
+import { WEB_HOST, type WebHost } from '../bridge/webHost';
 import { ALLOWED_ATTRIBUTES, ALLOWED_TAGS, checkedAttributeValue } from './allowlist';
 import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue, scopedStyleText, scopeTagNames } from './blockPolicy';
 import { sanitizeStyle } from './styleFilter';
 import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
 
-/** http, https and mailto, or no scheme at all (DOMPurify's default pattern without ftp, tel, sms ...). */
-const ALLOWED_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+/**
+ * http, https and mailto, or no scheme at all (DOMPurify's default pattern without ftp, tel, sms ...), and the scheme of the
+ * document's pictures where this web view has one of its own. The hook below decides which attribute may have which address.
+ */
+export function allowedUri(host: WebHost = WEB_HOST): RegExp {
+  const own = host.documentScheme === 'https' ? '' : `|${host.documentScheme}`;
+  return new RegExp(String.raw`^(?:(?:https?|mailto${own}):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))`, 'i');
+}
 
 const CONFIG: Config = {
   IN_PLACE: true,
@@ -25,7 +32,7 @@ const CONFIG: Config = {
   ALLOW_DATA_ATTR: true,
   ALLOW_ARIA_ATTR: false,
   ALLOW_UNKNOWN_PROTOCOLS: false,
-  ALLOWED_URI_REGEXP: ALLOWED_URI,
+  ALLOWED_URI_REGEXP: allowedUri(),
   FORBID_ATTR: ['srcset', 'srcdoc', 'formaction', 'action', 'background', 'poster', 'ping', 'xlink:href', 'lowsrc', 'dynsrc'],
   KEEP_CONTENT: true,
   SANITIZE_DOM: true,

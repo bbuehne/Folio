@@ -15,6 +15,7 @@ same change that introduces it.
 |-----------|---------|---------|---------|------------|
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | Folio.ViewModels (ObservableObject, source generators) | https://github.com/CommunityToolkit/dotnet |
 | Microsoft.Extensions.Logging (+ .Abstractions, and transitive Microsoft.Extensions.* DI/Options/Primitives and System.Diagnostics.DiagnosticSource) | 11.0.1 | MIT | Folio.Core logging | https://github.com/dotnet/runtime |
+| Microsoft.Maui.Controls (+ transitive Microsoft.Maui.* Core, Xaml, Essentials, Graphics, and the build-time Resizetizer and Build.Tasks) | 10.0.110 | MIT | Folio.App.Maui, the Mac app (ADR 0850). Not in the Windows app | https://github.com/dotnet/maui |
 | monaco-editor | 0.58.0 | MIT | Folio.Web editor page (raw editor, ADR 0121). Its license and ThirdPartyNotices.txt ship in `web\licenses\monaco-editor\` | https://github.com/microsoft/monaco-editor |
 | Embedded in the monaco-editor bundle: marked 14.0.0 (MIT), DOMPurify 3.4.17 (MPL-2.0 OR Apache-2.0, used under Apache-2.0), @vscode/diff 0.0.2-145 (MIT), and the VS Code components listed in Monaco's ThirdPartyNotices.txt | as pinned by monaco-editor 0.58.0 | see each | Folio.Web editor page | https://github.com/microsoft/monaco-editor/blob/main/ThirdPartyNotices.txt |
 | unified | 11.0.5 | MIT | Folio.Web Markdown module (`src/markdown`, ADR 0210) | https://github.com/unifiedjs/unified |

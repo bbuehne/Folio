@@ -1,7 +1,7 @@
 # 0850. macOS and iOS shell: .NET MAUI with Folio's own WKWebView handler, gated on an input-method check
 
-- **Status:** Proposed (spike result; the hardware-keyboard part of the gate passed on 2026-12-20; the IME part and the
-  owner's decision remain, folio-kgc.1)
+- **Status:** Accepted for the macOS desktop app (owner, 2026-12-26), with a known limit: Chinese, Japanese and Korean input methods
+  are not supported in the editor. The iOS part stays proposed (folio-kgc.1)
 - **Date:** 2026-12-20
 - **Task:** folio-ltg.5 (ADR 0842: macOS desktop and an iOS companion)
 
@@ -70,7 +70,9 @@ texts of native assets inside packages (ICU data, Skia) beyond the nuspec.
 
 ## Decision
 
-Proposed, not yet decided:
+Decided by the owner on 2026-12-26 for the Mac. The input-method half of the gate below **failed**: with a Japanese input source the
+first word typed in the Catalyst web view arrived wrong. The owner accepted that as a limit instead of taking the fallback, because
+Folio is made for text that needs no input method. Accents from dead keys work (see "The first version").
 
 - **Shell: .NET MAUI, one project for `net10.0-maccatalyst` and `net10.0-ios`, with Folio's own `WKWebView` handler** (not
   MAUI's `WebView`): Folio creates the `WKWebViewConfiguration`, so it owns the scheme handlers, script message handler,
@@ -82,6 +84,26 @@ Proposed, not yet decided:
   MAUI for the iOS companion, sharing the WebKit host code and Folio.ViewModels.
 - **Not Uno 7**: its WebView cannot host Folio.Web from the package on either Apple head, exposes no origin, has no print API on
   Skia, and brings LGPL-2.0 assemblies and an EULA build package into a macOS build.
+
+## The first version (2026-12-26)
+
+`src/Folio.App.Maui` opens, edits, shows and saves documents. Building and running it: `docs/BUILDING_MAC.md`. What Mac Catalyst
+needed beyond the plan above, each found by using the app:
+
+- **Pictures of a document** come from the scheme `folio-doc://`; Core and the bridge keep the `https` address, and the page changes it
+  only where it sets or reads an image source (`bridge/documentAddress.ts`). The Windows bundle has neither the scheme nor the code.
+- **Copy:** WebKit drops the `text/plain` a page sets in its `copy` event in a Catalyst app. The shell adds it (`WebHost/CopiedText.cs`).
+- **The window in use:** scenes of all visible windows stay active on a Mac, so MAUI's `Window.Activated` does not follow the user from
+  one window to another, and a menu command would act on the wrong document. The shell listens to AppKit's key-window notification.
+- **Quit** from the Dock, a logout or a restart closes every window before the app ends. The shell answers that Apple event itself, as
+  Quit in the menu does. `terminate:` is called from a timer: from a block of the main queue the process waits for itself until
+  macOS kills it.
+- **The close button and the file panels** go through AppKit with public API by the Objective-C runtime: Catalyst's document picker
+  gives no path to a new file, and UIKit cannot ask before a window closes.
+- **Window restoration** of the Mac is off; Folio restores its own session.
+
+Not in it yet: the rendered view of HTML and LaTeX files, the sidebar, history and settings windows, export, printing, an installer,
+signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
 
 ## Consequences
 
@@ -102,7 +124,7 @@ Proposed, not yet decided:
 - **Logic:** unchanged: Folio.Core and Folio.ViewModels run as they are; the shell only creates views and wires.
 - **Platform services:** web hosting (scheme handlers, message handler, rule lists) behind the existing bridge transport seam;
   printing behind `IDocumentPrinter`; the Windows implementations stay WebView2.
-- **macOS:** Mac Catalyst app (UIKit on Mac), unless the keyboard gate sends the desktop shell to AppKit.
+- **macOS:** Mac Catalyst app (UIKit on Mac), `src/Folio.App.Maui`.
 - **iOS companion (iPhone, iPad):** the same MAUI project; the spike rendered the document on an iPhone simulator.
 - **Data and protocol:** bridge protocol unchanged; only the transport and the app origin string differ per platform.
 - **Web layer:** works in WKWebView over a custom scheme with no Folio.Web change beyond the transport and `APP_ORIGIN`

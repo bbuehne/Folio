@@ -1,0 +1,312 @@
+using Folio.App.Maui.Services;
+using Folio.App.Maui.WebHost;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Diagnostics;
+using Folio.Core.Documents;
+using Folio.Core.History;
+using Folio.Core.Ipc;
+using Folio.Core.Logging;
+using Folio.Core.Paths;
+using Folio.Core.Preview;
+using Folio.Core.Recent;
+using Folio.Core.Session;
+using Folio.Core.Settings;
+using Folio.Core.Watching;
+using Folio.ViewModels;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.Session;
+using Folio.ViewModels.Shell;
+using Foundation;
+using Microsoft.Extensions.Logging;
+using UIKit;
+using WireThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
+
+namespace Folio.App.Maui;
+
+/// <summary>
+/// Everything one running Folio for Mac has: the stores, the app view model and its windows, in the start and end order of the
+/// Windows shell (PrimaryShell). Main thread unless a member says otherwise.
+/// </summary>
+internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyList<string> startFiles)
+{
+    private readonly ILogger _log = logging.LoggerFactory.CreateLogger("Folio");
+    private readonly MacUiDispatcher _dispatcher = new();
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RunMarker _runMarker = new(paths);
+    private readonly List<string> _openedEarly = [];
+    private AppViewModel? _app;
+    private RecentStore? _recent;
+    private SettingsStore? _settings;
+    private MacThemeService? _theme;
+    private SessionStorePersistence? _persistence;
+    private SessionCoordinator? _session;
+    private HistoryRecorder? _history;
+    private FileChangeMonitor? _monitor;
+    private FolderEntryWatcher? _servedFiles;
+    private UserStyleStore? _userStyle;
+    private bool _ended;
+
+    /// <summary>The shell of this process; null until it is known to be the only copy.</summary>
+    public static MacShell? Current { get; set; }
+
+    /// <summary>The single-copy lock and its server.</summary>
+    public InstanceLaunch? Launch { get; set; }
+
+    public MacWindowManager Windows { get; private set; } = null!;
+
+    public ICommandRegistry? Commands => _app?.Commands;
+
+    /// <summary>Builds the app for the first scene. Later scenes find it built.</summary>
+    public void Start(Application application)
+    {
+        if (_app is not null) return;
+        _settings = new SettingsStore(paths, new SettingsStoreOptions { SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed") });
+        foreach (SettingsDiagnostic diagnostic in _settings.Diagnostics) _log.LogWarning("Settings: {Diagnostic}", diagnostic);
+        SettingsUpdateResult migration = _settings.MigrateLegacyWatchMode();
+        if (!migration.Success) _log.LogWarning("Settings: watchMode.default was not written: {Reason}", migration.Error);
+
+        _recent = new RecentStore(paths, new RecentStoreOptions { BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed") });
+        ILogger sessionLog = logging.LoggerFactory.CreateLogger("Folio.Session");
+        _persistence = new SessionStorePersistence(
+            enabled => new SessionStore(paths, new SessionStoreOptions
+            {
+                HotExitEnabled = enabled,
+                BackgroundFailure = ex => sessionLog.LogError(ex, "Session background write failed"),
+            }),
+            _settings.Current.HotExit);
+        Task<SessionRestoreResult> previousSession = _persistence.RestoreAsync();
+        if (_runMarker.Begin(Environment.ProcessId, AppInfo.VersionString, DateTimeOffset.Now) is { } previous)
+        {
+            _log.LogWarning("The previous Folio (pid {Pid}) did not exit cleanly", previous.ProcessId);
+        }
+
+        MacAppKit.TurnOffWindowTabs();
+        _theme = new MacThemeService(application, _settings, _dispatcher);
+        ILogger windowLog = logging.LoggerFactory.CreateLogger("Folio.Window");
+        Windows = new MacWindowManager(application, _dispatcher, windowLog);
+        var dialogs = new MacDialogs(() => Windows.FrontWindow);
+        var clipboard = new MacClipboard();
+        _monitor = new FileChangeMonitor(log: logging.LoggerFactory.CreateLogger("Folio.Watching"));
+        var app = new AppViewModel(dialogs, _dispatcher, clipboard, _theme, Windows, _recent, ShortcutPlatform.Mac);
+        app.AttachKeptVersions(new KeptVersionStore(paths.KeptVersionsDirectory));
+        app.AttachSettings(_settings, dialogs);
+        app.AttachChangeMonitor(_monitor, logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
+        ILogger historyLog = logging.LoggerFactory.CreateLogger("Folio.History");
+        _history = new HistoryRecorder(
+            HistoryStore.For(paths, HistoryOptions.FromSettings(_settings.Current.History), loggerFactory: logging.LoggerFactory), log: historyLog);
+        app.AttachHistory(_history, historyLog);
+
+        _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
+        var context = new EditorHostContext(ThemeOf(_theme.Current), _settings.Current, app.Commands, clipboard: clipboard)
+        {
+            ServedFiles = _servedFiles,
+            ExternalLauncher = new MacExternalLauncher(logging.LoggerFactory.CreateLogger("Folio.Links")),
+            LinkOpener = app,
+        };
+        _theme.Changed += (_, variant) => context.UpdateTheme(ThemeOf(variant));
+        _settings.Changed += (_, e) =>
+        {
+            context.UpdateSettings(e.NewSettings);
+            _persistence.HotExitEnabled = e.NewSettings.HotExit;
+        };
+        _userStyle = new UserStyleStore(paths, new UserStyleStoreOptions { SubscriberFailed = ex => _log.LogError(ex, "A preview stylesheet subscriber failed") });
+        context.UpdateUserStyle(_userStyle.Current);
+        _userStyle.Changed += (_, style) => context.UpdateUserStyle(style);
+
+        _session = new SessionCoordinator(app, _persistence, _dispatcher, sessionLog);
+        app.ShutdownRequested += (_, _) => MacAppKit.Terminate();
+        app.Commands.ShortcutsChanged += (_, _) => _dispatcher.Post(UIMenuSystem.MainSystem.SetNeedsRebuild);
+        _app = app;
+        Windows.Attach(app);
+        UIMenuSystem.MainSystem.SetNeedsRebuild();
+        _ = StartWindowsAsync(context, dialogs, previousSession);
+    }
+
+    /// <summary>A second copy was started and passes on its files. Any thread.</summary>
+    public async Task HandleOpenRequestAsync(OpenRequest request, CancellationToken cancellationToken)
+    {
+        await _ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string[] files = [.. request.Targets.Select(t => t.Path)];
+        _log.LogInformation("Another copy of Folio passed on {Count} files", files.Length);
+        await _dispatcher.InvokeAsync(() => _ = OpenAsync(files)).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Files from Finder, the Dock or another app.</summary>
+    public void OpenUrls(NSSet<UIOpenUrlContext>? contexts)
+    {
+        string[] files = [.. (contexts?.ToArray() ?? []).Select(c => c.Url).Where(u => u.IsFileUrl).Select(u => u.Path).OfType<string>()];
+        if (files.Length == 0) return;
+        if (_ready.Task.IsCompleted) _ = OpenAsync(files);
+        else _openedEarly.AddRange(files);
+    }
+
+    public async void RunCommand(string? id)
+    {
+        if (id is null || Commands is not { } commands) return;
+        try
+        {
+            CommandExecutionResult result = await commands.ExecuteAsync(id).ConfigureAwait(true);
+            _log.LogDebug("Menu command {Id}: {Result}", id, result);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Menu command {Id} failed", id);
+        }
+    }
+
+    public async void Quit()
+    {
+        _log.LogInformation("Quit was asked for");
+        try
+        {
+            if (_app is null) MacAppKit.Terminate();
+            else await _app.ExitAsync().ConfigureAwait(true); // ShutdownRequested ends the process
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Quitting failed; Folio stays open");
+        }
+    }
+
+    /// <summary>
+    /// The process ends: after Quit or the last window, or because the Dock, a logout or a restart asked for it. The session with the
+    /// unsaved text is written either way (hot exit), so nothing here may be left to a later turn of the main thread.
+    /// </summary>
+    public void OnTerminating()
+    {
+        if (_ended) return;
+        _ended = true;
+        _log.LogInformation("Folio is ending");
+        Windows?.BeginEnd();
+        _session?.PushNow();
+        Bounded(() => _history?.ShutdownAsync(TimeSpan.FromSeconds(2)) ?? Task.CompletedTask, 4, "local history");
+        Bounded(async () =>
+        {
+            if (Launch is not null) await Launch.DisposeAsync().ConfigureAwait(false);
+        }, 2, "the single-copy lock");
+        _session?.Dispose();
+        _persistence?.Dispose(); // writes what PushNow handed over
+        if (_recent?.Flush() == false) _log.LogWarning("The recent list could not be written at the end");
+        _app?.Dispose();
+        Bounded(() => _servedFiles?.DisposeAsync().AsTask() ?? Task.CompletedTask, 2, "the watch on pictures");
+        _monitor?.Dispose();
+        _userStyle?.Dispose();
+        _theme?.Dispose();
+        _recent?.Dispose();
+        _settings?.Dispose();
+        _runMarker.EndClean();
+        _log.LogInformation("Folio ended");
+        logging.TryFlush(TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>An exception nothing caught: the unsaved text is written, then the process dies. Any thread.</summary>
+    public void OnFatal(Exception? exception)
+    {
+        _log.LogCritical(exception, "Folio stops because of an unexpected error");
+        if (NSThread.IsMain) _session?.PushNow();
+        CrashFlushResult? result = _persistence?.Store.FlushForCrash(TimeSpan.FromSeconds(3));
+        _log.LogCritical("Unsaved text at the crash: {Outcome}", result?.Outcome);
+        logging.TryFlush(TimeSpan.FromSeconds(2));
+    }
+
+    private static string ReadBuildId(string webRoot)
+    {
+        string path = Path.Combine(webRoot, "folio-build-id.txt");
+        NSData file = NSData.FromFile(path) ?? throw new FileNotFoundException("The app has no build id.", path);
+        return System.Text.Encoding.UTF8.GetString(file.ToArray()).Trim();
+    }
+
+    private async Task StartWindowsAsync(EditorHostContext context, MacDialogs dialogs, Task<SessionRestoreResult> previousSession)
+    {
+        AppViewModel app = _app!;
+        SessionRestoreReport restored = SessionRestoreReport.Empty;
+        try
+        {
+            string webRoot = Path.Combine(NSBundle.MainBundle.ResourcePath!, "web");
+            Windows.Editors = new EditorPages
+            {
+                WebRoot = webRoot,
+                BuildId = ReadBuildId(webRoot),
+                Private = paths.IsOverridden,
+                NetworkBlock = await EditorPages.CompileNetworkBlockAsync().ConfigureAwait(true),
+                Context = context,
+                Commands = app.Commands,
+                Dialogs = dialogs,
+                Dispatcher = _dispatcher,
+                Log = logging.LoggerFactory.CreateLogger("Folio.Editor"),
+            };
+        }
+        catch (Exception ex)
+        {
+            _log.LogCritical(ex, "The editor pages cannot be used");
+            await dialogs.ShowErrorAsync("Folio cannot start", "The editor could not be set up: " + ex.Message).ConfigureAwait(true);
+            MacAppKit.Terminate();
+            return;
+        }
+
+        try
+        {
+            restored = await _session!.RestoreAsync(await previousSession.ConfigureAwait(true), []).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Session restore failed; starting without the previous session");
+            _persistence!.CompleteRestore();
+            _session!.Start();
+        }
+
+        string[] files = [.. startFiles, .. _openedEarly];
+        if (app.Windows.Count == 0) app.NewWindow();
+        Windows.EndStart();
+        _ready.TrySetResult();
+        if (files.Length > 0) await OpenAsync(files).ConfigureAwait(true);
+        Watch(_settings!.StartWatching, "the settings file");
+        Watch(_userStyle!.StartWatching, "the preview stylesheet");
+        await _session!.ShowNoticesAsync(restored).ConfigureAwait(true);
+        _history!.RequestMaintenance();
+    }
+
+    private void Watch(Action start, string what)
+    {
+        try
+        {
+            start();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "Watching {What} could not start; edits by other programs apply after a restart", what);
+        }
+    }
+
+    private async Task OpenAsync(IReadOnlyList<string> files)
+    {
+        try
+        {
+            await _app!.OpenPathsAsync(files, newWindow: false).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Opening files failed");
+        }
+    }
+
+    private void Bounded(Func<Task> work, int seconds, string what)
+    {
+        try
+        {
+            if (!Task.Run(work).Wait(TimeSpan.FromSeconds(seconds))) _log.LogWarning("At the end, {What} took too long", what);
+        }
+        catch (AggregateException ex)
+        {
+            _log.LogWarning(ex, "At the end, {What} failed", what);
+        }
+    }
+
+    private static ThemeInfo ThemeOf(ThemeVariant variant) => new()
+    {
+        Mode = variant == ThemeVariant.Dark ? WireThemeMode.Dark : WireThemeMode.Light,
+        Accent = "#0078d4",
+        ReducedMotion = MacThemeService.ReduceMotion,
+    };
+}

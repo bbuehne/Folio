@@ -1116,11 +1116,12 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         // The window brought forward is the target, unless nothing opened there and a folder went to another window (a new
         // one, or the one already showing it; ADR 0737): then that window, so Explorer's "Open with Folio" shows the folder.
+        // The same for a file that is already open in another window: that window shows it.
         WindowViewModel front = target;
-        if (!results.Any(r => r.Tab is { } tab && target.Tabs.Contains(tab))
-            && results.LastOrDefault(r => r.Status == OpenStatus.Folder)?.Window is { IsClosed: false } folderWindow)
+        if (!results.Any(r => r.Tab is { } tab && target.Tabs.Contains(tab)))
         {
-            front = folderWindow;
+            front = results.Select(r => r.Status == OpenStatus.Folder ? r.Window : _windows.FirstOrDefault(w => r.Tab is { } tab && w.Tabs.Contains(tab)))
+                .LastOrDefault(w => w is { IsClosed: false }) ?? target;
         }
 
         if (!front.IsClosed)

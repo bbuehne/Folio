@@ -283,6 +283,23 @@ public sealed class WindowViewModelTests
     }
 
     [Fact]
+    public async Task A_file_already_open_in_another_window_brings_that_window_forward()
+    {
+        using var t = new TestApp();
+        string file = t.Temp.Write("a.md", "a\n");
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct);
+        WindowViewModel showing = Assert.Single(t.App.Windows);
+        WindowViewModel other = t.App.NewWindow();
+        t.App.NotifyWindowActivated(other);
+
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct);
+
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.Empty(other.Tabs);
+        Assert.Same(showing, t.App.MostRecentWindow);
+    }
+
+    [Fact]
     public async Task Open_of_a_missing_file_shows_an_error_and_adds_nothing()
     {
         using var t = new TestApp();

@@ -9,6 +9,7 @@
  * - links the sanitizer refused (`a[data-folio-blocked-href]`).
  */
 
+import { toBridgeAddress } from '../bridge/documentAddress';
 import type { RenderReportProblem } from '../bridge/protocol';
 
 /** Longest message or source excerpt sent per problem; the host cuts again at the same size. */
@@ -83,7 +84,7 @@ export function scanRenderProblems(root: ParentNode, imageFailed: ImageFailed = 
         const why = img.getAttribute('title');
         found.push(problem('image', lineOf(img), cut(why !== null && why.length > 0 ? why : 'Image left out.'), blocked));
       } else if (imageFailed(img)) {
-        found.push(problem('image', lineOf(img), 'The image could not be loaded (the file is missing or is not an image).', img.getAttribute('src') ?? undefined));
+        found.push(problem('image', lineOf(img), 'The image could not be loaded (the file is missing or is not an image).', toBridgeAddress(img.getAttribute('src') ?? '') || undefined));
       }
     } else {
       found.push(

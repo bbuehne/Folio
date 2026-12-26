@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Mac shell (ADR 0850): .NET MAUI on Mac Catalyst. Not in Folio.slnx: it needs a Mac, Xcode and the maui workload
+       (docs/BUILDING_MAC.md). -->
+  <PropertyGroup>
+    <AssemblyTitle>Folio for Mac</AssemblyTitle>
+    <TargetFramework>net10.0-maccatalyst</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Folio.App.Maui</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationTitle>Folio</ApplicationTitle>
+    <ApplicationId>io.github.bbuehne.folio</ApplicationId>
+    <!-- Nothing is released from this project yet; the release version follows docs/RELEASING.md. -->
+    <ApplicationDisplayVersion>0.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>maccatalyst-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="..\..\assets\brand\folio-app.svg" Link="folioapp.svg" />
+    <!-- The pages, built for WebKit (ADR 0884): pnpm run build:webkit in src/Folio.Web. -->
+    <BundleResource Include="..\Folio.Web\dist-webkit\**" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Folio.ViewModels\Folio.ViewModels.csproj" />
+  </ItemGroup>
+
+  <Target Name="RequireWebKitPages" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('..\Folio.Web\dist-webkit\editor.html')" Text="The pages are not built. Run 'pnpm run build:webkit' in src/Folio.Web first." />
+  </Target>
+
+</Project>

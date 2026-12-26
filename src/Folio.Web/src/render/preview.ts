@@ -29,6 +29,7 @@
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
+import { toPageAddress } from '../bridge/documentAddress';
 import type { CommentMark, CommentPassageNone, ContentPolicy, ImageShowPayload, IssuesMarksPayload, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
 import { intersectsLines } from '../editor/changedRegions';
 import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
@@ -710,7 +711,7 @@ export class LivePreview {
 
   /** `image.show`: what to show of the document's image file. A file that did not change costs nothing: its address is the same. */
   setImage(file: ImageShowPayload): void {
-    this.#imageFile = file;
+    this.#imageFile = file.url === undefined ? file : { ...file, url: toPageAddress(file.url) };
     if (this.#doc?.docId !== file.docId) return;
     this.#renderOptionsChanged();
     this.#dirtySince ??= this.#now();

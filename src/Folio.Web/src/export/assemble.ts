@@ -17,6 +17,7 @@
  * - Task checkboxes are disabled (the file is not an editor).
  */
 import type { ContentPolicy, ExportImage } from '../bridge/protocol';
+import { toBridgeAddress } from '../bridge/documentAddress';
 import { isInlineImage, isLoadableImageSrc } from '../render/urlPolicy';
 
 /** Elements removed with their content wherever they appear (outside SVG `style`, see below). */
@@ -129,7 +130,7 @@ export function prepareContent(root: Element, policy: ContentPolicy, nonce: stri
       }
 
       const token = `folio-export-image-${nonce}-${String(images.length)}`;
-      images.push({ token, url: src });
+      images.push({ token, url: toBridgeAddress(src) });
       el.setAttribute('src', token);
       el.removeAttribute('loading');
       continue;

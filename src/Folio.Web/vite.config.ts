@@ -300,19 +300,37 @@ if (WEB_HOST !== 'webview2' && WEB_HOST !== 'webkit') throw new Error(`FOLIO_WEB
 
 /** Stops the build when the editor page holds the other web view's origin or channel (ADR 0884), or lacks its own origin. */
 function oneWebHost(): Plugin {
-  const webkit = ['folio-app://', 'folioReceive', 'messageHandlers'];
+  const webkit = ['folio-app://', 'folio-doc', 'folioReceive', 'messageHandlers'];
   const webview2 = ['https://app.folio.invalid'];
   const [own, other] = WEB_HOST === 'webkit' ? [webkit, webview2] : [webview2, webkit];
   return {
     name: 'folio-one-web-host',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const code = Object.values(bundle).map((file) => (file.type === 'chunk' ? file.code : '')).join('\n');
+      // `folio-document.invalid` (the guard host of urlPolicy.ts and chartData.ts) is in both and is not the `folio-doc` scheme.
+      const code = Object.values(bundle).map((file) => (file.type === 'chunk' ? file.code : '')).join('\n').replaceAll('folio-document.invalid', '');
       const extra = other.filter((text) => code.includes(text));
       const missing = own.filter((text) => !code.includes(text));
       if (extra.length > 0 || missing.length > 0) {
         throw new Error(`The ${WEB_HOST} bundle must hold only its own bridge channel; found: ${extra.join(', ') || 'none'}; missing: ${missing.join(', ') || 'none'}.`);
       }
+    },
+  };
+}
+
+/**
+ * The pages of a WebKit build may load a document's pictures under Folio's own scheme and nothing from the network: the shell blocks
+ * http and https there (ADR 0884).
+ */
+function webKitContentPolicy(): Plugin {
+  const windows = "img-src 'self' data: blob: https:;";
+  return {
+    name: 'folio-webkit-content-policy',
+    apply: 'build',
+    transformIndexHtml(html, context) {
+      if (WEB_HOST !== 'webkit' || !context.path.endsWith('/editor.html')) return html;
+      if (!html.includes(windows)) throw new Error('editor.html no longer has the img-src the WebKit build replaces.');
+      return html.replace(windows, "img-src 'self' data: blob: folio-doc:;");
     },
   };
 }
@@ -360,7 +378,7 @@ export default defineConfig({
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
     __FOLIO_WEB_HOST__: JSON.stringify(WEB_HOST),
   },
-  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile(), oneWebHost()],
+  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile(), oneWebHost(), webKitContentPolicy()],
   // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
   worker: {
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk

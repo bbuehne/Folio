@@ -95,11 +95,28 @@ internal sealed class FolioWindowPage : ContentPage
             foreach (DocumentTabViewModel tab in e.OldItems?.OfType<DocumentTabViewModel>() ?? [])
             {
                 tab.PropertyChanged -= OnTabChanged;
-                _ = _pages!.ReleaseAsync(tab, drain: false);
+                if (_pages!.Find(tab) is { } editor) EndRemoved(_pages, editor);
             }
         }
 
         DrawTabs();
+    }
+
+    /// <summary>
+    /// Closed, or on its way to another window: the view models remove a tab before they add it there, so which one is known only on the
+    /// next turn of the main queue. A moved tab's editor is by then handing over its last edits (<c>TabMoved</c>, or the other window's
+    /// <see cref="EditorPages.ShowAsync"/>; ADR 0141). A closed tab's page was already asked for them (ADR 0854).
+    /// </summary>
+    private void EndRemoved(EditorPages pages, TabEditor editor)
+    {
+        editor.Hide();
+        pages.Dispatcher.Post(() =>
+        {
+            if (ReferenceEquals(pages.Find(editor.Tab), editor) && _window?.Tabs.Contains(editor.Tab) != true)
+            {
+                _ = pages.ReleaseAsync(editor.Tab, drain: false);
+            }
+        });
     }
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)

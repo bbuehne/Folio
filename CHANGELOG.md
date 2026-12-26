@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Changed
+- Opening a file that is already open in another window now brings that window to the front. (folio-kgc.21)
+
 ### Fixed
 - The comments of a file are no longer reported as unreadable while several programs change them in a row. (folio-8uab)
 

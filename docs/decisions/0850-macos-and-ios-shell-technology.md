@@ -105,6 +105,10 @@ needed beyond the plan above, each found by using the app:
 Not in it yet: the rendered view of HTML and LaTeX files, the sidebar, history and settings windows, export, printing, an installer,
 signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
 
+**Known limit:** a key pressed while the page does not respond is lost when its tab is then moved to another window with the mouse
+(seen with the page process stopped on purpose). Likely cause, not proven: Mac Catalyst inserts a letter only after the page has
+answered the key press, so there is no edit yet to hand over. Letters the page has taken are handed over (ADR 0141).
+
 ## Consequences
 
 - The web layer gains a WebKit transport next to the WebView2 one (`window.webkit.messageHandlers.<name>`, host to page by

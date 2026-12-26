@@ -3967,7 +3967,7 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 ### M9: unsaved text survives failed opens, close and Windows sign-out (folio-yzu.3, ADRs 0854, 0855, 0856)
 
 - Built: a failed editor open retries, then locks the editor and keeps the text; close drains the editor first; unreadable hot-exit copies are kept 30 days; failed writes are retried and the unprotected tabs named; sign-out writes within a time limit, or holds the shutdown when Restore unsaved changes is off.
-- Not verified: a real Windows sign-out (owner check after installing 0.9.14).
+- Real Windows sign-out: the owner marked the check done on 2026-12-25 and reported no problem; the logs that are kept do not show it.
 
 ### M9: the watcher recovers and says when it cannot watch; History restore keeps the encoding (folio-yzu.4)
 

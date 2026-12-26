@@ -4326,3 +4326,14 @@ a screen reader read the labels; a Gantt chart gets the width of its block; a ti
 **Changed on purpose.** Test data re-recorded from 13.0.0. The tests that asserted the `<style>` element, extra ids and the sequence menu
 links (never reachable in Folio) now assert the variables, a hand-written reference and flowchart links.
 **Lost.** `look: neo`. **Checked on the Mac (2026-12-25).** The fixture's twelve diagrams in WKWebView, light and dark. **Not checked.** iOS, older macOS; a screen reader by ear.
+
+### M9: first Folio for Mac (folio-kgc.21, folio-kgc.22, ADR 0850)
+
+**Built** by the Folio(mac) session, read and tested on Windows here, merged with the owner's yes (2026-12-26). `src/Folio.App.Maui` opens,
+edits, previews and saves Markdown and text files, in tabs and several windows. For people who build it (`docs/BUILDING_MAC.md`); no download.
+**On Windows too:** opening a file that is already open in another window brings that window to the front.
+**CI** builds the Mac app and starts it once with a document, so a change made on Windows cannot break it unseen. It does not test the
+app beyond that.
+**Known.** Text from an input method (Chinese, Japanese, Korean) can arrive wrong, accepted by the owner; the other limits are in ADR 0850.
+**Not checked.** Dictation, inserting from the emoji picker, an Intel Mac, a macOS older than 27. **Open.** The rendered view of HTML files
+(folio-kgc.23), the PDF view of LaTeX (folio-kgc.20), and what ADR 0850 lists.

@@ -44,6 +44,7 @@ flowchart LR
 | `Folio.ViewModels` | class library, `net10.0` | Window, tab, command, banner, status bar, settings view models; per-tab `BridgeSession` that routes bridge messages to Core and commands; the shell seam interfaces (section 2) | `Folio.Core` only |
 | `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`EditorWebView`, `AppWebEnvironment`, `WebViewBridgeTransport`, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
 | `Folio.Web` | TypeScript, Vite, pnpm | Editor page (Monaco raw editor, rendered preview, split view, diff view, outline), the isolated Markdown module, renderers, the TS bridge client and the protocol types (source of truth) | npm packages under the license rule |
+| `Folio.App.Maui` (M9, ADR 0850) | Mac app, .NET MAUI, `net10.0-maccatalyst`, not in `Folio.slnx` | The Mac shell: windows, menus, file panels, `WKWebView` hosting. Built as in `BUILDING_MAC.md` | `Folio.ViewModels` |
 | `Folio.PreviewHandler` (M7, ADR 0736) | WinExe, COM local server, `net10.0-windows` | Explorer preview pane for `.md`/`.markdown` (section 8.4) | `Folio.Core`, the WebView2 Core API, the `explorer-preview` page of `Folio.Web`. Never `Folio.App.Wpf`, `Folio.ViewModels`, WPF, WinForms or Velopack |
 | `tools/Folio.Snap` | console, `net10.0` | Screenshot harness (SPEC 8.2; ADR 0110 to 0113) | `Folio.Core` only (pipe client, instance identity). It talks to the app through the CLI and the `--automation` pipe commands; it does not use FlaUI or UI Automation (the captures are made inside the app by `PrintWindow`, ADR 0111) |
 | `tools/Folio.BridgeGen` | console, `net10.0` | Generates C# bridge records from the JSON Schema (section 6.8) | BCL only |
@@ -1032,7 +1033,7 @@ Components (built in folio-72m.5): `Folio.Core.CommandLine.CommandLineParser` (p
 
 ## 10. Testing strategy
 
-All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI (`.github/workflows/ci.yml`, windows-latest) runs: web install, `gen:bridge` drift check, `pnpm run ci` (typecheck, lint, Vitest, build), Playwright, `node --test` for the tools, a Release build with warnings as errors, every `*.Tests` project except UiTests, then `Folio.UiTests` as its own step. A second job on macos-latest runs the Core, ViewModels and Architecture tests (ADR 0012, amendment).
+All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI (`.github/workflows/ci.yml`, windows-latest) runs: web install, `gen:bridge` drift check, `pnpm run ci` (typecheck, lint, Vitest, build), Playwright, `node --test` for the tools, a Release build with warnings as errors, every `*.Tests` project except UiTests, then `Folio.UiTests` as its own step. A second job on macos-latest runs the Core, ViewModels and Architecture tests (ADR 0012, amendment). A third job builds `Folio.App.Maui` on a Mac and starts it once (`tools/mac/check-start.sh`).
 
 | Layer | Project / framework | What is tested |
 |---|---|---|

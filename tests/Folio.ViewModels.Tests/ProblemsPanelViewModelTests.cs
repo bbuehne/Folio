@@ -38,7 +38,11 @@ internal sealed class FakeProblemsHost : IProblemsHost
 public sealed class ProblemsPanelViewModelTests : IDisposable
 {
     private readonly TempDir _temp = new();
-    private readonly FakeDispatcher _dispatcher = new();
+    /// <summary>
+    /// Queued, and run by <see cref="IdleAsync"/> on the test's thread, as a window's one UI thread does. Run at once, an update from the
+    /// index's thread could overlap the panel's own, and the older text ("Updating...") could be written last.
+    /// </summary>
+    private readonly FakeDispatcher _dispatcher = new() { Deferred = true };
     private readonly FakeProblemsHost _host = new();
     private readonly string _root;
     private readonly ProblemsPanelViewModel _panel;
@@ -71,6 +75,7 @@ public sealed class ProblemsPanelViewModelTests : IDisposable
     {
         await Task.Delay(60, Ct); // past the quiet period of a change
         await _panel.Index!.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        _dispatcher.Pump();
     }
 
     [Fact]

@@ -4335,5 +4335,13 @@ edits, previews and saves Markdown and text files, in tabs and several windows. 
 **CI** builds the Mac app and starts it once with a document, so a change made on Windows cannot break it unseen. It does not test the
 app beyond that.
 **Known.** Text from an input method (Chinese, Japanese, Korean) can arrive wrong, accepted by the owner; the other limits are in ADR 0850.
-**Not checked.** Dictation, inserting from the emoji picker, an Intel Mac, a macOS older than 27. **Open.** The rendered view of HTML files
-(folio-kgc.23), the PDF view of LaTeX (folio-kgc.20), and what ADR 0850 lists.
+**Not checked.** Dictation, inserting from the emoji picker, an Intel Mac, a macOS older than 27. **Open.** The PDF view of LaTeX
+(folio-kgc.20), and what ADR 0850 lists.
+
+### M9: HTML files in Folio for Mac (folio-kgc.23, ADR 0820)
+
+**Built** by the Folio(mac) session, read here, merged with the owner's yes (2026-12-27). HTML files open as Raw, Split or Rendered, with a
+scripts switch, reload, and links that ask first. Remote content is always blocked on the Mac. Windows behaviour is unchanged.
+**Known.** Two of the calls it uses are not officially supported by Apple; without them scripts stay off. They also rule out an App Store
+app built this way. Sound in a page goes on while the page is hidden. No printing and no Copy as Rich Text for HTML yet.
+**Not checked.** Dark mode. That a page reaches no network was measured by hand, partly in a separate test; a repeatable check is folio-kgc.24.

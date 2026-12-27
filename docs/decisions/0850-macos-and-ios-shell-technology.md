@@ -102,7 +102,7 @@ needed beyond the plan above, each found by using the app:
   gives no path to a new file, and UIKit cannot ask before a window closes.
 - **Window restoration** of the Mac is off; Folio restores its own session.
 
-Not in it yet: the rendered view of HTML and LaTeX files, the sidebar, history and settings windows, export, printing, an installer,
+The rendered view of HTML files came after it (ADR 0820). Not in it yet: the rendered view of LaTeX files, the sidebar, history and settings windows, export, printing, an installer,
 signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
 
 **Known limit:** a key pressed while the page does not respond is lost when its tab is then moved to another window with the mouse

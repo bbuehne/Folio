@@ -30,6 +30,9 @@ internal sealed class EditorPages
 
     public required WKContentRuleList NetworkBlock { get; init; }
 
+    /// <summary>What the rendered view of HTML files runs in.</summary>
+    public required UserContentWeb UserWeb { get; init; }
+
     public required EditorHostContext Context { get; init; }
 
     public required ICommandRegistry Commands { get; init; }
@@ -58,7 +61,7 @@ internal sealed class EditorPages
     /// </summary>
     public async Task<TabEditor?> ShowAsync(DocumentTabViewModel tab, Layout place, Action<TabEditor> failureChanged, Func<bool> wanted)
     {
-        if (_live.TryGetValue(tab, out TabEditor? editor) && editor.View.Parent != place)
+        if (_live.TryGetValue(tab, out TabEditor? editor) && editor.Panes.Parent != place)
         {
             await ReleaseAsync(tab, drain: true).ConfigureAwait(true); // moved to another window
         }
@@ -70,12 +73,12 @@ internal sealed class EditorPages
             editor = new TabEditor(tab, this);
             editor.FailureChanged += failureChanged;
             _live[tab] = editor;
-            place.Add(editor.View);
+            place.Add(editor.Panes);
         }
 
         editor.LastShown = ++_clock;
         editor.Show();
-        foreach (TabEditor old in _live.Values.Where(e => e != editor && !e.View.IsVisible).OrderByDescending(e => e.LastShown).Skip(MaxLive - 1).ToArray())
+        foreach (TabEditor old in _live.Values.Where(e => e != editor && !e.Panes.IsVisible).OrderByDescending(e => e.LastShown).Skip(MaxLive - 1).ToArray())
         {
             _ = ReleaseAsync(old.Tab, drain: true);
         }

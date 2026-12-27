@@ -8,7 +8,11 @@ public static class MauiProgram
     {
         MauiAppBuilder builder = MauiApp.CreateBuilder();
         builder.UseMauiApp<FolioApplication>()
-            .ConfigureMauiHandlers(handlers => handlers.AddHandler<FolioPageView, FolioPageViewHandler>());
+            .ConfigureMauiHandlers(handlers =>
+            {
+                handlers.AddHandler<FolioPageView, FolioPageViewHandler>();
+                handlers.AddHandler<HtmlContentView, HtmlContentViewHandler>();
+            });
         return builder.Build();
     }
 }

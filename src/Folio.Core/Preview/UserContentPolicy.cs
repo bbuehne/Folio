@@ -169,9 +169,12 @@ public static class UserContentPolicy
     /// host's new-window handler, which opens it in the system browser and never opens a window). <c>allow-scripts</c> only while
     /// scripts are on.
     /// </remarks>
-    public static string ContentSecurityPolicy(bool scriptsEnabled)
+    /// <param name="scriptsEnabled">Scripts run in the page.</param>
+    /// <param name="remoteReachesHost">False where the browser cannot hand a remote request to the host (WebKit, ADR 0820): the policy then
+    /// leaves out <c>https: http:</c>, so the page itself refuses every remote address before a request exists.</param>
+    public static string ContentSecurityPolicy(bool scriptsEnabled, bool remoteReachesHost = true)
     {
-        const string remote = " https: http:";
+        string remote = remoteReachesHost ? " https: http:" : string.Empty;
         string local = "'self' data: blob:" + remote;
         string sandbox = "sandbox allow-same-origin allow-forms allow-popups" + (scriptsEnabled ? " allow-scripts" : string.Empty);
         return string.Join("; ",

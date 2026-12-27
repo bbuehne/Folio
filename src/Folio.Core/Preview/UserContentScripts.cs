@@ -217,6 +217,60 @@ public static class UserContentScripts
         + " return true;"
         + "})()";
 
+    // ---- Remote content a WebKit view did not load (ADR 0820) ----------------------------------------------------------------
+
+    /// <summary>The isolated world Folio's scripts run in where the view is WebKit's; the page's scripts cannot see or change it.</summary>
+    public const string WebKitWorldName = "folio";
+
+    /// <summary>The message handler of <see cref="WebKitWorldName"/> that <see cref="NoteBlockedRemote"/> calls. The page has no handler.</summary>
+    public const string BlockedRemoteHandler = "folioBlockedRemote";
+
+    /// <summary>The most refusals one frame reports.</summary>
+    public const int MaxBlockedReports = 1000;
+
+    /// <summary>
+    /// Run at the start of every frame: tells the host that the page's policy refused a remote address, with no word of which. WebKit runs
+    /// no listener in a page whose scripts are off; there the host uses <see cref="CountRemote"/>. A constant.
+    /// </summary>
+    public const string NoteBlockedRemote =
+        "(() => {"
+        + " let left = 1000;"
+        + " document.addEventListener('securitypolicyviolation', e => {"
+        + "  if (left > 0 && /^(https?|wss?)/i.test(e.blockedURI)) { left--; webkit.messageHandlers." + BlockedRemoteHandler + ".postMessage(1); }"
+        + " }, true);"
+        + "})()";
+
+    /// <summary>
+    /// How many elements of the document name a remote address for something a page loads by itself (pictures, stylesheets, frames, media).
+    /// For a page whose scripts are off. A constant; evaluates to a number.
+    /// </summary>
+    public const string CountRemote =
+        "(() => {"
+        + " let n = 0;"
+        + " const remote = u => typeof u === 'string' && /^(https?:)?\\/\\//i.test(u.trim());"
+        + " for (const e of document.querySelectorAll('img[src],iframe[src],video[src],audio[src],source[src]')) if (remote(e.getAttribute('src'))) n++;"
+        + " for (const e of document.querySelectorAll('link[rel~=stylesheet i][href]')) if (remote(e.getAttribute('href'))) n++;"
+        + " return n;"
+        + "})()";
+
+    /// <summary>
+    /// The tab's zoom in a WebKit view of Mac Catalyst. WebKit sizes text there as on an iPhone, which undoes every zoom for text, the
+    /// page's own CSS <c>zoom</c> too, and its page zoom also shrinks the page to fit (macOS 27.2). So the root element gets
+    /// <c>text-size-adjust: none</c>, as a desktop browser behaves, and CSS <c>zoom</c> unless it is 100%. Only the number varies.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The zoom is not a finite number above 0.</exception>
+    public static string SetZoom(double zoom)
+    {
+        if (!double.IsFinite(zoom) || zoom <= 0) throw new ArgumentOutOfRangeException(nameof(zoom));
+        string z = zoom.ToString("0.###", CultureInfo.InvariantCulture);
+        return "(() => {"
+            + " const s = document.documentElement?.style; if (!s) return false;"
+            + " s.setProperty('-webkit-text-size-adjust', 'none', 'important');"
+            + (z == "1" ? " s.removeProperty('zoom');" : " s.setProperty('zoom', '" + z + "', 'important');")
+            + " return true;"
+            + "})()";
+    }
+
     // ---- Printing a scripted page as shown (ADR 0849, folio-o6j) ------------------------------------------------------------
 
     /// <summary>The name of the isolated world the print probe runs in.</summary>

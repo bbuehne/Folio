@@ -31,6 +31,9 @@ internal sealed class FolioPageView : View
 
     public required Action ProcessEnded { get; init; }
 
+    /// <summary>The user tapped, clicked or pressed a key in the page.</summary>
+    public required Action Used { get; init; }
+
     public required ILogger Log { get; init; }
 
     public WKWebView? Web { get; internal set; }
@@ -67,6 +70,7 @@ internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebV
 #endif
         };
         web.ScrollView.ScrollEnabled = false; // the page scrolls its own panes
+        web.AddGestureRecognizer(new InputWatch(view.Used));
         view.Web = web;
         view.Load();
         return web;

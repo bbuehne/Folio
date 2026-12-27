@@ -1,21 +1,28 @@
+using System.ComponentModel;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.ViewModels;
+using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Focus;
+using Folio.ViewModels.Search;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
+using ViewMode = Folio.ViewModels.Documents.ViewMode;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 namespace Folio.App.Maui.WebHost;
 
 /// <summary>
 /// One tab's editor: its page, the bridge and the <see cref="BridgeSession"/> between the page and the tab. Core holds the text, so
-/// the page can be thrown away and made again. Main thread, except where the bridge calls in.
+/// the page can be thrown away and made again. An HTML file has its rendered view next to it (<see cref="HtmlPane"/>).
+/// Main thread, except where the bridge calls in.
 /// </summary>
 internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 {
+    private readonly EditorPages _pages;
     private readonly ILogger _log;
+    private HtmlPane? _html;
     private readonly IUiDispatcher _dispatcher;
     private readonly PageRecovery _recovery = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -26,6 +33,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public TabEditor(DocumentTabViewModel tab, EditorPages pages)
     {
         Tab = tab;
+        _pages = pages;
         _log = pages.Log;
         _dispatcher = pages.Dispatcher;
         Session = new BridgeSession(tab, pages.Context, pages.Commands, pages.Dialogs, pages.Dispatcher, _log);
@@ -38,10 +46,11 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             Policy = () => _policy,
             Received = (source, json) => _ = Endpoint!.ReceiveAsync(source, json),
             ProcessEnded = OnProcessEnded,
+            Used = () => tab.NoteKeyboardPane(FindPane.Editor),
             Log = _log,
-            IsVisible = false,
             AutomationId = "Editor",
         };
+        Panes.Add(View);
         Endpoint = new BridgeEndpoint(
             new WebKitBridgeTransport(pages.Dispatcher, () => View.Web),
             new BridgeEndpointOptions { HostBuildId = pages.BuildId, Diagnostics = Report });
@@ -49,6 +58,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         Endpoint.HandshakeCompleted += OnHandshakeCompleted;
         Session.Attach(Endpoint, this);
         Session.OpenFailureChanged += (_, _) => FailureChanged?.Invoke(this);
+        tab.PropertyChanged += OnTabChanged;
     }
 
     /// <summary>The page could not open the document, stopped, or works again (<see cref="BridgeSession.OpenFailure"/>).</summary>
@@ -58,7 +68,10 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
     public BridgeSession Session { get; }
 
-    public FolioPageView View { get; }
+    /// <summary>What the tab shows: the editor page, the rendered HTML view, or both side by side.</summary>
+    public Grid Panes { get; } = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 1, IsVisible = false };
+
+    private FolioPageView View { get; }
 
     /// <summary>Higher is more recent (<see cref="EditorPages"/> keeps the most recent ones).</summary>
     public long LastShown { get; set; }
@@ -68,7 +81,8 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public void Show()
     {
         _shown = true;
-        View.IsVisible = Session.OpenFailure is null;
+        Panes.IsVisible = Session.OpenFailure is null;
+        Arrange();
         if (_recovery.Shown()) View.Load();
         TakeKeyboard();
     }
@@ -77,14 +91,60 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     private void TakeKeyboard()
     {
         if (!_shown || _disposed) return;
+        if (!View.IsVisible)
+        {
+            _html?.TakeKeyboard();
+            return;
+        }
+
         View.Web?.BecomeFirstResponder();
-        Session.FocusPageRegion(Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
+        Session.FocusPageRegion(Tab.ViewMode == ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
     }
 
     public void Hide()
     {
         _shown = false;
-        View.IsVisible = false;
+        Panes.IsVisible = false;
+        _html?.Hide();
+    }
+
+    /// <summary>
+    /// Raw shows the editor, Rendered the HTML view, Split both (ADR 0406). Every other format has its rendered view in the editor page.
+    /// The HTML view is made when it is first shown, and goes when the document is no longer HTML.
+    /// </summary>
+    private void Arrange()
+    {
+        if (_disposed || !_shown) return;
+        bool html = Tab.Format.Kind == FormatKind.Html;
+        if (!html && _html is { } old)
+        {
+            _html = null;
+            Panes.Remove(old);
+            old.Dispose();
+        }
+
+        bool rendered = html && Tab.ViewMode != ViewMode.Raw;
+        if (rendered && _html is null)
+        {
+            _html = new HtmlPane(Tab, _pages);
+            Panes.Add(_html);
+        }
+
+        View.IsVisible = !rendered || Tab.ViewMode == ViewMode.Split;
+        Grid.SetColumnSpan(View, rendered ? 1 : 2);
+        if (_html is null) return;
+        _html.IsVisible = rendered;
+        Grid.SetColumn(_html, View.IsVisible ? 1 : 0);
+        Grid.SetColumnSpan(_html, View.IsVisible ? 1 : 2);
+        if (rendered) _html.Show();
+        else _html.Hide();
+    }
+
+    private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (null or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))) return;
+        Arrange();
+        if (Tab.Format.Kind == FormatKind.Html) TakeKeyboard();
     }
 
     public void TryAgain()
@@ -114,9 +174,11 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         _disposed = true;
         await _lifetime.CancelAsync().ConfigureAwait(true);
         Endpoint.HandshakeCompleted -= OnHandshakeCompleted;
+        Tab.PropertyChanged -= OnTabChanged;
+        _html?.Dispose();
         Session.Dispose();
         await Endpoint.DisposeAsync().ConfigureAwait(true);
-        (View.Parent as Layout)?.Remove(View);
+        (Panes.Parent as Layout)?.Remove(Panes);
         View.Handler?.DisconnectHandler();
         _lifetime.Dispose();
     }

@@ -7,7 +7,7 @@ using OpenFileRequest = Folio.ViewModels.Shell.OpenFileRequest;
 namespace Folio.App.Maui.Services;
 
 /// <summary>Questions as Mac alerts, files through the Mac's own Open and Save panels. Main thread.</summary>
-internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISettingsPresenter
+internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISettingsPresenter, IExternalLinkPrompt
 {
     public async Task<UnsavedChangesChoice> PromptUnsavedChangesAsync(IReadOnlyList<UnsavedDocument> documents)
     {
@@ -34,13 +34,28 @@ internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISett
         return answer < request.Options.Count ? request.Options[answer].Id : null;
     }
 
+    /// <summary>Escape cancels and no button is the default, so a key meant for the page cannot open the link.</summary>
+    public async Task<ExternalLinkChoice> AskAsync(ExternalLinkRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        List<(string, UIAlertActionStyle)> buttons = [("Open", UIAlertActionStyle.Default)];
+        if (request.AlwaysLabel is { } always) buttons.Add((always, UIAlertActionStyle.Default));
+        buttons.Add(("Cancel", UIAlertActionStyle.Cancel));
+        int cancel = buttons.Count - 1;
+        int answer = await AskAsync(request.Title, $"{request.Heading}\n\n{request.Address}\n\n{request.Message}", [.. buttons], cancel, preferred: null).ConfigureAwait(true);
+        return answer == cancel ? ExternalLinkChoice.Cancel : answer == 0 ? ExternalLinkChoice.Open : ExternalLinkChoice.AlwaysOpenSite;
+    }
+
     public Task ShowErrorAsync(string title, string message) => AskAsync(title, message, [("OK", UIAlertActionStyle.Default)], cancel: 0);
 
     public void Show(SettingsViewModel viewModel) =>
         _ = ShowErrorAsync("Settings", "The Mac version has no Settings window yet. Folio follows the settings.json file in its data folder.");
 
+    /// <summary>True while a question is open in the window in use: a menu command must wait for the answer.</summary>
+    public bool IsAsking => window()?.RootViewController?.PresentedViewController is UIAlertController { IsBeingDismissed: false };
+
     /// <summary>The index of the button pressed; <paramref name="cancel"/> when no window can show the question.</summary>
-    private async Task<int> AskAsync(string title, string message, (string Text, UIAlertActionStyle Style)[] buttons, int cancel)
+    private async Task<int> AskAsync(string title, string message, (string Text, UIAlertActionStyle Style)[] buttons, int cancel, int? preferred = 0)
     {
         UIViewController? top = window()?.RootViewController;
         while (top?.PresentedViewController is { IsBeingDismissed: false } shown) top = shown;
@@ -53,7 +68,7 @@ internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISett
             int index = i;
             UIAlertAction action = UIAlertAction.Create(buttons[i].Text, buttons[i].Style, _ => answer.TrySetResult(index));
             alert.AddAction(action);
-            if (i == 0) alert.PreferredAction = action;
+            if (i == preferred) alert.PreferredAction = action;
         }
 
         top.PresentViewController(alert, true, null);

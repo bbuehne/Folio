@@ -16,7 +16,10 @@ internal abstract class SchemeHandler(ILogger log) : NSObject, IWKUrlSchemeHandl
 
     protected ILogger Log { get; } = log;
 
-    protected sealed record Answer(int Status, byte[] Body, string ContentType);
+    protected sealed record Answer(int Status, byte[] Body, string ContentType)
+    {
+        public IReadOnlyList<(string Name, string Value)> MoreHeaders { get; init; } = [];
+    }
 
     protected static Answer Refused(int status) => new(status, [], "text/plain");
 
@@ -49,6 +52,7 @@ internal abstract class SchemeHandler(ILogger log) : NSObject, IWKUrlSchemeHandl
             [(NSString)"Cache-Control"] = (NSString)"no-store",
             [(NSString)"X-Content-Type-Options"] = (NSString)"nosniff",
         };
+        foreach ((string name, string value) in answer.MoreHeaders) headers[(NSString)name] = (NSString)value;
         using var response = new NSHttpUrlResponse(url, answer.Status, "HTTP/1.1", headers);
         urlSchemeTask.DidReceiveResponse(response);
         if (answer.Body.Length > 0) urlSchemeTask.DidReceiveData(NSData.FromArray(answer.Body));

@@ -84,6 +84,51 @@ different options (`ERROR_INVALID_STATE`, WebView2 process model docs). Only `Us
 `WebView2\UserContent`, and it always passes the same arguments, so the rule holds. The test's control environment uses its
 own temp folder.
 
+## Folio for Mac: WebKit connects nowhere either (2026-12-26, folio-kgc.23)
+
+WebKit gives an app neither a request filter nor command line arguments, and lets it answer only a scheme of its own. The Mac view
+loads the document from `folio-user://<hash>.folio-user.invalid/<name>`, which stands for the `https` address of ADR 0401
+(`UserContentWebKit`); every other rule of ADR 0400 to 0405 is Core's own and unchanged. Three locks keep a page off the network
+(`UserContentWeb`):
+
+1. **A content rule list** blocks every http, https, ws and wss request.
+2. **The data store's proxy** is an address on this computer where nothing listens, with no failover. It holds for connections a rule list
+   does not see, such as WebTransport, and stops name lookups with them.
+3. **WebKit's own switch for peer connections** is off. They use neither rules nor proxy. Removing `RTCPeerConnection` with a script does
+   not do: a frame can get a fresh one.
+
+The switch (`_setPeerConnectionEnabled:`) is not public API. Folio reads it back; if a macOS lacks it or does not take the value, **scripts
+stay off in every HTML file** and the view says so. The page's policy also names no remote address (`remoteReachesHost: false`), a fourth
+gate that Folio does not rely on.
+
+**Measured** on macOS 27.2 with a page that tries each path from the document, frames (`about:blank`, `srcdoc`, `blob:`, `data:`,
+`javascript:`, sandboxed, nested) and workers, against local listeners and a control connection that shows they listen:
+
+| Where | Without the locks | With them |
+| --- | --- | --- |
+| Folio for Mac | fetch, image, style import, font, video, beacon, event source, WebSocket, module preload, preconnect, worker fetch, WebTransport | nothing |
+| A plain macOS `WKWebView` | the same, and WebRTC to STUN (UDP) and TURN (TCP) | nothing, and no name lookup |
+
+In Folio for Mac, WebRTC reached no listener without the locks either, so there the switch is shown by reading it back only.
+
+**Differences from Windows:**
+
+- Remote content cannot be loaded, because WebKit hands no remote request to the host's fetcher (ADR 0407). The view says that it blocked some.
+- WebKit does not say whether a person followed a link. The view notes taps, clicks and keys itself (`InputWatch`); a link counts as the
+  user's for one second after one.
+- A script that never ends keeps its WebKit process at full load after the view is gone. When a page does not answer for 0.7 seconds
+  before a reload, Folio makes a new view, and it ends the process of every view that goes away
+  (`_killWebContentProcessAndResetState`, not public API; without it the process runs until Folio quits).
+- `WKWebView.PageZoom` does not enlarge text in Mac Catalyst. The view zooms with CSS `zoom` on the root element and always sets
+  `text-size-adjust: none` there, because WebKit otherwise undoes the zoom for text, as it does on an iPhone.
+- WebKit shrinks a page that is wider than the view to fit it, down to about 0.8.
+- A file field opens no file chooser: the view answers it with no files.
+- The question before a web link opens has no default button, so Return does not open the link, and menu commands wait until it is answered.
+- Storage of a page lasts until Folio quits. Printing and Copy as Rich Text of the view are not there yet.
+
+macOS builds are signed and notarized, which allows the calls that are not public (ADR 0842). The iPhone and iPad companion is an App Store
+app from the same project, where they are not allowed: there, scripts in HTML files must stay off, or another lock must be found.
+
 ## Consequences
 
 - An HTML document can no longer reach this machine's loopback, the private network or the internet through WebRTC,

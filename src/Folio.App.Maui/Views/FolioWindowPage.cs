@@ -201,8 +201,8 @@ internal sealed class FolioWindowPage : ContentPage
             return;
         }
 
-        // Rendered HTML and LaTeX need a second, isolated web view, which this version does not have.
-        bool sourceOnly = tab.Format.HasIsolatedRenderedView;
+        // The rendered view of LaTeX needs a LaTeX installation and a PDF view, which this version does not have.
+        bool sourceOnly = tab.Format.Kind == FormatKind.LaTeX;
         if (sourceOnly && tab.ViewMode != ViewMode.Raw)
         {
             tab.ViewMode = ViewMode.Raw; // comes back here
@@ -260,7 +260,7 @@ internal sealed class FolioWindowPage : ContentPage
         }
     }
 
-    private static Button MakeButton(string text, Action clicked, bool selected = false)
+    internal static Button MakeButton(string text, Action clicked, bool selected = false)
     {
         var button = new Button { Text = text, FontSize = 14, Padding = new Thickness(10, 5), CornerRadius = 5, FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None };
         button.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
@@ -274,5 +274,5 @@ internal sealed class FolioWindowPage : ContentPage
         return button;
     }
 
-    private static void SetTextColor(Label label) => label.SetAppThemeColor(Label.TextColorProperty, Colors.Black, Colors.White);
+    internal static void SetTextColor(Label label) => label.SetAppThemeColor(Label.TextColorProperty, Colors.Black, Colors.White);
 }

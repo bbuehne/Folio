@@ -36,6 +36,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private readonly RunMarker _runMarker = new(paths);
     private readonly List<string> _openedEarly = [];
     private AppViewModel? _app;
+    private MacDialogs? _dialogs;
     private RecentStore? _recent;
     private SettingsStore? _settings;
     private MacThemeService? _theme;
@@ -86,6 +87,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         ILogger windowLog = logging.LoggerFactory.CreateLogger("Folio.Window");
         Windows = new MacWindowManager(application, _dispatcher, windowLog);
         var dialogs = new MacDialogs(() => Windows.FrontWindow);
+        _dialogs = dialogs;
         var clipboard = new MacClipboard();
         _monitor = new FileChangeMonitor(log: logging.LoggerFactory.CreateLogger("Folio.Watching"));
         var app = new AppViewModel(dialogs, _dispatcher, clipboard, _theme, Windows, _recent, ShortcutPlatform.Mac);
@@ -102,6 +104,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         {
             ServedFiles = _servedFiles,
             ExternalLauncher = new MacExternalLauncher(logging.LoggerFactory.CreateLogger("Folio.Links")),
+            // A link of an HTML document leaves Folio only after the user agreed (ADR 0857).
+            LinkConsent = new ExternalLinkConsent(dialogs, site => ExternalLinkSites.Remember(_settings, site)),
             LinkOpener = app,
         };
         _theme.Changed += (_, variant) => context.UpdateTheme(ThemeOf(variant));
@@ -144,6 +148,12 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     public async void RunCommand(string? id)
     {
         if (id is null || Commands is not { } commands) return;
+        if (_dialogs?.IsAsking == true)
+        {
+            _log.LogDebug("Menu command {Id} dropped: a question is open", id);
+            return;
+        }
+
         try
         {
             CommandExecutionResult result = await commands.ExecuteAsync(id).ConfigureAwait(true);
@@ -224,12 +234,14 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         try
         {
             string webRoot = Path.Combine(NSBundle.MainBundle.ResourcePath!, "web");
+            WebKit.WKContentRuleList networkBlock = await EditorPages.CompileNetworkBlockAsync().ConfigureAwait(true);
             Windows.Editors = new EditorPages
             {
                 WebRoot = webRoot,
                 BuildId = ReadBuildId(webRoot),
                 Private = paths.IsOverridden,
-                NetworkBlock = await EditorPages.CompileNetworkBlockAsync().ConfigureAwait(true),
+                NetworkBlock = networkBlock,
+                UserWeb = new UserContentWeb(networkBlock, logging.LoggerFactory.CreateLogger("Folio.HtmlView")),
                 Context = context,
                 Commands = app.Commands,
                 Dialogs = dialogs,

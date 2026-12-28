@@ -7,6 +7,7 @@ using Folio.Core.Paths;
 using Folio.ViewModels;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.History;
 using Folio.ViewModels.Workspace;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,7 @@ namespace Folio.App.Maui.Views;
 internal sealed class FolioWindowPage : ContentPage
 {
     private const double FolderWidth = 260;
+    private const double HistoryWidth = 300;
 
     private static readonly IValueConverter Exists = new PresentConverter();
 
@@ -33,7 +35,11 @@ internal sealed class FolioWindowPage : ContentPage
     private readonly Label _status = new() { Padding = new Thickness(12, 6), FontSize = 13, AutomationId = "Status" };
     private readonly Grid _folder = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], IsVisible = false };
     private readonly ColumnDefinition _folderColumn = new(0);
+    private readonly ColumnDefinition _historyColumn = new(0);
+    private readonly Grid _root;
     private FolderTree? _tree;
+    private HistoryPanel? _history;
+    private HistoryPanelViewModel? _historyModel;
     private WindowViewModel? _window;
     private EditorPages? _pages;
     private DocumentTabViewModel? _shown;
@@ -43,21 +49,22 @@ internal sealed class FolioWindowPage : ContentPage
     {
         _bar.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _tabs }, 0);
         _bar.Add(_modes, 1);
-        var root = new Grid
+        _root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
-            ColumnDefinitions = [_folderColumn, new(GridLength.Star)],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn],
         };
-        root.Add(_folder, 0, 0);
-        root.SetRowSpan(_folder, 5);
-        root.Add(_bar, 1, 0);
-        root.Add(_notice, 1, 1);
-        root.Add(_formatNote, 1, 2);
-        root.Add(_editors, 1, 3);
-        root.Add(_empty, 1, 3);
-        root.Add(_failure, 1, 3);
-        root.Add(_status, 1, 4);
-        Content = root;
+        _root.Add(_folder, 0, 0);
+        _root.SetRowSpan(_folder, 5);
+        _root.Add(_bar, 1, 0);
+        _root.Add(_notice, 1, 1);
+        _root.Add(_formatNote, 1, 2);
+        _root.Add(_editors, 1, 3);
+        _root.Add(_empty, 1, 3);
+        _root.Add(_failure, 1, 3);
+        _root.Add(_status, 1, 4);
+        foreach (View wide in new View[] { _bar, _notice, _formatNote, _status }) _root.SetColumnSpan(wide, 2);
+        Content = _root;
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#f3f3f3"), Color.FromArgb("#202020"));
         _notice.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#fff4ce"), Color.FromArgb("#433519"));
         _folder.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
@@ -91,6 +98,7 @@ internal sealed class FolioWindowPage : ContentPage
         }
 
         Follow(null);
+        DrawHistory();
         EndTree();
         _window = null;
     }
@@ -146,6 +154,7 @@ internal sealed class FolioWindowPage : ContentPage
         if (!ReferenceEquals(sender, _shown)) return;
         if (e.PropertyName == nameof(DocumentTabViewModel.ViewState)) DrawStatus(); // with every move of the caret
         else DrawDocumentState();
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.IsHistoryPanelOpen)) DrawHistory();
     }
 
     private void OnNoticeChanged(object? sender, PropertyChangedEventArgs e) => DrawNotice();
@@ -172,6 +181,7 @@ internal sealed class FolioWindowPage : ContentPage
         bool shown = _window is { IsSidebarVisible: true };
         _folder.IsVisible = shown;
         _folderColumn.Width = shown ? FolderWidth : 0;
+        FitHistory();
         if (ReferenceEquals(_tree?.Workspace, _window?.Workspace)) return;
         EndTree();
         if (_window?.Workspace is not { } workspace) return;
@@ -199,6 +209,54 @@ internal sealed class FolioWindowPage : ContentPage
         _folder.Add(name, 0, 0);
         _folder.Add(problem, 0, 1);
         _folder.Add(_tree, 0, 2);
+    }
+
+    /// <summary>The versions of the shown tab's file, while the user has them open for that tab.</summary>
+    private void DrawHistory()
+    {
+        HistoryPanelViewModel? model = _shown is { IsHistoryPanelOpen: true } tab ? tab.HistoryPanel : null;
+        if (ReferenceEquals(model, _historyModel)) return;
+        if (_history is { } old)
+        {
+            bool hadKeyboard = old.HasKeyboard;
+            _historyModel!.FocusRequested -= OnHistoryFocusRequested;
+            _root.Remove(old);
+            old.Dispose();
+            _history = null;
+            if (hadKeyboard) TakeKeyboard();
+        }
+
+        _historyModel = model;
+        if (model is not null)
+        {
+            _history = new HistoryPanel(model, TookKeyboard, TakeKeyboard);
+            _root.Add(_history, 2, 3);
+            model.FocusRequested += OnHistoryFocusRequested;
+        }
+
+        FitHistory();
+
+        void TookKeyboard()
+        {
+            Used?.Invoke(this, EventArgs.Empty);
+            ActiveEditor?.LeaveKeyboard();
+        }
+    }
+
+    /// <summary>The user opened the panel: the list gets the keyboard once it is laid out.</summary>
+    private void OnHistoryFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _history?.TakeKeyboard());
+
+    /// <summary>In a narrow window the text keeps at least half of the room.</summary>
+    private void FitHistory()
+    {
+        double room = Width - _folderColumn.Width.Value;
+        _historyColumn.Width = _history is null ? 0 : room > 0 ? Math.Min(HistoryWidth, room / 2) : HistoryWidth;
+    }
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        FitHistory();
     }
 
     private void EndTree()
@@ -290,6 +348,7 @@ internal sealed class FolioWindowPage : ContentPage
         _empty.IsVisible = tab is null;
         DrawDocumentState();
         DrawNotice();
+        DrawHistory();
         if (tab is null)
         {
             _failure.IsVisible = false;

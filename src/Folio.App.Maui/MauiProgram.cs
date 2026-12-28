@@ -14,6 +14,7 @@ public static class MauiProgram
                 handlers.AddHandler<FolioPageView, FolioPageViewHandler>();
                 handlers.AddHandler<HtmlContentView, HtmlContentViewHandler>();
                 handlers.AddHandler<FolderTree, FolderTreeHandler>();
+                handlers.AddHandler<HistoryList, HistoryListHandler>();
             });
         return builder.Build();
     }

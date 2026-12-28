@@ -37,7 +37,7 @@ internal static class MacMenus
     [
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
-        [CommandIds.WorkspaceToggleSidebar],
+        [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewHistory],
     ];
 
     private static readonly string[][] Changes =

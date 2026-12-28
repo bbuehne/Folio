@@ -757,7 +757,7 @@ export class EditorSession {
     const line = first ? 0 : (this.#editor.getViewSnapshot().selections[0]?.active.line ?? 1);
     const run = stepRun(state.runs, line, dir);
     if (run === undefined) return false;
-    this.#editor.revealChangeMark(run.start);
+    this.#editor.revealChangeMark(run.start, first); // follow mode may just be showing the page, in a new size
     return true;
   }
 

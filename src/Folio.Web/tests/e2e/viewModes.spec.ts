@@ -87,4 +87,48 @@ test.describe('view modes', () => {
       .poll(async () => ((await page.evaluate(() => window.__folioHost.events('view.state'))) as ViewStatePayload[]).at(-1)?.state.viewMode)
       .toBe('split');
   });
+
+  for (const end of [undefined, { endLine: 65, endColumn: 14 }]) {
+    test(`view.reveal ${end === undefined ? 'of a line' : 'of a range'} reaches it in a document just opened in Split, with smooth scrolling on`, async ({ page }) => {
+      await openEditorPage(page);
+      // The harness asks for reduced motion, which switches smooth scrolling off.
+      await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'light', accent: '#0078d4', reducedMotion: false }));
+      const content = Array.from({ length: 67 }, (_, i) => (i % 2 === 1 ? '' : i < 60 ? `line ${String(i + 1)}` : `line ${String(i + 1)} ${'is wider than half the window '.repeat(3)}`)).join('\n');
+      // As the host does for a match, a broken link or --line: all three before the pane has its width.
+      await page.evaluate(
+        async ([p, to]) => {
+          const opened = window.__folioHost.request('doc.open', p);
+          void window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'split' });
+          void window.__folioHost.emit('view.reveal', { docId: 'd1', line: 65, column: 3, ...to });
+          await opened;
+        },
+        [{ ...docOpen, content }, end] as const,
+      );
+      await waitRendered(page, 1);
+      await expect(page.locator('.view-line', { hasText: 'line 65' })).toBeInViewport();
+      // Longer than a glide takes (125 ms): nothing moves it away again.
+      await page.waitForTimeout(500);
+      await expect(page.locator('.view-line', { hasText: 'line 65' })).toBeInViewport();
+    });
+
+    test(`view.reveal ${end === undefined ? 'of a line' : 'of a range'} centers it when the document changes from Rendered to Split`, async ({ page }) => {
+      await openEditorPage(page);
+      const content = Array.from({ length: 100 }, (_, i) => (i % 2 === 0 ? `line ${String(i + 1)}` : '')).join('\n');
+      await page.evaluate((p) => window.__folioHost.request('doc.open', p), { ...docOpen, content });
+      await setMode(page, 'rendered');
+      await waitRendered(page, 1);
+      await expect(page.locator('#folio-editor')).toBeHidden();
+      await page.waitForTimeout(300); // the hidden editor has noticed that it has no size
+      await page.evaluate((to) => {
+        void window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'split' });
+        void window.__folioHost.emit('view.reveal', { docId: 'd1', line: 65, column: 3, ...to });
+      }, end);
+      const line = page.locator('.view-line', { hasText: 'line 65' });
+      await expect(line).toBeInViewport();
+      const pane = await box(page, '#folio-editor');
+      const at = await line.boundingBox();
+      if (pane === null || at === null) throw new Error('no split layout');
+      expect(Math.abs(at.y + at.height / 2 - pane.height / 2)).toBeLessThan(pane.height / 4);
+    });
+  }
 });

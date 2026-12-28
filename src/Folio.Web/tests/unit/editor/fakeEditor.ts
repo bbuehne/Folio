@@ -212,6 +212,8 @@ export class FakeEditor implements EditorPort {
   marksDrawn: ChangeMarksDrawing[] = [];
   /** The lines `revealChangeMark` went to. */
   markReveals: number[] = [];
+  /** Which of them were a jump. */
+  markJumps: boolean[] = [];
   readonly #viewListeners = new Set<() => void>();
   #renderWaiters: (() => void)[] = [];
   /** When true, `whenRendered` resolves immediately. */
@@ -277,8 +279,9 @@ export class FakeEditor implements EditorPort {
     this.marksDrawn.push(marks);
   }
 
-  revealChangeMark(line: number): void {
+  revealChangeMark(line: number, jump: boolean): void {
     this.markReveals.push(line);
+    this.markJumps.push(jump);
   }
 
   /** Every `setCommentMarks` call, in order. */

@@ -114,8 +114,8 @@ export interface EditorPort {
    * of the newest outside write while its fade plays; `fade` is the 1.8 s flash only (no steady mark). No runs: none drawn.
    */
   setChangeMarks(marks: ChangeMarksDrawing): void;
-  /** Puts the caret at the start of `line` and scrolls only when the line is outside the view (F8, ADR 0834). */
-  revealChangeMark(line: number): void;
+  /** Puts the caret at the start of `line` and scrolls only when the line is outside the view (F8, ADR 0834): at once with `jump`, else it may glide. */
+  revealChangeMark(line: number, jump: boolean): void;
   /**
    * Draws the comment marks of the raw view (ADR 0869): a mark in the glyph margin and a tint of the passage. Replaces the set
    * before; the marks move with the text. `setModel` removes them.

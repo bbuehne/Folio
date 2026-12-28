@@ -363,16 +363,9 @@ internal sealed class WindowEditorHost : IDisposable
         // The user went elsewhere meanwhile (a panel, the menu, another tab): the keyboard stays there.
         if (wanted && !_disposed && !editor.IsReleased && editor.Tab == _model.ActiveTab && Keyboard.PageHadFocus)
         {
-            FocusRegion region = editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor;
-            if (keys is { IsKeyboardFocused: true })
-            {
-                editor.Tab.FocusPageRegion(region); // first: the page gets the keyboard with the caret already in the text
-                await PassKeyboardAsync(editor, keys).ConfigureAwait(true);
-            }
-            else if (Keyboard.RestorePageFocus())
-            {
-                editor.Tab.FocusPageRegion(region);
-            }
+            bool rendered = editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered;
+            if (!rendered && keys is { IsKeyboardFocused: true }) await PassKeyboardAsync(editor, keys).ConfigureAwait(true);
+            else if (Keyboard.RestorePageFocus()) editor.Tab.FocusPageRegion(rendered ? FocusRegion.Preview : FocusRegion.Editor);
         }
 
         if (keys?.Parent is Panel parent) parent.Children.Remove(keys); // last: a focused element that goes hands its focus to WPF
@@ -381,9 +374,16 @@ internal sealed class WindowEditorHost : IDisposable
     /// <summary>
     /// The page of <paramref name="editor"/> takes the keyboard straight from <paramref name="box"/>, which keeps it until then: with
     /// the keyboard on neither of them in between, a key was lost (ADR 0887). What still got into the box is entered after that.
+    /// Not for a tab in the rendered view, where nobody types.
     /// </summary>
     private async Task PassKeyboardAsync(TabEditor editor, EarlyKeysBox box)
     {
+        // The page's editor has to be its focused element first: a key that reaches the page before that is lost as well. The answer to
+        // the second message says that the page has carried out the first. The box is emptied again, so the order of the keys stays.
+        editor.Tab.FocusPageRegion(FocusRegion.Editor);
+        await editor.Tab.GetPageRegionsAsync().ConfigureAwait(true);
+        await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
+
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnTaken(EditorWebView view) => taken.TrySetResult();
         editor.View.PageGotFocus += OnTaken;
@@ -461,7 +461,8 @@ internal sealed class WindowEditorHost : IDisposable
         _waiting = null;
         if (box.IsKeyboardFocused)
         {
-            if (_editors.FirstOrDefault(e => e.Tab == _model.ActiveTab && !e.IsReleased) is { EarlyKeys: null } shown && IsPathOf(shown.Tab))
+            if (_editors.FirstOrDefault(e => e.Tab == _model.ActiveTab && !e.IsReleased) is { EarlyKeys: null } shown && IsPathOf(shown.Tab)
+                && shown.Tab.ViewMode != Folio.ViewModels.Documents.ViewMode.Rendered)
             {
                 await PassKeyboardAsync(shown, box).ConfigureAwait(true);
             }

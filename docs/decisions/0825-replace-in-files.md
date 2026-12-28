@@ -51,6 +51,11 @@ unseen, only the matched bytes change, a file that changed is never overwritten,
 - Planning re-reads the file and compares its SHA-256 with the one the search saw (`FileSearchResult.ContentSha256`, new). A
   different hash shows the file as **"Changed since the search: search again."** and leaves it out.
 
+- **Links (2026-12-28, folio-sjq7):** a file link in the folder is searched (ADR 0500), and a write goes to the file it leads to. When
+  that file is outside the open folder, its row says where it is and starts unticked, and the line above the list counts such files.
+  The user can tick it. A link to a file inside the folder is an ordinary row. A file open in a tab is not written, so it has no such
+  note. Not covered: a link whose target path goes through a folder link is judged by that path on macOS and Linux.
+
 ### Applying
 
 - **Open tabs** are planned on the tab's text (`TextDocument` snapshot), never on the disk bytes. Replace makes the ticked

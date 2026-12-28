@@ -353,6 +353,7 @@ Status meanings:
 | [0882](0882-issue-lists-from-eponine.md) | Issue lists from Eponine: Folio's own read-only connection | Accepted (revisit) | 2026-12-23 |
 | [0883](0883-mermaid-13.md) | Mermaid 13: diagrams without a style element, and Folio's own rules for its variables | Accepted (revisit) | 2026-12-25 |
 | [0884](0884-webkit-bridge-transport.md) | A WebKit bundle: its own bridge transport and app origin, fixed by the build | Accepted (revisit) | 2026-12-25 |
+| [0885](0885-the-keyboard-follows-the-shown-tab.md) | The keyboard follows the shown tab | Accepted (revisit) | 2026-12-27 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

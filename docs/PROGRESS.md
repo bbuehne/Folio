@@ -4347,3 +4347,9 @@ app built this way. Sound in a page goes on while the page is hidden. No printin
 **Found after the merge.** Quitting with an HTML view open can end in a crash (folio-kgc.25). Give no Mac build to anyone from main before
 that fix is merged.
 **Not checked.** Dark mode. That a page reaches no network was measured by hand, partly in a separate test; a repeatable check is folio-kgc.24.
+
+### M9: the keyboard follows the shown tab (folio-uli7, ADR 0885)
+
+**Fixed on Windows.** After New File, Go to File or closing a tab, typed text went into the document that was active before, out of sight.
+Now the shown tab gets the keyboard. Found while checking the Mac problem folio-kgc.26 on Windows; tested with real keys in CI only.
+**Known.** Typing on without any pause after Ctrl+N can still put the first one to four letters into the old document and lose about two.

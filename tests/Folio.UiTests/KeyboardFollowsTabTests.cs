@@ -8,20 +8,24 @@ using Xunit;
 namespace Folio.UiTests;
 
 /// <summary>
-/// Text typed straight after New File, or after choosing a file in Quick Open, while its editor is still opening (folio-uli7):
-/// all of it must arrive in the new tab, in order, and none of it in the tab that was active before.
+/// A tab that is shown takes the keyboard with it (folio-uli7, ADR 0885): text typed after New File, after choosing a file in Quick Open
+/// or after closing a tab goes into the tab on screen, and none of it into the one that was active before.
 /// <para>Real key presses, so opt-in like <see cref="RegionFocusTests"/>: runs only on the CI runner, never locally.</para>
 /// </summary>
-public class EarlyTypingTests
+public class KeyboardFollowsTabTests
 {
     private const string NeedsOptIn = "Takes the foreground and types: runs only with FOLIO_REAL_FOCUS_TESTS=1 (set by CI, never locally).";
 
     /// <summary>Cases that start in the editor of another file.</summary>
-    private const int Cases = 4;
+    private const int Cases = 3;
 
     private const ushort ScanCodeControl = 0x1D;
     private const ushort ScanCodeN = 0x31;
     private const ushort ScanCodeP = 0x19;
+    private const ushort ScanCodeW = 0x11;
+
+    /// <summary>A person who waits until the tab is open and then types, without a click into it.</summary>
+    private static readonly TimeSpan UntilOpen = TimeSpan.FromSeconds(3);
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
@@ -29,7 +33,7 @@ public class EarlyTypingTests
     public static bool OptedIn => RegionFocusTests.OptedIn;
 
     [Fact(SkipUnless = nameof(OptedIn), Skip = NeedsOptIn)]
-    public void Text_typed_while_a_new_tab_opens_arrives_whole_and_only_there()
+    public void Text_typed_in_a_tab_that_just_opened_goes_there_and_not_into_the_tab_before()
     {
         ForegroundWatcher.AllowForegroundForThisTest();
         using var workspace = new TestWorkspace();
@@ -52,26 +56,23 @@ public class EarlyTypingTests
 
         // The first tab of the window: no editor has been shown yet.
         NewFile();
-        TypeSlowly("first tab words typed at a normal pace");
-        Expect("New File, first tab", "first tab words typed at a normal pace");
+        TypeOnceOpen("words in the first tab");
+        Expect("New File, first tab", "words in the first tab");
 
         string before = StartInTheEditorOf(1);
         NewFile();
-        Keyboard.Type("all of these words at once");
-        Expect("New File, later tab, typed at once", "all of these words at once", before);
+        TypeOnceOpen("words in a new tab");
+        Expect("New File, later tab", "words in a new tab", before);
 
-        before = StartInTheEditorOf(2);
+        // Closing a tab shows another one: the keyboard goes there.
+        StartInTheEditorOf(2);
         NewFile();
-        TypeSlowly("later tab words typed at a normal pace");
-        Expect("New File, later tab, normal pace", "later tab words typed at a normal pace", before);
+        Thread.Sleep(UntilOpen);
+        PressWithControl(ScanCodeW);
+        TypeOnceOpen(" words after closing");
+        Expect("Tab closed", "Untouched text. words after closing");
 
         before = StartInTheEditorOf(3);
-        NewFile();
-        Thread.Sleep(3000); // a person who waits until the tab is open, without a click into it
-        Keyboard.Type("words after a pause");
-        Expect("New File, later tab, after a pause", "words after a pause", before);
-
-        before = StartInTheEditorOf(4);
         PressWithControl(ScanCodeP);
         AutomationElement? box = QuickOpenTests.FindQuickOpen(window, FolioApp.Timeout);
         if (box is null)
@@ -87,11 +88,11 @@ public class EarlyTypingTests
         Keyboard.Type("later");
         FolioApp.WaitForElement(box, "QuickOpen_later.md");
         Assert.True(
-            Retry.WhileFalse(() => box.FindFirstDescendant(cf => cf.ByAutomationId("QuickOpen_before4.md")) is null, FolioApp.Timeout, Poll).Result,
-            "Quick Open still offers before4.md.");
+            Retry.WhileFalse(() => box.FindFirstDescendant(cf => cf.ByAutomationId("QuickOpen_before3.md")) is null, FolioApp.Timeout, Poll).Result,
+            "Quick Open still offers before3.md.");
         Keyboard.Type(VirtualKeyShort.ENTER);
-        TypeSlowly("opened file words typed at a normal pace ");
-        Expect("File opened from Quick Open", "opened file words typed at a normal pace Existing text.", before);
+        TypeOnceOpen("words in an opened file ");
+        Expect("File opened from Quick Open", "words in an opened file Existing text.", before);
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine + Environment.NewLine, problems));
 
@@ -175,13 +176,9 @@ public class EarlyTypingTests
         Keyboard.ReleaseScanCode(ScanCodeControl, false);
     }
 
-    /// <summary>About 25 keys a second, so the keys are spread over the whole time a tab needs to open.</summary>
-    private static void TypeSlowly(string text)
+    private static void TypeOnceOpen(string text)
     {
-        foreach (char c in text)
-        {
-            Keyboard.Type(c);
-            Thread.Sleep(40);
-        }
+        Thread.Sleep(UntilOpen);
+        Keyboard.Type(text);
     }
 }

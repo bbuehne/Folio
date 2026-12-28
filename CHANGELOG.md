@@ -10,6 +10,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - Opening a file that is already open in another window now brings that window to the front. (folio-kgc.21)
 
 ### Fixed
+- Text typed after New File, or after opening a file from Go to File, now goes into the new tab. Before, it went into the document you had just left until you clicked into the new one. (folio-uli7)
 - The comments of a file are no longer reported as unreadable while several programs change them in a row. (folio-8uab)
 
 ## [0.13.4] - 2026-12-25

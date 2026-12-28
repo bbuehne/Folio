@@ -225,18 +225,15 @@ public static class UserContentScripts
     /// <summary>The message handler of <see cref="WebKitWorldName"/> that <see cref="NoteBlockedRemote"/> calls. The page has no handler.</summary>
     public const string BlockedRemoteHandler = "folioBlockedRemote";
 
-    /// <summary>The most refusals one frame reports.</summary>
-    public const int MaxBlockedReports = 1000;
-
     /// <summary>
-    /// Run at the start of every frame: tells the host that the page's policy refused a remote address, with no word of which. WebKit runs
+    /// Run at the start of every frame: tells the host the first time that the page's policy refused a remote address, with no word of which. WebKit runs
     /// no listener in a page whose scripts are off; there the host uses <see cref="CountRemote"/>. A constant.
     /// </summary>
     public const string NoteBlockedRemote =
         "(() => {"
-        + " let left = 1000;"
+        + " let told = false;"
         + " document.addEventListener('securitypolicyviolation', e => {"
-        + "  if (left > 0 && /^(https?|wss?)/i.test(e.blockedURI)) { left--; webkit.messageHandlers." + BlockedRemoteHandler + ".postMessage(1); }"
+        + "  if (!told && /^(https?|wss?)/i.test(e.blockedURI)) { told = true; webkit.messageHandlers." + BlockedRemoteHandler + ".postMessage(1); }"
         + " }, true);"
         + "})()";
 

@@ -73,7 +73,7 @@ public sealed class UserContentWebKitTests
     public void The_scripts_for_WebKit_are_constants_that_name_their_handler()
     {
         Assert.Contains($"webkit.messageHandlers.{UserContentScripts.BlockedRemoteHandler}.postMessage(1)", UserContentScripts.NoteBlockedRemote, StringComparison.Ordinal);
-        Assert.Contains($"let left = {UserContentScripts.MaxBlockedReports};", UserContentScripts.NoteBlockedRemote, StringComparison.Ordinal);
+        Assert.Contains("if (!told && /^(https?|wss?)/i.test(e.blockedURI)) { told = true; webkit.", UserContentScripts.NoteBlockedRemote, StringComparison.Ordinal); // one report, or a page could flood the host
         Assert.DoesNotContain("messageHandlers", UserContentScripts.CountRemote, StringComparison.Ordinal);
     }
 

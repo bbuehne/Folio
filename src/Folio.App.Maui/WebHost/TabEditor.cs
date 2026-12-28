@@ -172,10 +172,11 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        await _lifetime.CancelAsync().ConfigureAwait(true);
+        // Before the first wait: the window may be gone after it, and a page that still changed its bar then would end Folio.
         Endpoint.HandshakeCompleted -= OnHandshakeCompleted;
         Tab.PropertyChanged -= OnTabChanged;
         _html?.Dispose();
+        await _lifetime.CancelAsync().ConfigureAwait(true);
         Session.Dispose();
         await Endpoint.DisposeAsync().ConfigureAwait(true);
         (Panes.Parent as Layout)?.Remove(Panes);

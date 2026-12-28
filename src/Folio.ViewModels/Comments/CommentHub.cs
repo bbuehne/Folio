@@ -8,10 +8,14 @@ namespace Folio.ViewModels.Comments;
 
 /// <summary>Stored comments may have changed.</summary>
 /// <param name="fileName">The name of the changed file in the comments folder (<see cref="CommentStore.FileNameFor"/>); null for all.</param>
-internal sealed class CommentsChangedEventArgs(string? fileName) : EventArgs
+/// <param name="deletedAll">The user deleted every comment, so what a panel last said about one no longer holds.</param>
+internal sealed class CommentsChangedEventArgs(string? fileName, bool deletedAll = false) : EventArgs
 {
     /// <summary>The name of the changed file in the comments folder; null for all.</summary>
     public string? FileName { get; } = fileName;
+
+    /// <summary>True when the user deleted every comment of every file.</summary>
+    public bool DeletedAll { get; } = deletedAll;
 }
 
 /// <summary>
@@ -111,11 +115,12 @@ public sealed class CommentHub : IDisposable
     public async Task<CommentDeleteAllResult> DeleteAllAsync()
     {
         CommentDeleteAllResult result = await Store.DeleteAllAsync().ConfigureAwait(true);
-        Raise(null);
+        Raise(null, deletedAll: true);
         return result;
     }
 
-    private void Raise(string? fileName) => Changed?.Invoke(this, new CommentsChangedEventArgs(fileName));
+    private void Raise(string? fileName, bool deletedAll = false) =>
+        Changed?.Invoke(this, new CommentsChangedEventArgs(fileName, deletedAll));
 
     /// <inheritdoc />
     public void Dispose()

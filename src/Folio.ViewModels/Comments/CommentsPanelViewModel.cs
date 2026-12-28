@@ -678,6 +678,11 @@ public sealed class CommentsPanelViewModel : ObservableObject
 
     private void OnStoreChanged(object? sender, CommentsChangedEventArgs e)
     {
+        if (e.DeletedAll)
+        {
+            ClearMessages(); // "Comment added." is about a comment that is gone
+        }
+
         if (e.FileName is null)
         {
             RequestReload(TimeSpan.Zero);

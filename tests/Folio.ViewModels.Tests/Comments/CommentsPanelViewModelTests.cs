@@ -516,12 +516,17 @@ public sealed class CommentsPanelViewModelTests : IDisposable
         (DocumentTabViewModel tab, FakePage page) = await OpenAsync();
         Assert.Single(page.Marks);
 
+        await tab.Comments.ResolveAsync(tab.Comments.Open[0]);
+        Assert.NotEmpty(tab.Comments.StatusText);
+
         CommentDeleteAllResult result = await _t.App.Comments!.DeleteAllAsync();
         await tab.Comments.WhenIdleAsync();
 
         Assert.Equal(1, result.FilesDeleted);
         Assert.Empty(tab.Comments.Open);
+        Assert.Empty(tab.Comments.Resolved);
         Assert.Empty(page.Marks);
+        Assert.Empty(tab.Comments.StatusText); // what was said about a comment that is gone
     });
 
     // ---- stored places -----------------------------------------------------------------------------------------------

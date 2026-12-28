@@ -18,7 +18,8 @@
 - The host marks a forwarded shortcut with `holdTyping` when its command always takes the keyboard to another tab or window: New File, Go
   to File and the command palette. Behind such a shortcut the page enters nothing. It sends each typed key as `command.typedAhead`:
   characters, Enter, Tab and Backspace. A dead key and Delete do nothing. Other shortcuts and the arrow keys work as always.
-- This ends when the page loses the keyboard, and after one second in any case.
+- This ends when the page has the keyboard again, and after one second in any case. Not when it loses the keyboard: a key pressed just
+  before can still arrive after that.
 - The shell puts the text into the new tab's box for early keys (ADR 0885), or the search box of Go to File or the palette, in front of
   what was typed there directly. In a new tab whose page is already open, the page enters it as typing.
 - When a file is chosen in Go to File, a box of the window has the keyboard until that file is shown, and its text goes into that file. So after

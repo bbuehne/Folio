@@ -170,7 +170,7 @@ export interface KeyboardRouterOptions {
 export function installKeyboardRouter(target: Window, options: KeyboardRouterOptions): { setShortcuts(shortcuts: readonly ForwardedShortcut[]): void; dispose(): void } {
   let table = new Map<string, string>();
   let holding = new Set<string>();
-  // The command that is taking the keyboard away, until the page has lost it.
+  // The command that is taking the keyboard away, until the page has the keyboard again.
   let held: { commandId: string; until: number } | undefined;
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -204,7 +204,8 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     }
   };
 
-  const onBlur = (): void => {
+  // Not when it loses the keyboard: a key pressed just before can still arrive after that.
+  const onFocus = (): void => {
     held = undefined;
   };
 
@@ -217,7 +218,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
   };
 
   target.addEventListener('keydown', onKeyDown, { capture: true });
-  target.addEventListener('blur', onBlur);
+  target.addEventListener('focus', onFocus);
   target.addEventListener('wheel', onWheel, { capture: true, passive: false });
   return {
     setShortcuts(shortcuts) {
@@ -226,7 +227,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     },
     dispose() {
       target.removeEventListener('keydown', onKeyDown, { capture: true });
-      target.removeEventListener('blur', onBlur);
+      target.removeEventListener('focus', onFocus);
       target.removeEventListener('wheel', onWheel, { capture: true });
     },
   };

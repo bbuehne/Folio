@@ -189,12 +189,15 @@ describe('installKeyboardRouter', () => {
       expect(ahead).toEqual([]);
     });
 
-    it('ends when the page loses the keyboard, or after a second', () => {
+    it('goes on for a key that arrives after the page lost the keyboard, and ends when the page has it again, or after a second', () => {
       const { ahead, setShortcuts } = install();
       setShortcuts(table);
       press('KeyN', { ctrlKey: true, key: 'n' });
       window.dispatchEvent(new FocusEvent('blur'));
+      press('KeyZ', { key: 'z' });
+      window.dispatchEvent(new FocusEvent('focus'));
       expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
+      expect(ahead.splice(0)).toEqual(['file.new z']);
 
       const now = vi.spyOn(performance, 'now').mockReturnValue(5000);
       press('KeyN', { ctrlKey: true, key: 'n' });

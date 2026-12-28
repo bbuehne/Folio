@@ -261,7 +261,7 @@ test.describe('editor page with a host', () => {
     expect(await text()).toEqual(before);
 
     // The page lost the keyboard and has it again: it takes typing as always.
-    await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')));
     await page.keyboard.type('x');
     expect(await text()).not.toEqual(before);
   });

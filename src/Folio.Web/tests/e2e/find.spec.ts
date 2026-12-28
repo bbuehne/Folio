@@ -180,8 +180,9 @@ test.describe('the find bar of the rendered view', () => {
 
     await page.keyboard.type('needle');
     // linked needle, two table cells, the code block, "not needle." and the footnote ("Needles" is a match too).
+    // Polled: the bar searches while one types, and on a slow machine "ne", which is there seven times too, was still shown.
+    await expect.poll(async () => (await highlights(page)).all).toEqual(['needle', 'needle', 'Needle', 'needle', 'Needle', 'needle', 'needle']);
     await expect(count(page)).toHaveText('1 of 7');
-    expect((await highlights(page)).all).toEqual(['needle', 'needle', 'Needle', 'needle', 'Needle', 'needle', 'needle']);
 
     await input(page).fill('bold text');
     await expect(count(page)).toHaveText('1 of 1');

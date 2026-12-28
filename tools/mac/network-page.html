@@ -3,8 +3,8 @@
 <title>Network probes</title>
 <!--
   Every way out of a page that check-network.swift knows. It puts the port of a listener of its own in place of each name between dollar signs.
-  Probes that need a script start below; the page then goes to https://probes-ran.example, which Folio refuses and logs, and only
-  after that tries a form and navigations.
+  Probes that need a script start below. The form, the new window and the navigation come after them, one at a time, and then the page
+  goes to https://probes-ran.example, which Folio refuses and logs.
 -->
 <link rel="preconnect" href="http://127.0.0.1:$preconnect$">
 <link rel="modulepreload" href="http://127.0.0.1:$modulepreload$/m.js">
@@ -66,11 +66,18 @@
   probe(() => addFrame(frame => { frame.src = `data:text/html,${encodeURIComponent(peerPage('$data-frame-stun$'))}`; }));
   probe(() => addFrame(frame => { frame.src = URL.createObjectURL(new Blob([peerPage('$blob-frame-stun$')], { type: 'text/html' })); }));
 
-  const later = (seconds, run) => setTimeout(() => probe(run), seconds * 1000);
-  later(3, () => { location.href = 'https://probes-ran.example'; });
-  later(4, () => document.getElementById('form').submit());
-  later(5, () => { window.open('http://127.0.0.1:$popup$/p'); });
-  later(6, () => { location.href = 'http://127.0.0.1:$navigation$/n'; });
-  // Folio is asked to quit while new frames are still being refused: that once ended it before its session was written.
-  setInterval(() => probe(() => addFrame(frame => { frame.srcdoc = '<img src="https://127.0.0.1:9/i.png">'; })), 100);
+  // Each step starts its successor's time: timers of their own all fire at once on a slow computer, and a navigation cancels the one before.
+  const steps = [
+    () => document.getElementById('form').submit(),
+    () => { window.open('http://127.0.0.1:$popup$/p'); },
+    () => { location.href = 'http://127.0.0.1:$navigation$/n'; },
+    () => { location.href = 'https://probes-ran.example'; },
+    // Folio is asked to quit while new frames are still being refused: that once ended it before its session was written.
+    () => setInterval(() => probe(() => addFrame(frame => { frame.srcdoc = '<img src="https://127.0.0.1:9/i.png">'; })), 100),
+  ];
+  const next = () => setTimeout(() => {
+    probe(steps.shift());
+    if (steps.length > 0) next();
+  }, 2000);
+  next();
 </script>

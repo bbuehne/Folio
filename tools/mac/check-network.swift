@@ -104,6 +104,12 @@ func makePage(_ template: String) -> (html: String, listeners: [Listener]) {
 /// Shows the page as Folio does, from a scheme of its own, but with nothing that keeps it off the network.
 final class PlainView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate {
   private let html: Data
+  private let started = Date.now
+  private var popups: [WKWebView] = []
+  /// What the page asked for, to be printed when a probe did not arrive.
+  private(set) var events: [String] = []
+  /// The page has tried everything.
+  private(set) var finished = false
   private let window = NSWindow(
     contentRect: NSRect(x: -3000, y: -3000, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
 
@@ -113,6 +119,7 @@ final class PlainView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUID
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+    configuration.preferences.inactiveSchedulingPolicy = .none // nobody sees this window, and the page's timers must run all the same
     configuration.setURLSchemeHandler(self, forURLScheme: "folio-user")
     let web = WKWebView(frame: window.frame, configuration: configuration)
     web.navigationDelegate = self
@@ -132,15 +139,30 @@ final class PlainView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUID
   func webView(_ web: WKWebView, stop task: WKURLSchemeTask) {}
 
   func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    decisionHandler(action.request.url?.host() == "probes-ran.example" ? .cancel : .allow)
+    let host = action.request.url?.host()
+    if action.targetFrame?.isMainFrame ?? true { note("goes to \(action.request.url?.absoluteString ?? "nothing")") }
+    if host == "probes-ran.example" { finished = true }
+    decisionHandler(host == "probes-ran.example" ? .cancel : .allow)
   }
 
-  /// A new window loads in this view; the probe only has to leave.
+  func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) { note("loaded") }
+
+  func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    note("load failed: \(error.localizedDescription)")
+  }
+
+  func webViewWebContentProcessDidTerminate(_ web: WKWebView) { note("its process ended") }
+
+  private func note(_ event: String) { events.append(String(format: "%.1f s: %@", Date.now.timeIntervalSince(started), event)) }
+
+  /// A new window is a view of its own: in this one its load and the page's own navigation would cancel each other.
   func webView(
     _ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    web.load(action.request)
-    return nil
+    note("opens a window for \(action.request.url?.absoluteString ?? "nothing")")
+    let popup = WKWebView(frame: web.frame, configuration: configuration)
+    popups.append(popup)
+    return popup
   }
 }
 
@@ -198,12 +220,12 @@ final class Folio {
 
   let (plainPage, plain) = makePage(template)
   let view = PlainView(plainPage)
-  _ = await wait(45) { plain.allSatisfy { !$0.hits.isEmpty } }
-  withExtendedLifetime(view) {}
+  _ = await wait(90) { view.finished && plain.allSatisfy { !$0.hits.isEmpty } }
   for listener in plain {
     print("without locks: \(listener.name): \(listener.hits.isEmpty ? "NOTHING" : listener.hits.sorted().joined(separator: ", "))")
   }
   let blind = plain.filter(\.hits.isEmpty).map(\.name)
+  if !blind.isEmpty { view.events.forEach { print("without locks: \($0)") } }
   if plain.isEmpty || !blind.isEmpty { fail("Probes that reach nothing even without Folio's locks: \(blind.joined(separator: ", ")).") }
 
   let (page, listeners) = makePage(template)
@@ -216,7 +238,7 @@ final class Folio {
   app = folio
   let ran = await wait(90) { !folio.isRunning || folio.log.contains("https://probes-ran.example") }
   if !ran || !folio.isRunning { fail("The page in Folio did not report that its probes ran.") }
-  // The form and the navigations come after the report, and a connection may be late.
+  // A connection may be late.
   try? await Task.sleep(for: .seconds(10))
   let reached = listeners.filter { !$0.hits.isEmpty }.map { "\($0.name) (\($0.hits.sorted().joined(separator: ", ")))" }
 

@@ -28,7 +28,8 @@ open src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.ap
 ```
 
 The project is not in `Folio.slnx`, so the Windows build does not need the workload. The CI job "Mac app" builds it and starts it
-once with `tools/mac/check-start.sh`.
+once with `tools/mac/check-start.sh`. Then `swift tools/mac/check-network.swift <Folio.app> <empty work folder>` checks that a page in
+the HTML view reaches nothing on the network (ADR 0820).
 
 ## Try it without touching your own data
 

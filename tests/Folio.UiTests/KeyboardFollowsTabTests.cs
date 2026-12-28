@@ -1,8 +1,10 @@
+using System.Text;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
+using Folio.Core.Paths;
 using Xunit;
 
 namespace Folio.UiTests;
@@ -179,7 +181,7 @@ public class KeyboardFollowsTabTests
             string shown = string.Empty;
             bool whole = Retry.WhileFalse(() => (shown = isNew ? Caret() : Preview()) == expected, TimeSpan.FromSeconds(10), Poll).Result;
             string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
-            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}', typed after {typedAfter.TotalSeconds:0.0} s. The keyboard is in {keyboard}.");
+            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}', typed after {typedAfter.TotalSeconds:0.0} s. The keyboard is in {keyboard}.{(isNew ? NewestUnsavedText(workspace) : string.Empty)}");
             if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
             WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();
             Retry.WhileFalse(() => (shown = Preview()).StartsWith("Untouched text.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll);
@@ -205,6 +207,25 @@ public class KeyboardFollowsTabTests
             {
                 return "(the page is changing)"; // looked at while it is redrawn: the caller looks again
             }
+        }
+    }
+
+    /// <summary>
+    /// What arrived in a new file, from the copy Folio keeps of unsaved text: which letter is missing says at which step of the handover it
+    /// was lost (folio-1eob). Layout of the copy: 8 bytes, the length of the header, the header, the text.
+    /// </summary>
+    private static string NewestUnsavedText(TestWorkspace workspace)
+    {
+        try
+        {
+            string? newest = Directory.GetFiles(AppPaths.FromEnvironment(workspace.DataDir).HotExitDirectory, "*.fhx").MaxBy(File.GetLastWriteTimeUtc);
+            if (newest is null) return " Folio has no copy of its text.";
+            byte[] bytes = File.ReadAllBytes(newest);
+            return $" Folio's copy of the newest unsaved text: '{Encoding.UTF8.GetString(bytes.AsSpan(12 + BitConverter.ToInt32(bytes, 8)))}'.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+            return $" The copy of its text could not be read: {e.Message}";
         }
     }
 

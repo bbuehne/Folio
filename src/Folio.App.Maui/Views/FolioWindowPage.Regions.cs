@@ -56,6 +56,7 @@ internal sealed partial class FolioWindowPage
         if (Has(_search)) return FocusRegion.FindInFiles;
         if (Has(_tree)) return FocusRegion.FolderTree;
         if (Has(_history)) return FocusRegion.History;
+        if (Has(_comments)) return FocusRegion.Comments;
         if (Has(_problems)) return FocusRegion.Problems;
         return editor?.RegionOf(holder);
 
@@ -90,6 +91,8 @@ internal sealed partial class FolioWindowPage
             case FocusRegion.History when _history is { } history:
                 history.TakeKeyboard();
                 return true;
+            case FocusRegion.Comments when _comments is { } comments:
+                return comments.TakeKeyboard();
             case FocusRegion.Problems when _problems is { } problems:
                 problems.TakeKeyboard();
                 return true;

@@ -214,7 +214,7 @@ internal sealed class ProblemRow : UITableViewCell
         _text.Frame = ContentView.Bounds.Inset(12, 2);
     }
 
-    private static UIColor Themed(UIColor light, UIColor dark) =>
+    public static UIColor Themed(UIColor light, UIColor dark) =>
         UIColor.FromDynamicProvider(traits => traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark ? dark : light);
 
     /// <summary>VoiceOver and other helpers press a row.</summary>

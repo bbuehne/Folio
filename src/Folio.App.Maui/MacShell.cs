@@ -2,6 +2,7 @@ using Folio.App.Maui.Services;
 using Folio.App.Maui.WebHost;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
+using Folio.Core.Comments;
 using Folio.Core.Diagnostics;
 using Folio.Core.Documents;
 using Folio.Core.Help;
@@ -119,6 +120,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _history = new HistoryRecorder(
             HistoryStore.For(paths, HistoryOptions.FromSettings(_settings.Current.History), loggerFactory: logging.LoggerFactory), log: historyLog);
         app.AttachHistory(_history, historyLog);
+        // Follows the comments folder with the monitor above (ADR 0869).
+        app.AttachComments(CommentStore.For(paths, loggerFactory: logging.LoggerFactory), logging.LoggerFactory.CreateLogger("Folio.Comments"));
 
         app.AttachWorkspaceServices(new MacWorkspaceShell(dialogs), new MacTrash());
         _panels = new MacPanels(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.Panels"));
@@ -186,6 +189,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         CommandIds.WorkspaceToggleSupportedOnly => window.Workspace?.ShowSupportedOnly,
         CommandIds.WorkspaceToggleIgnored => window.Workspace?.ShowIgnored,
         CommandIds.ViewHistory => window.ActiveTab?.IsHistoryPanelOpen,
+        CommandIds.ViewComments => window.IsCommentsPanelOpen,
         CommandIds.ViewRaw => window.ActiveTab?.ViewMode == ViewMode.Raw,
         CommandIds.ViewSplit => window.ActiveTab?.ViewMode == ViewMode.Split,
         CommandIds.ViewRendered => window.ActiveTab?.ViewMode == ViewMode.Rendered,

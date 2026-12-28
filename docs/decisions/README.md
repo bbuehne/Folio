@@ -368,6 +368,7 @@ Status meanings:
 | [0897](0897-outline-on-the-mac.md) | The outline on the Mac: a menu item with a key of its own | Accepted (revisit) | 2026-12-28 |
 | [0898](0898-focus-regions-on-the-mac.md) | From one part of the window to the next on the Mac (F6) | Accepted (revisit) | 2026-12-28 |
 | [0899](0899-problems-panel-on-the-mac.md) | The Problems panel on the Mac, and panels that share the width | Accepted (revisit) | 2026-12-28 |
+| [0900](0900-comments-panel-on-the-mac.md) | Review comments on the Mac | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

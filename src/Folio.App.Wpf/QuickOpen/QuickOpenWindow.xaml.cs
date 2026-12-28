@@ -36,7 +36,7 @@ public partial class QuickOpenWindow : Window
 
     internal QuickOpenViewModel Model { get; }
 
-    /// <summary>Text typed behind Ctrl+P before this window had the keyboard (ADR 0886).</summary>
+    /// <summary>Text typed behind Ctrl+P before this window had the keyboard (ADR 0887).</summary>
     internal void TypeAhead(string text) => HeldTyping.Put(QueryBox, text);
 
     protected override void OnClosed(EventArgs e)
@@ -108,7 +108,7 @@ public partial class QuickOpenWindow : Window
     /// <summary>The view model closes the window (through <see cref="QuickOpenViewModel.CloseRequested"/>) before it opens the file.</summary>
     private async void OpenSelected()
     {
-        // Until the file is shown, the document window keeps what is typed out of the document the user is leaving (ADR 0886).
+        // Until the file is shown, the document window keeps what is typed out of the document the user is leaving (ADR 0887).
         WindowEditorHost? host = IsActive && Model.SelectedItem is not null ? WindowEditorHost.Find(Owner) : null;
         try
         {

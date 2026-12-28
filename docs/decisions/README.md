@@ -354,7 +354,7 @@ Status meanings:
 | [0883](0883-mermaid-13.md) | Mermaid 13: diagrams without a style element, and Folio's own rules for its variables | Accepted (revisit) | 2026-12-25 |
 | [0884](0884-webkit-bridge-transport.md) | A WebKit bundle: its own bridge transport and app origin, fixed by the build | Accepted (revisit) | 2026-12-25 |
 | [0885](0885-the-keyboard-follows-the-shown-tab.md) | The keyboard follows the shown tab | Accepted (revisit) | 2026-12-27 |
-| [0886](0886-the-page-holds-typing-behind-a-shortcut.md) | The page holds what is typed behind a shortcut that takes the keyboard away | Accepted (revisit) | 2026-12-28 |
+| [0887](0887-the-page-holds-typing-behind-a-shortcut.md) | The page holds what is typed behind a shortcut that takes the keyboard away | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

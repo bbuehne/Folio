@@ -6,7 +6,7 @@
  * `command.invoke`; the page's own view zoom keys (Ctrl+=, Ctrl+-, Ctrl+0, SPEC 5.2) come next;
  * everything else reaches Monaco unchanged. The forwarded table wins over both, so the host can
  * take any key, including zoom; an entry without a command id gives a zoom key back to the editor (ADR 0866).
- * What is typed behind a chord whose command takes the keyboard elsewhere goes to the host, not into this document (ADR 0886).
+ * What is typed behind a chord whose command takes the keyboard elsewhere goes to the host, not into this document (ADR 0887).
  */
 import type { ForwardedShortcut } from '../bridge/protocol';
 import { hasCtrl, hasWin, isMac } from '../platform';
@@ -63,7 +63,7 @@ export function buildShortcutTable(shortcuts: readonly ForwardedShortcut[]): Map
   return table;
 }
 
-/** The chords behind which typing is held (ADR 0886). */
+/** The chords behind which typing is held (ADR 0887). */
 export function buildHoldingChords(shortcuts: readonly ForwardedShortcut[]): Set<string> {
   return new Set(shortcuts.filter((s) => s.holdTyping === true).map((s) => normalizeChord(s.chord)).filter((c) => c !== undefined));
 }
@@ -155,7 +155,7 @@ export function sameZoom(a: number, b: number): boolean {
 export interface KeyboardRouterOptions {
   /** Called for a forwarded chord. */
   onCommand: (commandId: string) => void;
-  /** Called for each key typed behind a forwarded chord whose command takes the keyboard away (ADR 0886). */
+  /** Called for each key typed behind a forwarded chord whose command takes the keyboard away (ADR 0887). */
   onTypedAhead: (commandId: string, text: string) => void;
   /** Called for a zoom key or Ctrl+wheel. */
   onZoom: (key: ZoomKey) => void;
@@ -205,8 +205,9 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
   };
 
   // Not when it loses the keyboard: a key pressed just before can still arrive after that.
+  // Nor when it gets the keyboard while its tab is hidden: the shell takes that back.
   const onFocus = (): void => {
-    held = undefined;
+    if (target.document.visibilityState === 'visible') held = undefined;
   };
 
   const onWheel = (e: WheelEvent): void => {

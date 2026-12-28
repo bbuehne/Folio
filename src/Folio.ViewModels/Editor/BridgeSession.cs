@@ -1061,7 +1061,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     }
 
     /// <summary>
-    /// Raised on the UI thread for each key typed behind a command that takes the keyboard elsewhere, while the page still had it (ADR 0886).
+    /// Raised on the UI thread for each key typed behind a command that takes the keyboard elsewhere, while the page still had it (ADR 0887).
     /// The page did not enter it: the shell puts it where the command went. Only with a context that holds typing.
     /// </summary>
     public event EventHandler<TypedAheadEventArgs>? TypedAhead;

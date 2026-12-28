@@ -45,7 +45,7 @@ public sealed class EditorHostContext
     /// <param name="locale">BCP 47 tag; null uses the current UI culture.</param>
     /// <param name="clipboard">The clipboard the host reads for paste-image (ADR 0244); null answers every paste-image request with an error.</param>
     /// <param name="holdTyping">The shell takes what is typed behind a command that takes the keyboard elsewhere
-    /// (<see cref="BridgeSession.TypedAhead"/>, ADR 0886). A shell that does not must leave it off: the page would hold text nobody takes.</param>
+    /// (<see cref="BridgeSession.TypedAhead"/>, ADR 0887). A shell that does not must leave it off: the page would hold text nobody takes.</param>
     public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null, IClipboard? clipboard = null, bool holdTyping = false)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -106,7 +106,7 @@ public sealed class EditorHostContext
         && (commandId is CommandIds.MarkdownCopyRichText or CommandIds.EditAddComment || ForwardedShortcuts.Any(s => s.CommandId == commandId))
         && (args is null || args.Keys.All(key => key == FocusRegions.FromArgument));
 
-    /// <summary>Whether text typed behind <paramref name="commandId"/> may come from the page: only what this host asked it to hold (ADR 0886).</summary>
+    /// <summary>Whether text typed behind <paramref name="commandId"/> may come from the page: only what this host asked it to hold (ADR 0887).</summary>
     public bool HoldsTypingBehind(string commandId) => _holdTyping && EditorShortcuts.TakesKeyboard(commandId);
 
     public string Locale { get; }
@@ -377,7 +377,7 @@ public static class EditorShortcuts
     };
 
     /// <summary>
-    /// The commands that always give another tab or window the keyboard, at once (ADR 0886). Not Next Tab, Close and the like: with one tab,
+    /// The commands that always give another tab or window the keyboard, at once (ADR 0887). Not Next Tab, Close and the like: with one tab,
     /// or after a question to the user, the keyboard stays or goes elsewhere.
     /// </summary>
     internal static bool TakesKeyboard(string commandId) =>
@@ -396,7 +396,7 @@ public static class EditorShortcuts
     /// to the OS and are never intercepted by the page. When the user moved or removed the shortcut of a zoom command, the page's own zoom keys
     /// for it are listed without a command id, so the page leaves them to the editor (ADR 0866).
     /// </summary>
-    /// <param name="holdTyping">Marks the commands that take the keyboard elsewhere, so the page holds what is typed behind them (ADR 0886).</param>
+    /// <param name="holdTyping">Marks the commands that take the keyboard elsewhere, so the page holds what is typed behind them (ADR 0887).</param>
     public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands, bool holdTyping = false)
     {
         ArgumentNullException.ThrowIfNull(commands);

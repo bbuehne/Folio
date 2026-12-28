@@ -34,6 +34,7 @@ internal sealed class WindowEditorHost : IDisposable
     private DocumentTabViewModel? _shown;
     private TabEditor? _keyboardWhenOpen;
     private readonly HashSet<TabEditor> _handingOver = [];
+    private readonly KeysOnTheWay _onTheWay = new();
     private EarlyKeysBox? _waiting;
     private string? _waitingPath;
     private bool _disposed;
@@ -138,6 +139,7 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Attach(editor.View);
         editor.LayoutChanged += OnEditorLayoutChanged;
         editor.View.PageGotFocus += OnEditorPageGotFocus;
+        editor.View.CharBeforePage += OnCharBeforePage;
         editor.Session.DocumentOpened += OnEditorDocumentOpened;
         editor.Session.TypedAhead += OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Add(keys);
@@ -180,6 +182,7 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Detach(editor.View);
         editor.LayoutChanged -= OnEditorLayoutChanged;
         editor.View.PageGotFocus -= OnEditorPageGotFocus;
+        editor.View.CharBeforePage -= OnCharBeforePage;
         editor.Session.DocumentOpened -= OnEditorDocumentOpened;
         editor.Session.TypedAhead -= OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Remove(keys);
@@ -360,13 +363,14 @@ internal sealed class WindowEditorHost : IDisposable
         // The user went elsewhere meanwhile (a panel, the menu, another tab): the keyboard stays there.
         if (wanted && !_disposed && !editor.IsReleased && editor.Tab == _model.ActiveTab && Keyboard.PageHadFocus && Keyboard.RestorePageFocus())
         {
+            if (keys is not null) _onTheWay.Expect(editor.Session);
             editor.Tab.FocusPageRegion(editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
         }
 
         if (keys?.Parent is Panel parent) parent.Children.Remove(keys); // last: a focused element that goes hands its focus to WPF
     }
 
-    // ---- Typing behind a command that takes the keyboard elsewhere (ADR 0886) ---------------------------------------
+    // ---- Typing behind a command that takes the keyboard elsewhere (ADR 0887) ---------------------------------------
 
     /// <summary>A key pressed behind New File, Go to File or the command palette while the page of the tab left still had the keyboard.</summary>
     private void OnEditorTypedAhead(object? sender, TypedAheadEventArgs e)
@@ -396,6 +400,16 @@ internal sealed class WindowEditorHost : IDisposable
         if (editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered) return; // nobody types in the rendered view
         if (editor.EarlyKeys is { } keys) HeldTyping.Put(keys, text);
         else if (text != "\b") _ = editor.Session.TypeAsync(text, CancellationToken.None);
+    }
+
+    /// <summary>A character typed while the keyboard went from the box to the page: the page enters it, as it did the text of the box.</summary>
+    private void OnCharBeforePage(EditorWebView view, char character)
+    {
+        if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is { } editor && editor.Tab.ViewMode != Folio.ViewModels.Documents.ViewMode.Rendered
+            && _onTheWay.Take(editor.Session, character) is { } text)
+        {
+            _ = editor.Session.TypeAsync(text, CancellationToken.None);
+        }
     }
 
     /// <summary>
@@ -639,6 +653,13 @@ internal sealed class WindowEditorHost : IDisposable
     {
         if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is not { } editor)
         {
+            return;
+        }
+
+        if (editor.Tab != _model.ActiveTab)
+        {
+            // A request from before the tab was hidden came late: a page nobody sees must not keep the keyboard (ADR 0885).
+            Keyboard.RestorePageFocus();
             return;
         }
 

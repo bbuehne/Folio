@@ -243,7 +243,7 @@ test.describe('editor page with a host', () => {
     await expect(page.locator('.find-widget.visible')).toBeVisible();
   });
 
-  test('typing behind a shortcut that takes the keyboard away goes to the host, not into the document (ADR 0886)', async ({ page }) => {
+  test('typing behind a shortcut that takes the keyboard away goes to the host, not into the document (ADR 0887)', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen({ content: 'one' }), 1);
     await focusEditor(page);

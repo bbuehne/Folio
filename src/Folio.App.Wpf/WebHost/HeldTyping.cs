@@ -4,7 +4,7 @@ using System.Windows.Controls;
 namespace Folio.App.Wpf.WebHost;
 
 /// <summary>
-/// Puts what the page held behind a shortcut into the box that has the keyboard now (ADR 0886). The user typed it before anything
+/// Puts what the page held behind a shortcut into the box that has the keyboard now (ADR 0887). The user typed it before anything
 /// in the box, but it may arrive after the first keys there: so it goes in front of them, behind what was put there before. UI thread only.
 /// </summary>
 internal static class HeldTyping

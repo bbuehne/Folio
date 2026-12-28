@@ -22,6 +22,7 @@ internal sealed partial class WebViewHostWindow : HwndHost
     private const int WmMove = 0x0003;
     private const int WmWindowPosChanged = 0x0047;
     private const int WmSetFocus = 0x0007;
+    private const int WmChar = 0x0102;
     private const int WmParentNotify = 0x0210;
     private const uint GaRoot = 2;
     private const uint GwChild = 5;
@@ -50,6 +51,12 @@ internal sealed partial class WebViewHostWindow : HwndHost
     /// folio-hi5).
     /// </summary>
     public event Action<CoreWebView2MoveFocusReason>? FocusEntered;
+
+    /// <summary>
+    /// A character arrived at this window itself: it was typed after the window got the focus and before the browser took it over. The
+    /// browser never sees it (ADR 0887). A UTF-16 code unit; raised on the UI thread.
+    /// </summary>
+    public event Action<char>? CharArrived;
 
     /// <summary>
     /// Mouse-button presses over the browser's windows (<c>WM_PARENTNOTIFY</c>, which the ancestors of the clicked
@@ -89,6 +96,10 @@ internal sealed partial class WebViewHostWindow : HwndHost
             // The WPF WebView2 control did the same in its WndProc (WebView2.WndProc, SDK 1.0.4370.26). This window
             // holding Win32 focus means typing goes nowhere (folio-72m.36).
             if (!_tabbingIn) FocusEntered?.Invoke(CoreWebView2MoveFocusReason.Programmatic);
+        }
+        else if (msg == WmChar)
+        {
+            CharArrived?.Invoke((char)wParam);
         }
         else if (msg == WmParentNotify && IsButtonDown((int)(wParam & 0xFFFF)))
         {

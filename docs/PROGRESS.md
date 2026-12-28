@@ -4374,9 +4374,9 @@ opened, the window says why; "Try Again" is offered only for a page that crashed
 **Built on Windows.** A text box nobody sees keeps them until the page has its document. Tested in real WebView2 windows, and with real keys in CI.
 **Known then, solved in the next entry.** The document that is left still got the first letters typed right behind Ctrl+N or Enter in Go to File.
 
-### M9: letters typed right behind a shortcut (folio-uli7, ADR 0886)
+### M9: letters typed right behind a shortcut (folio-uli7, ADR 0887)
 
 **Built on Windows.** Behind New File, Go to File and the command palette the page that is left holds typed keys and the shell puts them into
 the new tab or the search box. After a choice in Go to File the window keeps them until the file is shown.
-**Known.** Behind Next Tab, Previous Tab and Close, a letter typed at once can still go into the tab that is left (ADR 0886). Folio for Mac
+**Known.** Behind Next Tab, Previous Tab and Close, a letter typed at once can still go into the tab that is left (ADR 0887). Folio for Mac
 does not ask its page to hold keys yet.

@@ -10,7 +10,7 @@
     "width": 60000,
     "height": 60000,
     "bytes": 4096,
-    "maxBytes": 67108864,
+    "maxBytes": 67108874,
     "complete": true,
     "problem": "tooManyPixels"
   }

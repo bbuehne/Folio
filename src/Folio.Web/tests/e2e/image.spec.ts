@@ -58,7 +58,7 @@ async function start(page: Page, languageId: string, content: string, files: Map
 }
 
 async function show(page: Page, version: string, file: Partial<ImageShowPayload> = {}): Promise<void> {
-  await emit(page, 'image.show', { docId: 'd1', name: 'shot.png', url: `${FOLDER}shot.png?v=${version}`, format: 'PNG', bytes: 3000, maxBytes: 67108864, complete: true, ...file });
+  await emit(page, 'image.show', { docId: 'd1', name: 'shot.png', url: `${FOLDER}shot.png?v=${version}`, format: 'PNG', bytes: 3000, maxBytes: 67108874, complete: true, ...file });
   await settled(page);
 }
 

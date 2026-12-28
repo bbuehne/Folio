@@ -37,7 +37,7 @@ public partial class CommandPaletteWindow : Window
 
     internal CommandPaletteViewModel Model { get; }
 
-    /// <summary>Text typed behind Ctrl+Shift+P before this window had the keyboard (ADR 0886).</summary>
+    /// <summary>Text typed behind Ctrl+Shift+P before this window had the keyboard (ADR 0887).</summary>
     internal void TypeAhead(string text) => HeldTyping.Put(QueryBox, text);
 
     protected override void OnClosed(EventArgs e)

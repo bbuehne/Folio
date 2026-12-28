@@ -133,6 +133,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         _host.PixelSizeChanged += OnHostPixelSizeChanged;
         _host.RootMoved += OnRootMoved;
         _host.FocusEntered += OnFocusEntered;
+        _host.CharArrived += OnCharArrived;
         IsVisibleChanged += OnIsVisibleChanged;
         Child = _host;
     }
@@ -201,6 +202,9 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
 
     /// <summary>The page (browser) got keyboard focus, from a click or programmatically. Raised on the UI thread.</summary>
     internal event Action<EditorWebView>? PageGotFocus;
+
+    /// <summary>A character (UTF-16 code unit) typed while the focus was on its way to the page (<see cref="WebViewHostWindow.CharArrived"/>). UI thread.</summary>
+    internal event Action<EditorWebView, char>? CharBeforePage;
 
     /// <summary>
     /// Gives keyboard focus to the page: WPF keyboard focus to the host element and Win32 focus to the browser
@@ -338,6 +342,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
         _host.FocusEntered -= OnFocusEntered;
+        _host.CharArrived -= OnCharArrived;
         if (!_webDispatcher.HasShutdownStarted)
         {
             await _webThread.InvokeAsync(() =>
@@ -409,7 +414,15 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     private void OnFocusEntered(CoreWebView2MoveFocusReason reason)
     {
         if (_disposed) return;
-        _webThread.Post(() => Try(() => _controller?.MoveFocus(reason)));
+        _webThread.Post(() =>
+        {
+            if (_wantVisible) Try(() => _controller?.MoveFocus(reason)); // hidden by now: it would take the keyboard from the shown tab
+        });
+    }
+
+    private void OnCharArrived(char character)
+    {
+        if (!_disposed) CharBeforePage?.Invoke(this, character);
     }
 
     // ---- Creation and lockdown (WebView2 thread) ------------------------------------------------------

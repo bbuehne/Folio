@@ -230,7 +230,7 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
     });
 
     /// <summary>
-    /// Between Enter in Go to File and the tab of the chosen file, the window keeps what is typed (ADR 0886): it goes into that file, whether
+    /// Between Enter in Go to File and the tab of the chosen file, the window keeps what is typed (ADR 0887): it goes into that file, whether
     /// its page still opens, is open in another tab or was the active one all along, and nowhere when the file does not come.
     /// </summary>
     [Fact]
@@ -274,6 +274,18 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         Assert.Equal(0, Boxes());
         Assert.False(TestWindows.ForegroundIsOurs());
     });
+
+    /// <summary>Characters that reach the page's frame are entered only while that page is getting the keyboard (ADR 0887).</summary>
+    [Fact]
+    public void Characters_on_the_way_to_a_page_are_text_for_that_page_only()
+    {
+        object page = new(), other = new();
+        var keys = new KeysOnTheWay();
+        Assert.Null(keys.Take(page, 'a')); // nobody is waiting for it
+        keys.Expect(page);
+        Assert.Equal(["a", "\n", "\t", null, null, "\U0001F600", null], "a\r\t\b\U0001F600\uDE00".Select(c => keys.Take(page, c)));
+        Assert.Null(keys.Take(other, 'a'));
+    }
 
     /// <summary>What the page held goes in front of the keys that reached the box first, and Backspace takes back held text only.</summary>
     [Fact]

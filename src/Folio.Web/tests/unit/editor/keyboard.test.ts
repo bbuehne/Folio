@@ -144,7 +144,7 @@ describe('installKeyboardRouter', () => {
     expect(reachedTarget).toBe(false);
   });
 
-  describe('typing behind a command that takes the keyboard away (ADR 0886)', () => {
+  describe('typing behind a command that takes the keyboard away (ADR 0887)', () => {
     const table = [
       { chord: 'Ctrl+KeyN', commandId: 'file.new', holdTyping: true },
       { chord: 'Ctrl+KeyS', commandId: 'file.save' },

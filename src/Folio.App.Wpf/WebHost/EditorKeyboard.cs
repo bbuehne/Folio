@@ -43,7 +43,7 @@ internal sealed class EditorKeyboard : IDisposable
 
     /// <summary>
     /// The text box that takes the keyboard in place of the active page while that opens its document (ADR 0885) or until the file chosen
-    /// in Go to File is shown (ADR 0886), or null.
+    /// in Go to File is shown (ADR 0887), or null.
     /// </summary>
     public Func<EarlyKeysBox?> StandIn { get; set; } = static () => null;
 

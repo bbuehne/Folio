@@ -272,7 +272,7 @@ public sealed record ForwardedShortcut
     public required string CommandId { get; init; }
 
     /// <summary>
-    /// The command takes the keyboard to another page or window, and the host puts there what is typed behind it: <c>command.typedAhead</c> (ADR 0886).
+    /// The command takes the keyboard to another page or window, and the host puts there what is typed behind it: <c>command.typedAhead</c> (ADR 0887).
     /// </summary>
     [JsonPropertyName("holdTyping")]
     public bool? HoldTyping { get; init; }
@@ -1756,7 +1756,7 @@ public sealed record CommandInvokePayload
 }
 
 /// <summary>
-/// <c>command.typedAhead</c> (W-&gt;H event, M9, ADR 0886): typed behind a <c>holdTyping</c> shortcut while the page still had the keyboard. It belongs where the command goes, so the page did not enter it.
+/// <c>command.typedAhead</c> (W-&gt;H event, M9, ADR 0887): typed behind a <c>holdTyping</c> shortcut while the page still had the keyboard. It belongs where the command goes, so the page did not enter it.
 /// </summary>
 public sealed record CommandTypedAheadPayload
 {

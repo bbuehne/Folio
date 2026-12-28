@@ -217,7 +217,7 @@ export type ChangeMarksMode = 'untilNextWrite' | 'untilCleared' | 'fade';
 export interface ForwardedShortcut {
   chord: string;
   commandId: string;
-  /** The command takes the keyboard to another page or window, and the host puts there what is typed behind it: `command.typedAhead` (ADR 0886). */
+  /** The command takes the keyboard to another page or window, and the host puts there what is typed behind it: `command.typedAhead` (ADR 0887). */
   holdTyping?: boolean;
 }
 
@@ -1162,7 +1162,7 @@ export interface CommandInvokePayload {
 }
 
 /**
- * `command.typedAhead` (W->H event, M9, ADR 0886): typed behind a `holdTyping` shortcut while the page still had the keyboard. It
+ * `command.typedAhead` (W->H event, M9, ADR 0887): typed behind a `holdTyping` shortcut while the page still had the keyboard. It
  * belongs where the command goes, so the page did not enter it.
  */
 export interface CommandTypedAheadPayload {

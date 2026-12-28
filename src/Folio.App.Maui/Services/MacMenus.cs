@@ -70,6 +70,13 @@ internal static class MacMenus
         [CommandIds.WindowMergeAll],
     ];
 
+    /// <summary>
+    /// The commands of the menu bar, for the Keyboard settings page: a key for a command this version cannot carry out would be a promise
+    /// it does not keep.
+    /// </summary>
+    public static IReadOnlySet<string> Offered { get; } =
+        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
+
     public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
         ICommandRegistry commands = app.Commands;
@@ -87,6 +94,8 @@ internal static class MacMenus
         builder.InsertSiblingMenuBefore(Menu("Changes", Changes), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
+
+        builder.InsertSiblingMenuAfter(Inline([CommandIds.AppSettings]), UIMenuIdentifier.About.GetConstant()!);
 
         // Quit asks about unsaved text first; the system's would not.
         UIKeyCommand quitItem = UIKeyCommand.Create("Quit Folio", null, quit, "q", UIKeyModifierFlags.Command, null);

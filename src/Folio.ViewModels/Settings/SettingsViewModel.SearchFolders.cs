@@ -23,13 +23,13 @@ public sealed partial class SettingsViewModel
                 MaxLength: 255,
                 Singular: "folder",
                 Plural: "folders",
-                EmptySummary: "No folders are skipped: Find in Files and Quick Open look everywhere.",
+                EmptySummary: IsMac ? "No folders are skipped: Go to File looks everywhere." : "No folders are skipped: Find in Files and Quick Open look everywhere.",
                 SummarySuffix: string.Empty,
                 EditNamePrefix: "Skipped folder ",
                 RemoveNameSuffix: " from the skipped folders",
                 ListName: "Skipped folders",
                 EntryHelp: "A folder name such as node_modules, not a path. Saved when you leave the box.",
-                NewName: "New folder for Find in Files and Quick Open to skip",
+                NewName: IsMac ? "New folder for Go to File to skip" : "New folder for Find in Files and Quick Open to skip",
                 NewHelp: "A folder name such as dist or .venv, not a path. Press Enter to add it.",
                 AddName: "Add folder to the skipped folders"));
 

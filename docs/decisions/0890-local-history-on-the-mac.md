@@ -29,7 +29,7 @@
   rendered view, typing after Tab and after Escape.
 - **Not tested:** clicks with a real mouse (the test tool presses elements instead), so also Shift and Command with a click and the click
   into a version; Escape inside the version; a narrow window; dark appearance; VoiceOver.
-- The note that history is off points to Settings, which the Mac does not have yet.
+- The note that history is off points to Settings (on the Mac since ADR 0891).
 - F8 goes to the next change only when the version has the keyboard, as on Windows.
 - `RowSelectionTests` covers the selection. No automated test covers the Mac views.
 

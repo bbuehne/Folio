@@ -1,5 +1,4 @@
 using Folio.App.Maui.Services;
-using Folio.ViewModels.Commands;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -42,12 +41,11 @@ public class AppDelegate : MauiUIApplicationDelegate
         {
             command.Attributes = MacShell.Current?.App is { RecentFiles.Count: 0, RecentFolders.Count: 0 } ? UIMenuElementAttributes.Disabled : 0;
         }
-        else if (command.Action?.Name == CommandAction && MacShell.Current?.Commands is { } commands)
+        else if (command.Action?.Name == CommandAction && MacShell.Current is { Commands: not null } shell)
         {
             string id = Target(command).Id ?? string.Empty;
-            bool enabled = commands.TryGet(id, out FolioCommand? found) && found!.IsEnabled;
-            command.Attributes = enabled ? 0 : UIMenuElementAttributes.Disabled;
-            command.State = MacShell.Current?.IsOn(id) == true ? UIMenuElementState.On : UIMenuElementState.Off;
+            command.Attributes = shell.CanRun(id) ? 0 : UIMenuElementAttributes.Disabled;
+            command.State = shell.IsOn(id) == true ? UIMenuElementState.On : UIMenuElementState.Off;
         }
     }
 

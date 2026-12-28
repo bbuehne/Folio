@@ -13,8 +13,8 @@ namespace Folio.ViewModels.Settings;
 public sealed partial class SettingsViewModel
 {
     /// <summary>The template written when "Open stylesheet" finds no <c>preview.css</c>. Comments only, so it changes nothing.</summary>
-    internal const string StylesheetTemplate =
-        "/* Folio preview stylesheet (styles\\preview.css in the settings folder).\n" +
+    internal static string StylesheetTemplate { get; } =
+        $"/* Folio preview stylesheet (styles{Path.DirectorySeparatorChar}preview.css in the settings folder).\n" +
         "   Applied to rendered Markdown and CSV previews while \"Use my preview stylesheet\" is on in Settings, Preview.\n" +
         "   Folio follows changes to this file as you save it. Examples:\n" +
         "\n" +
@@ -217,9 +217,10 @@ public sealed partial class SettingsViewModel
 
     private void InitializeNavigation()
     {
-        _rows = [.. SettingsCatalog.Rows.Select(info => new SettingRowViewModel(info, ResetRowAsync))];
-        _groups = [.. SettingsCatalog.Groups.Select(g => new SettingsGroupViewModel(g))];
-        _pages = [.. SettingsCatalog.Pages.Select(p => new SettingsPageViewModel(p))];
+        SettingsContents contents = SettingsCatalog.For(_services.Platform);
+        _rows = [.. contents.Rows.Select(info => new SettingRowViewModel(info, contents, ResetRowAsync))];
+        _groups = [.. contents.Groups.Select(g => new SettingsGroupViewModel(g, contents))];
+        _pages = [.. contents.Pages.Select(p => new SettingsPageViewModel(p))];
         _currentPage = _pages[0];
         Rows = new SettingRowLookup(_rows);
         Groups = new SettingsGroupLookup(_groups);

@@ -24,7 +24,7 @@ public sealed partial class SettingsViewModel
                 MaxLength: ExternalLink.MaxSiteLength,
                 Singular: "site",
                 Plural: "sites",
-                EmptySummary: "No sites: Folio asks before every link of an HTML document or a LaTeX PDF.",
+                EmptySummary: IsMac ? "No sites: Folio asks before every link of an HTML document." : "No sites: Folio asks before every link of an HTML document or a LaTeX PDF.",
                 SummarySuffix: string.Empty,
                 EditNamePrefix: "Site opened without asking ",
                 RemoveNameSuffix: " from the sites opened without asking",

@@ -1,4 +1,3 @@
-using AppKit;
 using Folio.App.Maui.Services;
 using Folio.App.Maui.WebHost;
 using Folio.ViewModels;
@@ -39,6 +38,9 @@ internal sealed class FolioWindow : Window
     /// </summary>
     public event EventHandler? BecameKey;
 
+    /// <summary>The red button was pressed.</summary>
+    public event EventHandler? CloseAsked;
+
     /// <summary><see cref="BecameKey"/> is raised from now on (the native window is known).</summary>
     public bool TellsKeyboard => _keyObserver is not null;
 
@@ -78,25 +80,14 @@ internal sealed class FolioWindow : Window
 
     private void OnStateChanged(object? sender, EventArgs e) => MacAppKit.SetEdited(_native, ViewModel?.HasDirtyTabs == true);
 
-    /// <summary>
-    /// The red button asks Folio, which asks about unsaved text. The native window is found by a toolbar that is on it only until then;
-    /// it appears some moments after its scene.
-    /// </summary>
+    /// <summary>The red button asks Folio, which asks about unsaved text.</summary>
     private async Task TakeNativeWindowAsync()
     {
         if (_native != 0 || _looking || (Handler?.PlatformView as UIWindow)?.WindowScene?.Titlebar is not { } titlebar) return;
         _looking = true;
-        using var mark = new NSToolbar("folio-window") { Visible = false };
-        titlebar.Toolbar = mark;
-        for (int i = 0; i < 50 && _native == 0; i++)
-        {
-            _native = MacAppKit.WindowWith(mark);
-            if (_native == 0) await Task.Delay(100).ConfigureAwait(true);
-        }
-
-        titlebar.Toolbar = null;
+        _native = await MacAppKit.FindWindowAsync(titlebar).ConfigureAwait(true);
         _looking = false;
-        _closeTarget ??= new CloseButtonTarget(() => ViewModel?.CloseAsync());
+        _closeTarget ??= new CloseButtonTarget(() => CloseAsked?.Invoke(this, EventArgs.Empty));
         if (!MacAppKit.RedirectCloseButton(_native, _closeTarget, new Selector(CloseButtonTarget.ActionName)))
         {
             _native = 0;

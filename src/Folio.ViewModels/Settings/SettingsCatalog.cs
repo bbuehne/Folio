@@ -77,7 +77,7 @@ public sealed record SettingsGroupInfo(string Id, string Heading);
 /// pages in the order people visit them, groups and rows most used first, and for every settings key exactly one row
 /// (a test fails when a key is added to the schema without a row here). Presentation only: Core owns the keys and values.
 /// </summary>
-public static class SettingsCatalog
+public static partial class SettingsCatalog
 {
     private static readonly CultureInfo Culture = CultureInfo.CurrentCulture;
 

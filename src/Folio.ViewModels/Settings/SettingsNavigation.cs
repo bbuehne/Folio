@@ -15,11 +15,11 @@ public sealed class SettingRowViewModel : ObservableObject
     private bool _isAvailable = true;
     private string _defaultText = string.Empty;
 
-    internal SettingRowViewModel(SettingInfo info, Func<SettingRowViewModel, Task> reset)
+    internal SettingRowViewModel(SettingInfo info, SettingsContents contents, Func<SettingRowViewModel, Task> reset)
     {
         Info = info;
-        SettingsPageInfo page = SettingsCatalog.Page(info.PageId);
-        SettingsGroupInfo group = SettingsCatalog.Groups.First(g => g.Id == info.GroupId);
+        SettingsPageInfo page = contents.Pages.First(p => p.Id == info.PageId);
+        SettingsGroupInfo group = contents.Groups.First(g => g.Id == info.GroupId);
         Breadcrumb = page.Title + " > " + group.Heading;
         SearchText = string.Join(' ', info.Label, info.Description, group.Heading, page.Title, info.Key ?? string.Empty, info.Keywords, TagLabel(info.Tag)).ToLowerInvariant();
         ResetCommand = new AsyncRelayCommand(() => reset(this), () => _isChanged);
@@ -153,11 +153,11 @@ public sealed class SettingsGroupViewModel : ObservableObject
 {
     private bool _isVisible = true;
 
-    internal SettingsGroupViewModel(SettingsGroupInfo info)
+    internal SettingsGroupViewModel(SettingsGroupInfo info, SettingsContents contents)
     {
         Info = info;
         string pageId = info.Id[..info.Id.IndexOf('.', StringComparison.Ordinal)];
-        ShowHeading = !string.Equals(SettingsCatalog.Page(pageId).Title, info.Heading, StringComparison.Ordinal);
+        ShowHeading = !string.Equals(contents.Pages.First(p => p.Id == pageId).Title, info.Heading, StringComparison.Ordinal);
     }
 
     /// <summary>The catalogue entry.</summary>
@@ -304,6 +304,9 @@ public sealed class SettingsGroupLookup
 /// </summary>
 public sealed record SettingsWindowServices
 {
+    /// <summary>Which system's settings and words the window has (ADR 0891).</summary>
+    public Commands.ShortcutPlatform Platform { get; init; }
+
     /// <summary>True when this copy writes the Windows integration settings to Windows (installed, not a test run; ADR 0724).</summary>
     public bool WindowsIntegrationApplies { get; init; }
 
@@ -333,6 +336,9 @@ public sealed record SettingsWindowServices
 
     /// <summary>The app's commands, for the Keyboard page (ADR 0866); null shows the page without a list.</summary>
     public Commands.ICommandRegistry? Commands { get; init; }
+
+    /// <summary>Whether this shell offers the command with an id; the Keyboard page lists only those. Null lists every command.</summary>
+    public Func<string, bool>? OffersCommand { get; init; }
 
     /// <summary>The character a gesture with Ctrl+Alt types on the current keyboard layout, or null for none; null when the shell cannot tell.</summary>
     public Func<string, string?>? CharacterTypedBy { get; init; }

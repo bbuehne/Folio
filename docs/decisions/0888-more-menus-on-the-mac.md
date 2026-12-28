@@ -21,7 +21,7 @@
 - **Status line:** also the answer of Show What Changed, the line and column of the caret, and the number of change marks.
 - **After a change of view the keyboard goes to the view shown**, for every format, unless the user is in the sidebar or a panel.
 - **Not in a menu until it works on the Mac:** the user guide (it describes Windows keys and windows), Keyboard Shortcuts (it needs the
-  palette), history (since then: ADR 0890), settings, export, printing, changes since the last commit (it needs git status).
+  palette), history (since then: ADR 0890), settings (since then: ADR 0891), export, printing, changes since the last commit (it needs git status).
 
 ## Consequences
 

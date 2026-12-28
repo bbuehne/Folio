@@ -145,6 +145,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.FileAssociations.AskToMakeDefault == value, s => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = value } }, nameof(AskToMakeDefault));
     }
 
+    private bool IsMac => _services.Platform == Commands.ShortcutPlatform.Mac;
+
     /// <summary>Raised once when the model is disposed (the window closed).</summary>
     public event EventHandler? Disposed;
 

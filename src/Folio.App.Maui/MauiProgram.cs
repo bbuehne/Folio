@@ -15,6 +15,7 @@ public static class MauiProgram
                 handlers.AddHandler<HtmlContentView, HtmlContentViewHandler>();
                 handlers.AddHandler<FolderTree, FolderTreeHandler>();
                 handlers.AddHandler<HistoryList, HistoryListHandler>();
+                handlers.AddHandler<ShortcutList, ShortcutListHandler>();
             });
         return builder.Build();
     }

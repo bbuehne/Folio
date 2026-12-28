@@ -2,8 +2,12 @@ using System.Runtime.InteropServices;
 using AppKit;
 using Foundation;
 using ObjCRuntime;
+using UIKit;
 
 namespace Folio.App.Maui.Services;
+
+/// <summary>One key press: the native window it is for, the key's place, what it types without Command, Option and Control, and what is held.</summary>
+internal readonly record struct MacKeyEvent(nint Window, int KeyCode, string? Typed, bool Command, bool Option, bool Shift, bool Control);
 
 /// <summary>
 /// The few public AppKit parts Mac Catalyst does not offer in UIKit: the Open and Save panels that give a path without copying
@@ -15,6 +19,7 @@ internal static partial class MacAppKit
     private const string ObjC = "/usr/lib/libobjc.dylib";
     private const nint ResponseOk = 1;
     private const nint CloseButton = 0;
+    private const ulong KeyDownMask = 1 << 10;
     private const uint CoreEventClass = 0x61657674; // 'aevt'
     private const uint QuitApplication = 0x71756974; // 'quit'
 
@@ -68,10 +73,47 @@ internal static partial class MacAppKit
     /// The native window that has <paramref name="toolbar"/>, or 0. UIKit has no public way from a scene to its NSWindow; a toolbar set
     /// through the scene's title bar is the same object in both.
     /// </summary>
-    public static nint WindowWith(NSToolbar toolbar)
+    private static nint WindowWith(NSToolbar toolbar)
     {
         NSObject?[] windows = NSArray.ArrayFromHandle<NSObject>(Send(Application(), "windows")) ?? [];
         return windows.FirstOrDefault(w => w?.RespondsToSelector(new Selector("toolbar")) == true && Send(w.Handle, "toolbar") == toolbar.Handle)?.Handle ?? 0;
+    }
+
+    /// <summary>
+    /// The native window of a scene, or 0. It appears some moments after its scene, and is found by a toolbar that is on it only until then.
+    /// </summary>
+    public static async Task<nint> FindWindowAsync(UITitlebar titlebar)
+    {
+        nint window = 0;
+        using var mark = new NSToolbar("folio-window") { Visible = false };
+        titlebar.Toolbar = mark;
+        for (int i = 0; i < 50 && window == 0; i++)
+        {
+            window = WindowWith(mark);
+            if (window == 0) await Task.Delay(100).ConfigureAwait(true);
+        }
+
+        titlebar.Toolbar = null;
+        return window;
+    }
+
+    /// <summary>
+    /// Shows <paramref name="press"/> every key press in Folio's windows before the menu bar and the controls get it, until the watch is
+    /// ended with <see cref="StopWatchingKeys"/>. True means the press is dealt with and goes no further.
+    /// </summary>
+    public static unsafe NSObject? WatchKeys(Func<MacKeyEvent, bool> press)
+    {
+        delegate* unmanaged<nint, nint, nint> trampoline = &OnKeyDown;
+        using var block = new BlockLiteral(trampoline, press, typeof(MacAppKit), nameof(OnKeyDown));
+        BlockLiteral* pointer = &block;
+        return ObjCRuntime.Runtime.GetNSObject(SendMonitor(
+            Class.GetHandle("NSEvent"), Selector.GetHandle("addLocalMonitorForEventsMatchingMask:handler:"), KeyDownMask, (nint)pointer));
+    }
+
+    public static void StopWatchingKeys(NSObject watch)
+    {
+        SendPointer(Class.GetHandle("NSEvent"), "removeMonitor:", watch.Handle);
+        watch.Dispose();
     }
 
     /// <summary>The look of the title bars and file panels: dark, light, or null for the system's.</summary>
@@ -111,6 +153,10 @@ internal static partial class MacAppKit
     /// <summary>Calls <paramref name="becameKey"/> each time <paramref name="window"/> gets the keyboard, until the observer is removed.</summary>
     public static NSObject ObserveKey(nint window, Action becameKey) => NSNotificationCenter.DefaultCenter.AddObserver(
         new NSString("NSWindowDidBecomeKeyNotification"), _ => becameKey(), ObjCRuntime.Runtime.GetNSObject(window));
+
+    /// <summary>The same for when the keyboard goes to another window or app.</summary>
+    public static NSObject ObserveKeyLoss(nint window, Action lostKey) => NSNotificationCenter.DefaultCenter.AddObserver(
+        new NSString("NSWindowDidResignKeyNotification"), _ => lostKey(), ObjCRuntime.Runtime.GetNSObject(window));
 
     /// <summary>
     /// Ends the app from a turn of the run loop of its own. AppKit waits inside this call until the windows are away, and that work comes
@@ -162,6 +208,21 @@ internal static partial class MacAppKit
     [UnmanagedCallersOnly]
     private static void OnPanelDone(nint block, nint response) => BlockLiteral.GetTarget<Action<nint>>(block)?.Invoke(response);
 
+    [UnmanagedCallersOnly]
+    private static nint OnKeyDown(nint block, nint keyEvent)
+    {
+        nint flags = Send(keyEvent, "modifierFlags");
+        var press = new MacKeyEvent(
+            Send(keyEvent, "window"),
+            (ushort)Send(keyEvent, "keyCode"),
+            NSString.FromHandle(Send(keyEvent, "charactersIgnoringModifiers")),
+            Command: (flags & (1 << 20)) != 0,
+            Option: (flags & (1 << 19)) != 0,
+            Shift: (flags & (1 << 17)) != 0,
+            Control: (flags & (1 << 18)) != 0);
+        return BlockLiteral.GetTarget<Func<MacKeyEvent, bool>>(block)?.Invoke(press) == true ? 0 : keyEvent;
+    }
+
     private static nint Send(nint target, string selector) => Send(target, Selector.GetHandle(selector));
 
     private static nint SendInt(nint target, string selector, nint value) => SendPointerReturning(target, Selector.GetHandle(selector), value);
@@ -175,6 +236,9 @@ internal static partial class MacAppKit
 
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
     private static partial nint SendPointerReturning(nint target, nint selector, nint value);
+
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static partial nint SendMonitor(nint target, nint selector, ulong mask, nint block);
 
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
     private static partial void SendVoid(nint target, nint selector, nint value);

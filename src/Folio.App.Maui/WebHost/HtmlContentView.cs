@@ -40,6 +40,9 @@ internal sealed class HtmlContentView : View
 
     public WKWebView? Web { get; internal set; }
 
+    /// <summary>What answers the page's requests.</summary>
+    public UserContentHandler? Requests { get; internal set; }
+
     /// <summary>Runs one of Folio's constant scripts where the page cannot see it. The answer as JSON, or null.</summary>
     public async Task<string?> RunAsync(string script)
     {
@@ -66,7 +69,8 @@ internal sealed class HtmlContentViewHandler() : ViewHandler<HtmlContentView, WK
     {
         HtmlContentView view = VirtualView;
         WKWebViewConfiguration configuration = view.UserWeb.NewConfiguration();
-        configuration.SetUrlSchemeHandler(new UserContentHandler(view.Session, view.Page, view.UserWeb.Log), UserContentWebKit.Scheme);
+        view.Requests = new UserContentHandler(view.Session, view.Page, view.UserWeb.Log);
+        configuration.SetUrlSchemeHandler(view.Requests, UserContentWebKit.Scheme);
         WKUserContentController content = configuration.UserContentController;
         content.AddScriptMessageHandler(new BlockedReceiver(view), World, UserContentScripts.BlockedRemoteHandler);
         content.AddUserScript(new WKUserScript((NSString)UserContentScripts.NoteBlockedRemote, WKUserScriptInjectionTime.AtDocumentStart, false, World));

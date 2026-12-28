@@ -71,7 +71,7 @@ internal sealed class SettingsWindow : Window
         }
 
         _native = native;
-        _keys = MacAppKit.WatchKeys(OnKey);
+        _keys = MacAppKit.WatchKeys(OnKey, ex => _log.LogError(ex, "A key press in the Settings window could not be handled"));
         _keyGain = MacAppKit.ObserveKey(native, () => BecameKey?.Invoke(this, EventArgs.Empty));
         _keyLoss = MacAppKit.ObserveKeyLoss(native, () => Model.Shortcuts?.StopRecording());
     }

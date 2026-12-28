@@ -267,6 +267,15 @@ public sealed class LatexPrintExportTests : IDisposable
     }
 
     [Fact]
+    public async Task A_shell_that_cannot_compile_latex_says_so_and_names_no_view_to_compile_it_in()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync();
+        tab.PrintServicesLocator = () => new PrintServices(_printer, new PrintSettings(), CompilesLatex: false);
+
+        await AssertRefusedAsync(tab, "This version of Folio cannot compile LaTeX yet, so there is no PDF.");
+    }
+
+    [Fact]
     public async Task Without_the_engine_the_command_says_latex_is_off()
     {
         DocumentTabViewModel tab = await OpenTabAsync();

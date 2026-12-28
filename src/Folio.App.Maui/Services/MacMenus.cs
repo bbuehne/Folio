@@ -20,6 +20,7 @@ internal static class MacMenus
         [CommandIds.FileSave, CommandIds.FileSaveAs, CommandIds.FileSaveAll, CommandIds.FileRevert],
         [CommandIds.EncodingReopenWith, CommandIds.EncodingSaveWith],
         [CommandIds.FileCopyPath],
+        [CommandIds.FileExportHtml, CommandIds.FileExportPdf, CommandIds.FilePrint],
         [CommandIds.FileClose, CommandIds.FileCloseWindow, CommandIds.WorkspaceCloseFolder],
     ];
 
@@ -80,7 +81,7 @@ internal static class MacMenus
     public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
         ICommandRegistry commands = app.Commands;
-        // The system's own items would take the same keys, or offer what Folio does not have (fonts, printing).
+        // The system's own items would take the same keys, or offer what Folio does not have (fonts).
         foreach (UIMenuIdentifier unused in new[] { UIMenuIdentifier.File, UIMenuIdentifier.Format, UIMenuIdentifier.UndoRedo, UIMenuIdentifier.Find, UIMenuIdentifier.View, UIMenuIdentifier.Help })
         {
             builder.RemoveMenu(unused.GetConstant()!);

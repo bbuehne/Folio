@@ -11,7 +11,7 @@ namespace Folio.ViewModels;
 /// <summary>The shell's print service and the page settings it uses now (folio-u6y.1, ADR 0611).</summary>
 /// <param name="Printer">Makes the PDF or the print job.</param>
 /// <param name="Settings">Paper, margins and the rest, as the settings are at this moment.</param>
-internal sealed record PrintServices(IDocumentPrinter Printer, PrintSettings Settings);
+internal sealed record PrintServices(IDocumentPrinter Printer, PrintSettings Settings, bool CompilesLatex = true);
 
 /// <summary>What a print or PDF export has ready before the shell lays it out.</summary>
 /// <param name="Services">The printer and the settings it was prepared with.</param>

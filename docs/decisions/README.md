@@ -359,6 +359,7 @@ Status meanings:
 | [0888](0888-more-menus-on-the-mac.md) | Open Recent, Changes and conversions in the Mac's menus | Accepted (revisit) | 2026-12-28 |
 | [0890](0890-local-history-on-the-mac.md) | Local history on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0891](0891-settings-window-on-the-mac.md) | The Settings window on the Mac | Accepted (revisit) | 2026-12-28 |
+| [0892](0892-print-and-pdf-on-the-mac.md) | Print and PDF on the Mac | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

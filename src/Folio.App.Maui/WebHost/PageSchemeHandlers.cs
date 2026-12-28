@@ -16,6 +16,9 @@ internal abstract class SchemeHandler(ILogger log) : NSObject, IWKUrlSchemeHandl
 
     protected ILogger Log { get; } = log;
 
+    /// <summary>Requests that have no answer yet. Main thread.</summary>
+    public int InFlight => _open.Count;
+
     protected sealed record Answer(int Status, byte[] Body, string ContentType)
     {
         public IReadOnlyList<(string Name, string Value)> MoreHeaders { get; init; } = [];

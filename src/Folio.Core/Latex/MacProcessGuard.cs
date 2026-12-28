@@ -19,15 +19,16 @@ internal static class MacProcessGuard
     // The program and its arguments arrive as "$@", never as part of the script.
     // "set -m" gives each background job a process group of its own, with the job's process id as the group's number.
     // The last kill of the program's group is for what it left behind, as the Windows job does it.
-    // From "exec 2>" on the shell itself is silent: its notices about ended jobs would be read as the program's output.
-    // The program has its own error output by then.
+    // The shell itself is silent (its error output goes nowhere): what it says about its jobs would be read as the program's
+    // output. The program gets the real error output, kept as 4.
     // The text has the line ends of this source file; the shell takes only "\n".
     private static readonly string Script = """
         exec 3<&0
         set -m
-        "$@" </dev/null 3<&- &
+        exec 4>&2 2>/dev/null
+        "$@" </dev/null 2>&4 3<&- 4>&- &
         program=$!
-        exec 2>/dev/null
+        exec 4>&-
         { cat <&3; kill -KILL -- "-$program"; } >/dev/null 2>&1 &
         watch=$!
         exec 3<&-

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Folio.ViewModels.Editor;
@@ -39,9 +40,25 @@ internal sealed class EarlyKeysBox : TextBox
         GotKeyboardFocus += (_, _) => _droppedKeys ??= new DroppedKeys();
         LostKeyboardFocus += (_, _) =>
         {
-            _droppedKeys?.Dispose();
+            if (_droppedKeys is not { } keys) return;
             _droppedKeys = null;
+            string text = keys.TakeText();
+            keys.Dispose();
+            Enter(text);
         };
+    }
+
+    /// <summary>Enters <paramref name="text"/> at the caret, as typing would: '\b' takes back the character before it.</summary>
+    internal void Enter(string text)
+    {
+        string[] parts = text.Replace("\n", Environment.NewLine, StringComparison.Ordinal).Split('\b');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i > 0) EditingCommands.Backspace.Execute(null, this);
+            if (parts[i].Length == 0) continue;
+            SelectedText = parts[i];
+            CaretIndex = SelectionStart + SelectionLength;
+        }
     }
 
     /// <summary>

@@ -296,6 +296,23 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>Keys that were saved when the box lost the keyboard (ADR 0904) are entered where the caret is, as typing them would.</summary>
+    [Fact]
+    public Task Saved_keys_are_entered_at_the_caret() => ui.RunAsync(() =>
+    {
+        var box = new EarlyKeysBox { Text = "ad", CaretIndex = 1 };
+        box.Enter("bx\bc");
+        Assert.Equal("abcd", box.Text);
+        Assert.Equal(3, box.CaretIndex);
+        box.Enter("\n\t");
+        Assert.Equal("abc" + Environment.NewLine + "\td", box.Text);
+
+        var empty = new EarlyKeysBox();
+        empty.Enter("\ba");
+        Assert.Equal("a", empty.Text);
+        return Task.CompletedTask;
+    });
+
     /// <summary>
     /// Measurement through the shell's own path (view model open, <see cref="WindowEditorHost"/>, session render-complete),
     /// with and without the spare. Written to the test output only: timing depends on the machine.

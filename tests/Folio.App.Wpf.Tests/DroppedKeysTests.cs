@@ -118,15 +118,44 @@ public sealed class DroppedKeysTests
     }
 
     [Fact]
-    public void What_was_saved_comes_back_when_the_box_loses_the_keyboard()
+    public void What_was_saved_when_the_box_loses_the_keyboard_is_its_text()
     {
+        string rest = string.Empty;
         string got = Typed((window, keys) =>
         {
-            Press(window, 'A', 'B');
+            Press(window, 'A', Enter, 'B');
             keys.SaveKeys();
+            rest = keys.TakeText();
             keys.Dispose();
         });
-        Assert.Equal("ab", got);
+        Assert.Equal("a\nb", rest);
+        Assert.Equal(string.Empty, got); // the window would give them to whatever has the keyboard by then
+    }
+
+    /// <summary>The filter that was there before may be anybody's. It is there again afterwards.</summary>
+    [Fact]
+    public void It_takes_the_place_of_another_filter_and_gives_it_back()
+    {
+        nint other = 0, after = 0;
+        string got = Typed((window, keys) =>
+        {
+            keys.Dispose();
+            var filter = new OtherFilter();
+            Assert.Equal(0, CoRegisterMessageFilter(filter, out nint none));
+            Assert.Equal(0, none);
+            other = Marshal.GetComInterfaceForObject<OtherFilter, IOtherFilter>(filter);
+            var second = new DroppedKeys();
+            Press(window, 'A');
+            second.SaveKeys();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                second.Dispose();
+                _ = CoRegisterMessageFilter(null, out after);
+            });
+        });
+        Assert.Equal("a", got);
+        Assert.NotEqual(0, after);
+        Assert.Equal(other, after);
     }
 
     /// <summary>What a window gets: characters, and Enter as a key. <paramref name="type"/> runs on the window's thread, between two messages.</summary>
@@ -179,6 +208,31 @@ public sealed class DroppedKeysTests
             Assert.True(NativeMethods.PostMessage(window, KeyDown, key, 1));
             Assert.True(NativeMethods.PostMessage(window, KeyUp, key, unchecked((nint)0xC0000001)));
         }
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoRegisterMessageFilter(IOtherFilter? filter, out nint before);
+
+    [ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IOtherFilter
+    {
+        [PreserveSig]
+        int HandleInComingCall(int callType, nint caller, int tickCount, nint info);
+
+        [PreserveSig]
+        int RetryRejectedCall(nint callee, int tickCount, int rejectType);
+
+        [PreserveSig]
+        int MessagePending(nint callee, int tickCount, int pendingType);
+    }
+
+    private sealed class OtherFilter : IOtherFilter
+    {
+        public int HandleInComingCall(int callType, nint caller, int tickCount, nint info) => 0;
+
+        public int RetryRejectedCall(nint callee, int tickCount, int rejectType) => -1;
+
+        public int MessagePending(nint callee, int tickCount, int pendingType) => 2;
     }
 
     [DllImport("user32.dll")]

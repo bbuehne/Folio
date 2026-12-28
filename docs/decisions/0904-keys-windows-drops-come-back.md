@@ -13,14 +13,19 @@
   .NET lock, mostly the lock of WPF's dispatcher, which another thread held without getting the processor (ADR 0134).
 - .NET waits on a UI thread through COM (`CoWaitForMultipleHandles`), which goes on looking at window messages. The keys that arrive meanwhile are
   removed from the queue and forgotten. Microsoft's pages say so only in part (they name dropped keys for one answer of a message filter).
-- Three things did not help: another order of hiding the old page and moving the keyboard; a COM message filter that answers "leave the
-  message"; a wait of our own through `SynchronizationContext.Wait`, because WPF puts its own context in place for every window message.
+- What did not help: another order of hiding the old page and moving the keyboard; a COM message filter that only answers "leave the
+  message"; a wait of our own through `SynchronizationContext.Wait`, because WPF puts its own context in place for every window message; a
+  `WH_GETMESSAGE` hook, which does not see these removals (run 52404201968).
 
 ## Decision
 
-- While an `EarlyKeysBox` has the keyboard, `DroppedKeys` watches the keys that leave the UI thread's queue (a `WH_GETMESSAGE` hook for this one
-  thread). A key that WPF's message loop does not get next was dropped. It goes back into the queue, in front of the keys still there.
-- A key that types something comes back as its character, taken at the moment it left the queue: Shift may be up by now. Enter, Backspace, Tab
+- While an `EarlyKeysBox` has the keyboard, `DroppedKeys` is the UI thread's COM message filter. COM asks it about a waiting key before it
+  removes the key. The filter takes the keys out of the queue itself and lets the wait go on as usual.
+- When WPF's message loop runs again, the saved keys go back into the queue, in front of a key pressed after them.
+- When the box loses the keyboard first, their text goes straight into the box, which gives it to the page (ADR 0887). Put back in the queue, it
+  would go to whatever has the keyboard by then.
+- The filter that was there before is kept as it is and put back. It may be anybody's.
+- A key that types something comes back as its character, taken at the moment it was saved: Shift may be up by now. Enter, Backspace, Tab
   and the arrows come back as keys. A shortcut does not come back.
 - WPF ignores a character behind a key that did something, until the next key. So a key that no keyboard has stands in between.
 - Nowhere else. Windows' own loops (a file dialog, the window menu) take keys from the queue too, and those must not come back.
@@ -30,7 +35,7 @@
 - Letters typed behind New File and after a choice in Go to File stay whole on a busy computer: @@RESULT@@
 - **Not covered:** the other text boxes of the shell (search, settings) can still lose keys in such a moment, as in any WPF app. A dead key
   (an accent typed before its letter) that is dropped comes back as a key and may combine differently.
-- If Windows refuses the hook, everything is as before.
+- If Windows refuses the filter, everything is as before.
 - The unit tests take the keys away themselves; only `KeyboardFollowsTabTests` on the CI runner types real ones.
 
 ## Platforms

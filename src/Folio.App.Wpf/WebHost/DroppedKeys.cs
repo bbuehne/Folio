@@ -21,6 +21,7 @@ internal sealed partial class DroppedKeys : IDisposable, DroppedKeys.IMessageFil
 
     /// <summary>A key that no keyboard has. WPF ignores characters behind a key that did something (Enter), until the next key.</summary>
     private const int NoKey = 0xE8;
+    private const int Backspace = 0x08, Tab = 0x09, Enter = 0x0D;
     private const uint DoNotChangeKeyboardState = 1 << 2;
     private const int Shift = 0x10, Control = 0x11, Alt = 0x12, CapsLock = 0x14, NumLock = 0x90, ScrollLock = 0x91, LeftWindows = 0x5B, RightWindows = 0x5C;
 
@@ -30,7 +31,7 @@ internal sealed partial class DroppedKeys : IDisposable, DroppedKeys.IMessageFil
     private const int WaitAsUsual = 2;
 
     private readonly List<Key> _saved = [];
-    private readonly IMessageFilter? _before;
+    private readonly nint _before; // not as an object: it may be anybody's, of any type
     private bool _disposed;
 
     public DroppedKeys()
@@ -39,14 +40,34 @@ internal sealed partial class DroppedKeys : IDisposable, DroppedKeys.IMessageFil
         ComponentDispatcher.ThreadFilterMessage += OnMessage;
     }
 
-    /// <summary>Puts back what was saved and stops.</summary>
+    /// <summary>
+    /// What was saved and is not on its way back yet, as text ('\n' for Enter, '\b' for Backspace), when the box loses the keyboard: put
+    /// back in the queue now, it would go to whatever has the keyboard next. Keys that are no text are forgotten.
+    /// </summary>
+    public string TakeText()
+    {
+        string text = string.Concat(_saved.Select(key => key switch
+        {
+            { Message: Char } => ((char)key.WParam).ToString(),
+            { Text: { } typed } => typed,
+            { WParam: Enter } => "\n",
+            { WParam: Backspace } => "\b",
+            { WParam: Tab } => "\t",
+            _ => string.Empty,
+        }));
+        _saved.Clear();
+        return text;
+    }
+
+    /// <summary>Stops. <see cref="TakeText"/> comes first.</summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _ = CoRegisterMessageFilter(_before, out _);
+        _ = CoRegisterMessageFilter(_before, out nint own);
+        if (own != 0) Marshal.Release(own);
+        if (_before != 0) Marshal.Release(_before);
         ComponentDispatcher.ThreadFilterMessage -= OnMessage;
-        PutBack(_saved);
         _saved.Clear();
     }
 
@@ -123,7 +144,10 @@ internal sealed partial class DroppedKeys : IDisposable, DroppedKeys.IMessageFil
     }
 
     [DllImport("ole32.dll")]
-    private static extern int CoRegisterMessageFilter(IMessageFilter? filter, out IMessageFilter? before);
+    private static extern int CoRegisterMessageFilter(IMessageFilter? filter, out nint before);
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoRegisterMessageFilter(nint filter, out nint before);
 
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]

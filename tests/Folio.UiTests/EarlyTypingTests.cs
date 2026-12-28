@@ -19,6 +19,10 @@ public class EarlyTypingTests
     /// <summary>Cases that start in the editor of another file.</summary>
     private const int Cases = 4;
 
+    private const ushort ScanCodeControl = 0x1D;
+    private const ushort ScanCodeN = 0x31;
+    private const ushort ScanCodeP = 0x19;
+
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>xUnit SkipUnless condition.</summary>
@@ -68,7 +72,7 @@ public class EarlyTypingTests
         Expect("New File, later tab, after a pause", "words after a pause", before);
 
         before = StartInTheEditorOf(4);
-        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
+        PressWithControl(ScanCodeP);
         AutomationElement? box = QuickOpenTests.FindQuickOpen(window, FolioApp.Timeout);
         if (box is null)
         {
@@ -115,15 +119,25 @@ public class EarlyTypingTests
 
         void Expect(string what, string text, string? untouched = null)
         {
+            string active = string.Empty;
+            if (!Retry.WhileFalse(() => (active = ActiveTab()) != (untouched ?? string.Empty), TimeSpan.FromSeconds(10), Poll).Result)
+            {
+                problems.Add($"{what}: no new tab opened, so this says nothing about the text.");
+                return;
+            }
+
             string shown = string.Empty;
             bool whole = Retry.WhileFalse(() => (shown = Preview()) == text, TimeSpan.FromSeconds(10), Poll).Result;
             string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
-            if (!whole) problems.Add($"{what}: the new tab shows '{shown}' instead of '{text}'. The keyboard is in {keyboard}.");
+            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{text}'. The keyboard is in {keyboard}.");
             if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
             WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();
             Retry.WhileFalse(() => (shown = Preview()).StartsWith("Untouched text.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll);
             problems.Add($"{what}: typed text landed in {untouched}, the tab that was active before. It now shows '{shown}'.");
         }
+
+        string ActiveTab() =>
+            FolioApp.Tabs(window).FirstOrDefault(t => t.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault)?.Name ?? string.Empty;
 
         // The rendered text of the active tab.
         string Preview()
@@ -141,7 +155,19 @@ public class EarlyTypingTests
         }
     }
 
-    private static void NewFile() => Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_N);
+    private static void NewFile() => PressWithControl(ScanCodeN);
+
+    /// <summary>
+    /// Ctrl and a key as the keyboard sends them, by scan code. The editor page tells shortcuts by the physical key
+    /// (<c>KeyboardEvent.code</c>), which a key press without a scan code does not have.
+    /// </summary>
+    private static void PressWithControl(ushort scanCode)
+    {
+        Keyboard.PressScanCode(ScanCodeControl, false);
+        Keyboard.PressScanCode(scanCode, false);
+        Keyboard.ReleaseScanCode(scanCode, false);
+        Keyboard.ReleaseScanCode(ScanCodeControl, false);
+    }
 
     /// <summary>About 25 keys a second, so the keys are spread over the whole time a tab needs to open.</summary>
     private static void TypeSlowly(string text)

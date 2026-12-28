@@ -68,6 +68,8 @@ if (args is ["leave"])
 
 if (args is ["tell", .. string[] told])
 {
+    // As Tectonic writes and the runner reads. On Windows the console's own code page is the default.
+    Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     foreach (string text in told)
     {
         Console.Out.WriteLine($"ARG {text}");

@@ -68,7 +68,7 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
         using var process = new Process { StartInfo = info };
         process.Start();
         // However Folio ends, the program ends with it. Its first instructions run before the job has it; TeX starts nothing that early.
-        using ProcessLifetimeJob? job = OperatingSystem.IsWindows() ? ProcessLifetimeJob.TryAttach(process) : null;
+        using IDisposable? job = OperatingSystem.IsWindows() ? ProcessLifetimeJob.TryAttach(process) : null;
         // Nothing is ever typed into TeX: a closed stdin makes an interactive prompt end instead of waiting forever.
         // The macOS guard gives the program an empty one, and takes the end of its own as the sign to end the program.
         using StreamWriter input = process.StandardInput;
@@ -107,6 +107,8 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
+        // First what the program left running: it can hold the output open, and the lines would never end. The macOS guard has done it.
+        job?.Dispose();
         await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
         return new ExternalProcessExit(killed ? -1 : process.ExitCode, killed);
     }

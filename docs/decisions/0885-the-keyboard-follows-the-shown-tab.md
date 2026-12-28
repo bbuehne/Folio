@@ -20,23 +20,29 @@
 - The folder tree, a tab header, a panel and the menu keep the keyboard. A window that is not active takes no focus (ADR 0114, 0714).
 - A page that is still loading gets the keyboard again when its document is open, unless the user went elsewhere meanwhile. In Rendered
   the rendered view gets it, else the text.
+- *(Addition, 2026-12-28.)* While the page of the shown tab is still opening its document, a text box of the window that nobody sees has the
+  keyboard (`EarlyKeysBox`) and keeps what is typed. When the document is open, at the first try or a later one
+  (`BridgeSession.DocumentOpened`), the page enters the text as typing (`editor.edit` with `type`, ADR 0850, 0851), and only when nothing is
+  left the page gets the keyboard, so the order stays. The text belongs to its tab, also when that is hidden meanwhile. In the rendered
+  view alone nobody types, so there the page has the keyboard at once. When the document cannot be opened, the window takes the keyboard.
+  Not kept: text for a read-only document, and text in a tab that is closed before its page is open.
 - When the shown tab cannot take it (no tab is left, or a notice stands in its place), the window does. The hidden page never keeps it.
 
 ## Consequences
 
 - Text goes where the user looks. One can type right after New File, without a click.
 - Follow mode shows another file only while the user is not typing (ADR 0835). If it does, later keys go to the file on screen.
-- **Not solved here:** keys typed before the new page can take them. Measured on the CI runner at about 25 keys a second: the first one to
-  four still reach the old document, because its page has the keyboard until the shell has run the command, and about two are lost.
-  Folio-uli7 stays open for that; it needs the bridge command that folio-kgc.26 adds.
+- **Still open:** the page that is left has the keyboard until the shell has run the command. Measured on the CI runner: at about 25 keys
+  a second one letter after Ctrl+N and three after Enter in Quick Open still go into the old document; keys sent all at once go there
+  whole. In that run (52319626749) every key arrived in one of the two documents. Folio-uli7 stays open for it.
 
 ## Platforms
 
 - **Logic:** which region a tab gives the keyboard is the shell's; the page is told with `view.focusRegion` (ADR 0821).
-- **Platform services:** system focus, in `EditorKeyboard` and `WindowEditorHost` (WPF).
+- **Platform services:** system focus and the text box, in `EditorKeyboard`, `WindowEditorHost` and `EarlyKeysBox` (WPF).
 - **macOS:** the same rule, built in `Folio.App.Maui`.
 - **iOS companion (iPhone, iPad):** no tabs; not applicable.
-- **Data and protocol:** nothing new.
+- **Data and protocol:** nothing new; the `type` command came with ADR 0850.
 - **Web layer:** unchanged.
 - **Linux (later):** the shell must move the focus itself; do not rely on hiding a web view to take it away.
 

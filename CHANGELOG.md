@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- Letters typed while a new tab is still opening are kept and entered in it. Before, some of them were lost. (folio-uli7)
+
 ## [0.13.5] - 2026-12-27
 
 ### Changed

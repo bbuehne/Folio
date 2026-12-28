@@ -58,9 +58,10 @@ public class KeyboardFollowsTabTests
         var problems = new List<string>();
         TimeSpan typedAfter = TimeSpan.Zero;
 
-        // The first tab of the window: no editor has been shown yet.
+        // The first tab of the window: no editor has been shown yet, and its page has to start. Typed at once, all of it is kept.
         NewFile();
-        TypeOnceOpen("words in the first tab");
+        Assert.True(Retry.WhileFalse(() => FolioApp.TryEditorHost(window) is not null, FolioApp.Timeout, Poll).Result, "The first tab did not appear.");
+        Keyboard.Type("words in the first tab");
         Expect("New File, first tab", "words in the first tab");
 
         string before = StartInTheEditorOf(1);

@@ -4368,3 +4368,8 @@ web view that every try would arrive. It runs in the Mac CI job (ADR 0820).
 Cmd+V while the page opens.
 They are handed over also when only the retry of a refused document worked (`BridgeSession.DocumentOpened`). When the document cannot be
 opened, the window says why; "Try Again" is offered only for a page that crashed, as on Windows.
+
+### M9: letters typed while a tab opens (folio-uli7, ADR 0885)
+
+**Built on Windows.** A text box nobody sees keeps them until the page has its document. Tested in real WebView2 windows, and with real keys in CI.
+**Known.** The document that is left still gets the first letter or letters typed right behind Ctrl+N or Enter in Go to File (folio-uli7).

@@ -209,7 +209,8 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     {
         if (e.PropertyName is not (null or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))) return;
         Arrange();
-        if (Tab.Format.Kind == FormatKind.Html) TakeKeyboard();
+        // What had the keyboard may be hidden now. Later, because the page has to hear of the new view first.
+        if (_shown) _dispatcher.Post(TakeKeyboardBack);
     }
 
     public void TryAgain()

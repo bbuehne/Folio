@@ -143,7 +143,9 @@ internal sealed class FolioWindowPage : ContentPage
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is null or nameof(DocumentTabViewModel.Title) or nameof(DocumentTabViewModel.IsDirty)) DrawTabs();
-        if (ReferenceEquals(sender, _shown)) DrawDocumentState();
+        if (!ReferenceEquals(sender, _shown)) return;
+        if (e.PropertyName == nameof(DocumentTabViewModel.ViewState)) DrawStatus(); // with every move of the caret
+        else DrawDocumentState();
     }
 
     private void OnNoticeChanged(object? sender, PropertyChangedEventArgs e) => DrawNotice();
@@ -329,7 +331,7 @@ internal sealed class FolioWindowPage : ContentPage
         if (_shown is not { } tab)
         {
             _formatNote.IsVisible = false;
-            _status.Text = string.Empty;
+            DrawStatus();
             return;
         }
 
@@ -353,8 +355,19 @@ internal sealed class FolioWindowPage : ContentPage
             }
         }
 
-        string[] parts = [tab.ReadOnlyMessage ?? string.Empty, tab.WordCountDisplay ?? string.Empty, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel];
-        _status.Text = string.Join("     ", parts.Where(p => p.Length > 0));
+        DrawStatus();
+    }
+
+    private void DrawStatus()
+    {
+        string?[] parts = _shown is not { } tab
+            ? []
+            :
+            [
+                tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
+                tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
+            ];
+        _status.Text = string.Join("     ", parts.Where(p => !string.IsNullOrEmpty(p)));
     }
 
     private void DrawNotice()

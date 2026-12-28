@@ -14,7 +14,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - User guide: the part about broken links and backlinks shows its examples and folder names again. Some letters and all code marks were missing. (folio-3jda)
 - Opening a file at a line, for example from Find in Files, now always shows that line in Split view. Sometimes the text stopped part of the way. The same goes for the first change when Folio follows changes. (folio-t17i)
 - Delete All Comments in Settings also clears the last message in an open Comments panel, for example "Comment added." (folio-77lz)
-- Letters typed right after New File, or after choosing a file in Go to File, are no longer lost when the computer is very busy. (folio-1eob)
+- On a very busy computer, a run of letters typed right after New File, or after choosing a file in Go to File, is no longer lost. (folio-1eob)
 
 ## [0.13.6] - 2026-12-28
 

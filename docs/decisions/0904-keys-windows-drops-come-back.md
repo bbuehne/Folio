@@ -32,7 +32,13 @@
 
 ## Consequences
 
-- Letters typed behind New File and after a choice in Go to File stay whole on a busy computer: @@RESULT@@
+- Letters typed behind New File and after a choice in Go to File stay whole on a busy computer. Same load, runs 52406423706 and
+  52410553720: about 780 texts, no run of letters lost; in the second run saved keys came back 4 to 11 times in each part that finished. Without
+  the change 2 of 60 texts lost a run of letters.
+- **Known:** 2 of those 780 texts lost one single letter, pressed in the moment the keyboard moved between the page and the box. That also happens
+  without this change and has another cause (folio-6220).
+- In the first of these runs the first word in a new window was lost. That came from the measurement: a second message filter was there, and
+  `DroppedKeys` failed on its type. Now it does not matter whose filter is there, and a test covers it.
 - **Not covered:** the other text boxes of the shell (search, settings) can still lose keys in such a moment, as in any WPF app. A dead key
   (an accent typed before its letter) that is dropped comes back as a key and may combine differently.
 - If Windows refuses the filter, everything is as before.

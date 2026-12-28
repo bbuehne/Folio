@@ -11,6 +11,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - When Folio is ended by force, for example from Task Manager, while it compiles a LaTeX document, the compile now ends too. (folio-swex)
 - Replace in Files now says when a file in the folder is a link to a file somewhere else, and leaves it unticked until you choose it. (folio-sjq7)
 - Holding down Alt+Shift+O shows or hides the outline once instead of flipping it back and forth. (folio-kgc.37)
+- User guide: the part about broken links and backlinks shows its examples and folder names again. Some letters and all code marks were missing. (folio-3jda)
 
 ## [0.13.6] - 2026-12-28
 

@@ -42,7 +42,7 @@ processes.
 **Process.** `tectonic.exe --untrusted --synctex --keep-logs --color never --outdir <staging> --makefile-rules <deps.mk> <root>`,
 environment `TECTONIC_CACHE_DIR=Cache\Tectonic\cache`, no shell, no window, stdin closed (an interactive TeX prompt ends
 instead of waiting). `--untrusted` turns off shell escape and `-Z search-path`, whatever the document asks. Cancellation kills
-the process tree the runner started (`Process.Kill(entireProcessTree: true)`), never any other process.
+the process tree the runner started (`Process.Kill(entireProcessTree: true)`), never any other process. What happens when Folio itself is ended by force: ADR 0889.
 
 **Timeouts.** A compile is killed after 5 minutes (the first compile, which downloads and builds the LaTeX format, took
 about 50 s here). It is also killed when Tectonic has printed `note: downloading <file>` and then nothing for 90 s, with a

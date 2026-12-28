@@ -28,6 +28,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private volatile PreviewContentPolicy _policy = PreviewContentPolicy.None;
     private readonly TaskCompletionSource _takesKeys = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _handingOver;
     private bool _shown;
     private bool _disposed;
 
@@ -59,6 +60,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         Endpoint.HandshakeCompleted += OnHandshakeCompleted;
         Session.Attach(Endpoint, this);
         Session.OpenFailureChanged += (_, _) => FailureChanged?.Invoke(this);
+        Session.DocumentOpened += (_, _) => _dispatcher.Post(HandOverKeys); // also when only a retry succeeded
         tab.PropertyChanged += OnTabChanged;
     }
 
@@ -98,6 +100,13 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             return;
         }
 
+        // The reason stands in place of the page: nobody can see what they type. After a crash what was typed waits for "Try Again".
+        if (Session.OpenFailure is not null)
+        {
+            View.Keys?.Release();
+            return;
+        }
+
         // A page that is still opening drops keys. In the rendered view nobody types.
         if (!_takesKeys.Task.IsCompleted && Tab.ViewMode != ViewMode.Rendered)
         {
@@ -115,6 +124,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public void Hide()
     {
         _shown = false;
+        View.Keys?.Release();
         Panes.IsVisible = false;
         _html?.Hide();
     }
@@ -175,7 +185,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public async Task CloseAsync(bool drain)
     {
         if (_disposed) return;
-        if (drain && View.Keys?.HasText == true) await Task.WhenAny(_takesKeys.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
+        if (drain && View.Keys?.HasText == true && Session.OpenFailure is null) await Task.WhenAny(_takesKeys.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
         if (drain && !await Session.DrainAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true)) _log.LogWarning("An editor was closed before its page answered");
         await DisposeAsync().ConfigureAwait(true);
     }
@@ -205,7 +215,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             DocOpenResult result = await Endpoint.RequestAsync(BridgeMessages.DocOpen, payload, stop).ConfigureAwait(false);
             Session.NotifyDocumentOpened(result.Version);
             _log.LogInformation("An editor page opened its document"); // tools/mac/check-start.sh waits for this line
-            _dispatcher.Post(HandOverKeys);
+            _dispatcher.Post(TakeKeyboard);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || ex is BridgeException { Code: ErrorCode.Cancelled })
         {
@@ -224,9 +234,11 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     /// </summary>
     private async void HandOverKeys()
     {
+        if (_handingOver || _takesKeys.Task.IsCompleted) return; // a later open of the same page
+        _handingOver = true;
         try
         {
-            while (!_disposed && !_takesKeys.Task.IsCompleted && View.Keys is { } keys)
+            while (!_disposed && View.Keys is { } keys)
             {
                 if (keys.IsComposing)
                 {

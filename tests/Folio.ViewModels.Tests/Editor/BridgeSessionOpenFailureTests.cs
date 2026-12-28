@@ -31,6 +31,8 @@ public sealed class BridgeSessionOpenFailureTests : IAsyncDisposable
     /// <summary>Awaited between the page's answer to the first <c>doc.open</c> and the session hearing of it.</summary>
     private Func<Task>? _beforeNotifyOpened;
 
+    private Action<BridgeSession>? _created;
+
     private BridgeSession Session => _session!;
 
     private DocumentTabViewModel Tab => _tab!;
@@ -62,6 +64,43 @@ public sealed class BridgeSessionOpenFailureTests : IAsyncDisposable
         Assert.Equal(2, _page.OpenPayloads.Count);
         Assert.Null(Session.OpenFailure);
         Assert.Empty(_dialogs.Errors);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)] // the retry the session makes itself
+    [InlineData(2, 0)]
+    public async Task DocumentOpened_IsRaisedOnce_WhenTheOpenOrItsRetrySucceeds(int refusals, int raised)
+    {
+        int opens = 0;
+        int seen = 0;
+        _page.OpenError = _ => ++opens <= refusals ? Refusal : null;
+        _created = session => session.DocumentOpened += (_, _) =>
+        {
+            Assert.True(session.IsDocumentOpen);
+            seen++;
+        };
+
+        await ConnectAsync();
+        await UntilAsync(() => Session.IsDocumentOpen || Session.OpenFailure is not null, "the open to end");
+
+        Assert.Equal(raised, await OnUi(() => seen));
+    }
+
+    [Fact]
+    public async Task DocumentOpened_IsRaisedAgain_WhenThePageIsLoadedAgainAfterACrash()
+    {
+        int seen = 0;
+        _created = session => session.DocumentOpened += (_, _) => seen++;
+        await ConnectAsync();
+        await UntilAsync(() => Session.IsDocumentOpen, "the document to open");
+        Assert.Equal(1, await OnUi(() => seen));
+
+        await _page.Endpoint.NotePageGoneAsync();
+        await UntilAsync(() => !Session.IsDocumentOpen, "the session to know that the page is gone");
+        await _page.ConnectAsync();
+        await UntilAsync(() => Session.IsDocumentOpen, "the document to open again");
+        Assert.Equal(2, await OnUi(() => seen));
     }
 
     [Fact]
@@ -305,6 +344,7 @@ public sealed class BridgeSessionOpenFailureTests : IAsyncDisposable
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
             _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, _log, _options);
+            _created?.Invoke(_session);
             _session.Attach(_page.Endpoint);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
             _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenAsync();

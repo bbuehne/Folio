@@ -37,6 +37,13 @@ internal sealed class EarlyKeys : UITextView
         if (Window is not null) BecomeFirstResponder();
     }
 
+    /// <summary>Gives the keyboard up, and does not take it when it comes into a window later. What was typed stays.</summary>
+    public void Release()
+    {
+        _wanted = false;
+        if (IsFirstResponder) ResignFirstResponder();
+    }
+
     /// <summary>What was typed since the last call.</summary>
     public string TakeText()
     {

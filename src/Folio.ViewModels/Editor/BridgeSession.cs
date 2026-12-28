@@ -913,6 +913,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         SendImage();
+        DocumentOpened?.Invoke(this, EventArgs.Empty);
     }
 
     // ---- Page -> Core -----------------------------------------------------------------------------

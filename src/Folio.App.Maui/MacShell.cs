@@ -39,7 +39,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private readonly List<string> _openedEarly = [];
     private AppViewModel? _app;
     private MacDialogs? _dialogs;
-    private MacQuickOpen? _quickOpen;
+    private MacPanels? _panels;
     private MacSettings? _settingsWindow;
     private RecentStore? _recent;
     private SettingsStore? _settings;
@@ -111,8 +111,9 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         app.AttachHistory(_history, historyLog);
 
         app.AttachWorkspaceServices(new MacWorkspaceShell(dialogs), new MacTrash());
-        _quickOpen = new MacQuickOpen(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.QuickOpen"));
-        app.AttachQuickOpen(_quickOpen);
+        _panels = new MacPanels(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.Panels"));
+        app.AttachQuickOpen(_panels);
+        app.AttachCommandPalette(_panels);
 
         _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
         var context = new EditorHostContext(ThemeOf(_theme.Current), _settings.Current, app.Commands, clipboard: clipboard)
@@ -212,7 +213,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
             if (_app?.MostRecentWindow is { } window) Windows.ActivateWindow(window);
         }
 
-        _quickOpen?.Close(); // the command is for the text
+        _panels?.Close(); // the command is for the text
         try
         {
             CommandExecutionResult result = await commands.ExecuteAsync(id, path).ConfigureAwait(true);

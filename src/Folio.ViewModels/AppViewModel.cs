@@ -909,7 +909,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _palettePresenter.Show(new CommandPaletteViewModel(
             _commands,
             (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message),
-            shortcutsOnly));
+            shortcutsOnly,
+            OffersCommand));
     }
 
     /// <summary>True when the Tab Color dialog can be shown (the shell attached it).</summary>
@@ -991,7 +992,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>The character a gesture types on the current keyboard layout (AltGr), or null: the shell's, for the Keyboard settings page (ADR 0866).</summary>
     public Func<string, string?>? CharacterTypedBy { get; set; }
 
-    /// <summary>Whether the shell offers a command, for the Keyboard settings page (ADR 0891); null when it offers every one.</summary>
+    /// <summary>Whether the shell offers a command, for the Keyboard settings page (ADR 0891) and the command palette (ADR 0893); null when it offers every one.</summary>
     public Func<string, bool>? OffersCommand { get; set; }
 
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>

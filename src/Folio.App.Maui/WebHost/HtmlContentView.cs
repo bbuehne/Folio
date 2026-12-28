@@ -1,10 +1,8 @@
-using CoreGraphics;
 using Folio.Core.Preview;
 using Folio.ViewModels.Editor;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Handlers;
-using ObjCRuntime;
 using UIKit;
 using WebKit;
 
@@ -155,46 +153,13 @@ internal sealed class HtmlContentViewHandler() : ViewHandler<HtmlContentView, WK
         public override void ContentProcessDidTerminate(WKWebView webView) => view.ProcessEnded();
     }
 
-    /// <summary>No windows, file panels, camera, microphone, place or motion. The policy's sandbox refuses dialogs, and nothing here shows one.</summary>
-    private sealed class Refusals(HtmlContentView view, InputWatch input) : WKUIDelegate
+    private sealed class Refusals(HtmlContentView view, InputWatch input) : UserPageRefusals
     {
-        public override WKWebView? CreateWebView(WKWebView webView, WKWebViewConfiguration configuration, WKNavigationAction navigationAction, WKWindowFeatures windowFeatures)
+        protected override void WindowWanted(string? url)
         {
-            string? address = UserContentWebKit.ToLogical(navigationAction.Request.Url?.AbsoluteString);
+            string? address = UserContentWebKit.ToLogical(url);
             Follow(view, input, address, Classify(view, address));
-            return null;
         }
-
-        public override void RunOpenPanel(WKWebView webView, WKOpenPanelParameters parameters, WKFrameInfo frame, Action<NSUrl[]> completionHandler) =>
-            completionHandler([]); // no file chosen; the binding throws on null, which ends the app
-
-        public override void RequestMediaCapturePermission(WKWebView webView, WKSecurityOrigin origin, WKFrameInfo frame, WKMediaCaptureType type, Action<WKPermissionDecision> decisionHandler) =>
-            decisionHandler(WKPermissionDecision.Deny);
-
-        public override void RequestDeviceOrientationAndMotionPermission(WKWebView webView, WKSecurityOrigin origin, WKFrameInfo frame, Action<WKPermissionDecision> decisionHandler) =>
-            decisionHandler(WKPermissionDecision.Deny);
-
-        public override void RequestGeolocationPermission(WKWebView webView, WKSecurityOrigin origin, WKFrameInfo frame, WKUIDelegateRequestGeolocationPermissionCallback decisionHandler) =>
-            decisionHandler(WKPermissionDecision.Deny);
-    }
-
-    /// <summary>Zoom In also answers to the "=" key with and without Shift, as in the editor page; a menu item has one key only.</summary>
-    private sealed class UserPageWebView(WKWebViewConfiguration configuration, Action zoomIn) : WKWebView(CGRect.Empty, configuration)
-    {
-        private readonly UIKeyCommand[] _keys =
-        [
-            .. new[] { ("=", UIKeyModifierFlags.Command), ("=", UIKeyModifierFlags.Command | UIKeyModifierFlags.Shift), ("+", UIKeyModifierFlags.Command) }.Select(k =>
-            {
-                UIKeyCommand key = UIKeyCommand.Create((NSString)k.Item1, k.Item2, new Selector("folioZoomIn:"));
-                key.WantsPriorityOverSystemBehavior = true;
-                return key;
-            }),
-        ];
-
-        public override UIKeyCommand[] KeyCommands => _keys;
-
-        [Export("folioZoomIn:")]
-        private void OnZoomIn(UIKeyCommand key) => zoomIn();
     }
 
     private sealed class BlockedReceiver(HtmlContentView view) : NSObject, IWKScriptMessageHandler

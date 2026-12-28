@@ -57,7 +57,7 @@ internal sealed class PageWatchdog : IDisposable
         lock (_gate)
         {
             if (_over) return;
-            Ended = Messages.EndProcess(_process);
+            Ended = Messages.EndPageProcess(_process);
             _log.LogWarning("A page did not let itself be laid out for paper in time; its process was ended: {Ended}", Ended);
         }
     }

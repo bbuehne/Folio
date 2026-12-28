@@ -37,7 +37,7 @@
 - An exception in the key watch of the Settings window no longer ends Folio: it is logged and the key goes on.
 - The print panel asks for pages on a thread of its own, which UIKit allows. The thread check of a debug build is off while the panel is open.
 - A PDF has no outline and no tags for screen readers.
-- LaTeX: the Mac app cannot compile yet. Export to PDF and Print of a `.tex` file say exactly that and do nothing. The shell states it when
+- LaTeX (until ADR 0894, which compiles on the Mac): the Mac app cannot compile yet. Export to PDF and Print of a `.tex` file say exactly that and do nothing. The shell states it when
   it attaches its printer; Windows keeps its own advice.
 - Tested by hand on macOS with a test copy: a Markdown document with picture, code, table, alert, math, diagram and links as PDF, light,
   and dark in landscape with header and footer; an HTML file on A4 landscape; one with scripts and a canvas; one with an endless

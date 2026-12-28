@@ -58,7 +58,7 @@ Size and digest match the GitHub API and a download. Both link only libraries of
 (Apple silicon) and 10.12 (Intel). The installer takes only the file `tectonic` out of the archive and makes it runnable for the
 user. The real-compile tests pass on Apple silicon. **Not checked:** an Intel Mac, and a sandboxed or notarized app. The
 Apple silicon build has only an ad-hoc signature and the Intel build none; macOS marks files a sandboxed app writes as
-quarantined, which may stop them from running. That belongs in the shell work.
+quarantined, which may stop them from running. That belongs in the shell work. Seen in the unsandboxed app: ADR 0894.
 
 ## Consequences
 

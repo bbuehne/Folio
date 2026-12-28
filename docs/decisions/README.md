@@ -361,6 +361,7 @@ Status meanings:
 | [0891](0891-settings-window-on-the-mac.md) | The Settings window on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0892](0892-print-and-pdf-on-the-mac.md) | Print and PDF on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0893](0893-command-palette-on-the-mac.md) | The command palette on the Mac | Accepted (revisit) | 2026-12-28 |
+| [0894](0894-latex-pdf-view-on-the-mac.md) | The LaTeX PDF view on the Mac | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

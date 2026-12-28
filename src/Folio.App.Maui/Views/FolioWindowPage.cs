@@ -28,7 +28,6 @@ internal sealed class FolioWindowPage : ContentPage
     private readonly HorizontalStackLayout _modes = new() { Spacing = 4, Padding = new Thickness(8, 6), HorizontalOptions = LayoutOptions.End };
     private readonly Grid _bar = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
     private readonly HorizontalStackLayout _notice = new() { Spacing = 8, Padding = new Thickness(12, 8), IsVisible = false };
-    private readonly Label _formatNote = new() { Padding = new Thickness(12, 8), FontSize = 14, IsVisible = false, AutomationId = "FormatNote" };
     private readonly Grid _editors = new();
     private readonly VerticalStackLayout _failure = new() { Spacing = 12, Padding = 24, IsVisible = false };
     private readonly Label _empty = new() { Text = "No document is open. Press Command+N for a new one, or Command+O to open a file.", FontSize = 16, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
@@ -51,24 +50,23 @@ internal sealed class FolioWindowPage : ContentPage
         _bar.Add(_modes, 1);
         _root = new Grid
         {
-            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
             ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn],
         };
         _root.Add(_folder, 0, 0);
-        _root.SetRowSpan(_folder, 5);
+        _root.SetRowSpan(_folder, 4);
         _root.Add(_bar, 1, 0);
         _root.Add(_notice, 1, 1);
-        _root.Add(_formatNote, 1, 2);
-        _root.Add(_editors, 1, 3);
-        _root.Add(_empty, 1, 3);
-        _root.Add(_failure, 1, 3);
-        _root.Add(_status, 1, 4);
-        foreach (View wide in new View[] { _bar, _notice, _formatNote, _status }) _root.SetColumnSpan(wide, 2);
+        _root.Add(_editors, 1, 2);
+        _root.Add(_empty, 1, 2);
+        _root.Add(_failure, 1, 2);
+        _root.Add(_status, 1, 3);
+        foreach (View wide in new View[] { _bar, _notice, _status }) _root.SetColumnSpan(wide, 2);
         Content = _root;
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#f3f3f3"), Color.FromArgb("#202020"));
         _notice.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#fff4ce"), Color.FromArgb("#433519"));
         _folder.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
-        foreach (Label label in new[] { _formatNote, _empty, _status }) SetTextColor(label);
+        foreach (Label label in new[] { _empty, _status }) SetTextColor(label);
     }
 
     /// <summary>The user works in this window, though the Mac may not have said so yet.</summary>
@@ -152,7 +150,7 @@ internal sealed class FolioWindowPage : ContentPage
     {
         if (e.PropertyName is null or nameof(DocumentTabViewModel.Title) or nameof(DocumentTabViewModel.IsDirty)) DrawTabs();
         if (!ReferenceEquals(sender, _shown)) return;
-        if (e.PropertyName == nameof(DocumentTabViewModel.ViewState)) DrawStatus(); // with every move of the caret
+        if (e.PropertyName is nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.LatexStatusDisplay)) DrawStatus(); // with every move of the caret
         else DrawDocumentState();
         if (e.PropertyName is null or nameof(DocumentTabViewModel.IsHistoryPanelOpen)) DrawHistory();
     }
@@ -230,7 +228,7 @@ internal sealed class FolioWindowPage : ContentPage
         if (model is not null)
         {
             _history = new HistoryPanel(model, TookKeyboard, TakeKeyboard);
-            _root.Add(_history, 2, 3);
+            _root.Add(_history, 2, 2);
             model.FocusRequested += OnHistoryFocusRequested;
         }
 
@@ -389,22 +387,11 @@ internal sealed class FolioWindowPage : ContentPage
         _modes.Clear();
         if (_shown is not { } tab)
         {
-            _formatNote.IsVisible = false;
             DrawStatus();
             return;
         }
 
-        // The rendered view of LaTeX needs a LaTeX installation and a PDF view, which this version does not have.
-        bool sourceOnly = tab.Format.Kind == FormatKind.LaTeX;
-        if (sourceOnly && tab.ViewMode != ViewMode.Raw)
-        {
-            tab.ViewMode = ViewMode.Raw; // comes back here
-            return;
-        }
-
-        _formatNote.IsVisible = sourceOnly;
-        _formatNote.Text = "Folio for Mac shows the text of this file. Its rendered view is not in the Mac version yet.";
-        if (!sourceOnly && tab.AvailableViewModes.Count > 1)
+        if (tab.AvailableViewModes.Count > 1)
         {
             foreach (ViewMode mode in new[] { ViewMode.Raw, ViewMode.Split, ViewMode.Rendered }.Where(tab.AvailableViewModes.Contains))
             {
@@ -424,7 +411,7 @@ internal sealed class FolioWindowPage : ContentPage
             :
             [
                 tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
-                tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
+                tab.LatexStatusDisplay, tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
             ];
         _status.Text = string.Join("     ", parts.Where(p => !string.IsNullOrEmpty(p)));
     }

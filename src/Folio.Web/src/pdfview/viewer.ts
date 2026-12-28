@@ -9,7 +9,7 @@
  * PDF, and the user-content environment's Chromium connects nowhere). Links in the PDF navigate the top frame, which the host
  * cancels and hands to Folio's link policy.
  */
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { clampPosition, readPosition, samePosition, scrollTarget, TOP, type PageBox } from './position';
 import { documentPath, MAX_ZOOM, MIN_ZOOM, type HostMessage, type PageMessage, type PdfFailure, type PdfPosition, type PdfTheme } from './protocol';
@@ -51,6 +51,8 @@ interface Slot {
   document: PDFDocumentProxy | null;
   /** The load of the document; destroying it releases the document and its worker data. */
   task: PDFDocumentLoadingTask | null;
+  /** The worker Folio made for the document, which pdf.js does not end by itself; null when pdf.js made its own. */
+  worker: { readonly port: Worker; readonly pdf: PDFWorker } | null;
   /** Where Folio last put the scroll (to tell a reader's own scroll from it), or null. */
   placed: { top: number; left: number } | null;
   disposed: boolean;
@@ -65,6 +67,8 @@ export interface PdfViewDeps {
   readonly root: HTMLElement;
   /** Where pdf.js's wasm image decoders are (same origin, trailing slash). */
   readonly wasmUrl: string;
+  /** Makes a pdf.js worker where pdf.js cannot (./host `needsOwnWorker`), else null. */
+  readonly newWorker?: (() => Worker) | null;
 }
 
 /** The PDF view: applies host messages, reports position, zoom wishes, double-clicks and find counts. */
@@ -256,7 +260,7 @@ export class PdfView {
       removePageBorders: false,
     });
     linkService.setViewer(viewer);
-    const slot: Slot = { revision, container, eventBus, linkService, findController, viewer, document: null, task: null, placed: null, disposed: false };
+    const slot: Slot = { revision, container, eventBus, linkService, findController, viewer, document: null, task: null, worker: null, placed: null, disposed: false };
 
     eventBus.on('updatefindmatchescount', (e: { matchesCount: { current: number; total: number } }) => {
       if (slot === this.active) this.deps.post({ type: 'findResult', current: e.matchesCount.current, total: e.matchesCount.total });
@@ -284,8 +288,14 @@ export class PdfView {
     } catch {
       // A viewer that never got a document has nothing to clean up.
     }
-    void slot.task?.destroy();
+    const worker = slot.worker;
+    const ended = slot.task?.destroy() ?? Promise.resolve();
+    void ended.catch(() => undefined).then(() => {
+      worker?.pdf.destroy();
+      worker?.port.terminate();
+    });
     slot.task = null;
+    slot.worker = null;
     slot.document = null;
     slot.container.remove();
   }
@@ -299,7 +309,9 @@ export class PdfView {
 
     let pdf: PDFDocumentProxy;
     try {
+      const failed = this.giveWorker(slot);
       const task = this.deps.lib.getDocument({
+        ...(slot.worker === null ? {} : { worker: slot.worker.pdf }),
         url: new URL(documentPath(revision), document.baseURI).href,
         enableXfa: false,
         wasmUrl: this.deps.wasmUrl,
@@ -307,7 +319,7 @@ export class PdfView {
         stopAtErrors: false,
       });
       slot.task = task;
-      pdf = await task.promise;
+      pdf = await Promise.race([task.promise, failed]);
     } catch (error) {
       if (this.pending === slot) {
         this.pending = null;
@@ -354,10 +366,12 @@ export class PdfView {
 
     // Swap: the new document takes the old one's place in one step, already at the reader's position.
     const old = this.active;
+    const hadKeyboard = old?.container.contains(document.activeElement) === true;
     this.pending = null;
     this.active = slot;
     slot.container.classList.remove('folio-pdf-slot-pending');
     this.showNote('');
+    if (hadKeyboard) this.keepKeyboard(slot);
     this.release(old);
     this.lastReported = null;
     this.deps.post({ type: 'opened', revision, pageCount: pdf.numPages });
@@ -373,6 +387,31 @@ export class PdfView {
       // Keep an open search on the new document (the host also asks again after a reload, ADR 0824).
       this.find({ ...this.lastFind, op: 'start' });
     }
+  }
+
+  /**
+   * The document that had the keyboard is replaced by `slot`. The page remembers its focused element while the editor, the folder tree or
+   * the find box has the keyboard, so `slot` gets it at once only when the page has it, else when the page gets it back.
+   */
+  private keepKeyboard(slot: Slot): void {
+    const take = (): void => {
+      if (slot === this.active && document.activeElement === document.body) slot.container.focus({ preventScroll: true });
+    };
+    if (document.hasFocus()) slot.container.focus({ preventScroll: true });
+    else window.addEventListener('focus', take, { once: true });
+  }
+
+  /** Gives `slot` a worker where pdf.js cannot make one. The promise fails when that worker does not start: pdf.js would wait for good. */
+  private giveWorker(slot: Slot): Promise<never> {
+    return new Promise((_resolve, reject) => {
+      const port = this.deps.newWorker?.();
+      if (port === undefined) return;
+      port.addEventListener('error', () => {
+        reject(new Error('The PDF worker failed.'));
+      });
+      // pdf.js takes a Worker here; its type declaration knows only null.
+      slot.worker = { port, pdf: new this.deps.lib.PDFWorker({ port: port as unknown as null }) };
+    });
   }
 
   /** True while `slot` is the newest revision being opened (it was neither released nor replaced). */

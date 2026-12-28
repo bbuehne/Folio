@@ -37,7 +37,6 @@ public static partial class SettingsCatalog
         ["editor.minimap"] = null,
         ["markdown.customCss"] = "styles/preview.css in the settings folder restyles rendered Markdown and CSV.",
         ["html.scriptsEnabledByDefault"] = null,
-        ["html.openLinksWithoutAsking"] = "Folio asks before a link in an HTML document opens your browser. Links to these exact sites open at once. Email links are always asked about.",
         ["print.pageSize"] = "Export to PDF only. Print uses the print panel. Automatic picks Letter or A4 from the region set on this Mac.",
         ["print.orientation"] = null,
         ["print.marginMm"] = "On every side, in millimetres. With a header and footer at least 11 mm.",

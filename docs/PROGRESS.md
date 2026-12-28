@@ -4344,4 +4344,6 @@ app beyond that.
 scripts switch, reload, and links that ask first. Remote content is always blocked on the Mac. Windows behaviour is unchanged.
 **Known.** Two of the calls it uses are not officially supported by Apple; without them scripts stay off. They also rule out an App Store
 app built this way. Sound in a page goes on while the page is hidden. No printing and no Copy as Rich Text for HTML yet.
+**Found after the merge.** Quitting with an HTML view open can end in a crash (folio-kgc.25). Give no Mac build to anyone from main before
+that fix is merged.
 **Not checked.** Dark mode. That a page reaches no network was measured by hand, partly in a separate test; a repeatable check is folio-kgc.24.

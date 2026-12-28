@@ -38,8 +38,12 @@
 - A fast typist can press Ctrl+N or Ctrl+P and type on.
 - **Not covered:** Next Tab, Previous Tab, Close and Open File. With a single tab, or after a question to the user, the keyboard stays or goes
   elsewhere, and the page cannot know. A letter typed at once behind them can still go into the tab that is left.
-- **Known:** a tool that sends many keys within a few milliseconds right behind the shortcut can lose one or two of them (folio-1eob). At about 25
-  keys a second, 15 of 15 tries were whole (run 52335487962).
+- **Known:** a key pressed in the few milliseconds in which the browser gives up the keyboard reaches neither the page nor the shell (folio-1eob).
+  Measured on the CI runner (run 52341063841): all 9 texts typed at about 25 keys a second were whole; of 7 texts whose keys were sent at once,
+  3 lost one letter. So a person can lose a letter only by hitting exactly that moment. No text went into the document that was left.
+- **About the earlier measurements:** the runs named above, up to 52339795165, wrote their trace from two threads into one file. A collision threw
+  in the middle of the shell's key handling and could itself lose a letter, so a single lost letter in them proves nothing. The order they led
+  to (the page's editor first, then the keyboard straight from the box) stays: on the way to the new page it leaves no moment in which nobody has the keyboard.
 - When the command fails, what was typed in that second is lost.
 - An input method (Chinese, Japanese) that starts to compose in that moment still composes in the old page.
 

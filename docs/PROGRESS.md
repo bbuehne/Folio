@@ -4378,8 +4378,9 @@ opened, the window says why; "Try Again" is offered only for a page that crashed
 
 **Built on Windows.** Behind New File, Go to File and the command palette the page that is left holds typed keys and the shell puts them into
 the new tab or the search box. After a choice in Go to File the window keeps them until the file is shown.
-The page takes the keyboard straight from the box that kept the keys. Measured with real keys on the CI runner at about 25 keys a second
-(run 52335487962): 15 of 15 texts whole, none in the tab that was left.
-**Known.** A tool that sends many keys at once behind the shortcut can lose one or two (folio-1eob). Behind Next Tab, Previous Tab and
+The page takes the keyboard straight from the box that kept the keys. Measured with real keys on the CI runner
+(run 52341063841): all 9 texts typed at about 25 keys a second whole, none in the tab that was left.
+**Known.** A key pressed in the few milliseconds in which the browser gives up the keyboard is lost: 3 of 7 texts whose keys were sent at once
+lacked one letter (folio-1eob). Behind Next Tab, Previous Tab and
 Close, a letter typed at once can still go into the tab that is left (ADR 0887). Folio for Mac
 does not ask its page to hold keys yet.

@@ -198,6 +198,32 @@ test.describe('lasting marks in the raw view', () => {
     await step('previousChange', lineOf(30)); // wraps
   });
 
+  for (const was of ['narrower', 'hidden']) {
+    test(`firstChange reaches the mark in a page that was ${was} until follow mode shows it, with smooth scrolling on`, async ({ page }) => {
+      await openEditorPage(page, { hello: helloWith() });
+      await open(page);
+      await write(page, [replaceParagraph(38, 'Paragraph 38 rewritten.')]);
+      const line = page.locator('.monaco-editor .view-line', { hasText: 'Paragraph 38 rewritten.' });
+      await expect(line).toHaveCount(0);
+      const editorWidth = async (): Promise<number> => (await page.locator('.monaco-editor').first().boundingBox())?.width ?? 0;
+      await page.locator('#app').evaluate((app, hidden) => { app.style.setProperty(hidden ? 'display' : 'width', hidden ? 'none' : '60vw'); }, was === 'hidden');
+      await expect.poll(editorWidth).toBeLessThan(800);
+      await page.locator('#app').evaluate((app) => {
+        for (const p of ['display', 'width']) app.style.removeProperty(p);
+        void window.__folioHost.emit('editor.action', { docId: 'd1', action: 'firstChange' });
+      });
+      await expect.poll(editorWidth).toBeGreaterThan(1000);
+      // Longer than a glide takes (125 ms): nothing moves it away again.
+      await page.waitForTimeout(500);
+      await expect(line).toBeInViewport();
+      // In the middle, not at an edge of the view the page had before.
+      const pane = await page.locator('.monaco-editor').first().boundingBox();
+      const at = await line.boundingBox();
+      if (pane === null || at === null) throw new Error('no editor');
+      expect(Math.abs(at.y + at.height / 2 - pane.height / 2)).toBeLessThan(pane.height / 4);
+    });
+  }
+
   test('the host action firstChange (follow mode, ADR 0835) goes to the first mark wherever the caret is, and waits for marks still on their way', async ({ page }) => {
     await openEditorPage(page, { hello: helloWith() });
     await open(page);

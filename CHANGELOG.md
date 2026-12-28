@@ -12,6 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - Replace in Files now says when a file in the folder is a link to a file somewhere else, and leaves it unticked until you choose it. (folio-sjq7)
 - Holding down Alt+Shift+O shows or hides the outline once instead of flipping it back and forth. (folio-kgc.37)
 - User guide: the part about broken links and backlinks shows its examples and folder names again. Some letters and all code marks were missing. (folio-3jda)
+- Opening a file at a line, for example from Find in Files, now always shows that line in Split view. Sometimes the text stopped part of the way. The same goes for the first change when Folio follows changes. (folio-t17i)
 
 ## [0.13.6] - 2026-12-28
 

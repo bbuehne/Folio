@@ -257,6 +257,15 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
         f.Keyboard.OnWpfFocusChanged(box);
         Assert.True(f.Keyboard.PageHadFocus); // so the keyboard follows to the next tab
 
+        // The page is asked to take the keyboard from a box that has it, and only then (with real keys: KeyboardFollowsTabTests).
+        int restored = f.Restored.Count;
+        Assert.Equal(box.IsKeyboardFocused, f.Keyboard.PassToPage(box));
+        f.CanTakeFocus = false;
+        Assert.False(f.Keyboard.PassToPage(box));
+        f.CanTakeFocus = true;
+        Assert.False(f.Keyboard.PassToPage(new EarlyKeysBox()));
+        Assert.Equal(restored + (box.IsKeyboardFocused ? 1 : 0), f.Restored.Count);
+
         // Hidden, as after a failure: the page.
         box.Visibility = Visibility.Collapsed;
         FocusManager.SetFocusedElement(f.Window, f.Button);

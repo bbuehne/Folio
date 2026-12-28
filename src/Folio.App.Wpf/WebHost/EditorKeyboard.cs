@@ -173,6 +173,19 @@ internal sealed class EditorKeyboard : IDisposable
     }
 
     /// <summary>
+    /// Has the page of the active editor take the keyboard while <paramref name="box"/> still has it. The page has it once
+    /// <see cref="EditorWebView.PageGotFocus"/> is raised. Returns false if it cannot take it now.
+    /// </summary>
+    public bool PassToPage(EarlyKeysBox box)
+    {
+        if (_disposed || !box.IsKeyboardFocused || !(CanTakeFocus ?? WindowCanTakeFocus)()) return false;
+        if (_activeView() is not { IsVisible: true } view) return false;
+        view.TakeKeyboard();
+        FocusRestored?.Invoke(view);
+        return true;
+    }
+
+    /// <summary>
     /// Whether the keyboard goes along when another tab is shown (ADR 0885): the page of the tab shown until now had it, or no tab was
     /// shown (<paramref name="fromNoTab"/>) and nothing in the window has it. The folder tree, a tab header or a panel keeps it.
     /// </summary>

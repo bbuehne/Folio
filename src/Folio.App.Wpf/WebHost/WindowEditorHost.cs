@@ -34,7 +34,9 @@ internal sealed class WindowEditorHost : IDisposable
     private DocumentTabViewModel? _shown;
     private TabEditor? _keyboardWhenOpen;
     private readonly HashSet<TabEditor> _handingOver = [];
-    private readonly KeysOnTheWay _onTheWay = new();
+    /// <summary>How long the page may take to get the keyboard from a box: normally a few milliseconds.</summary>
+    private static readonly TimeSpan PageFocusLimit = TimeSpan.FromSeconds(1);
+
     private EarlyKeysBox? _waiting;
     private string? _waitingPath;
     private bool _disposed;
@@ -139,7 +141,6 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Attach(editor.View);
         editor.LayoutChanged += OnEditorLayoutChanged;
         editor.View.PageGotFocus += OnEditorPageGotFocus;
-        editor.View.CharBeforePage += OnCharBeforePage;
         editor.Session.DocumentOpened += OnEditorDocumentOpened;
         editor.Session.TypedAhead += OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Add(keys);
@@ -182,7 +183,6 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Detach(editor.View);
         editor.LayoutChanged -= OnEditorLayoutChanged;
         editor.View.PageGotFocus -= OnEditorPageGotFocus;
-        editor.View.CharBeforePage -= OnCharBeforePage;
         editor.Session.DocumentOpened -= OnEditorDocumentOpened;
         editor.Session.TypedAhead -= OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Remove(keys);
@@ -317,7 +317,7 @@ internal sealed class WindowEditorHost : IDisposable
 
             EarlyKeysBox? waited = IsWaitingFor(active) ? GiveWaitingTextTo(editor) : null;
             if (keyboardFollows && Keyboard.MoveToActivePage()) _keyboardWhenOpen = editor;
-            if (waited is not null) _panel.Children.Remove(waited); // last, as in EndHandOver
+            if (waited is not null) _panel.Children.Remove(waited); // last, as in EndHandOverAsync
         }
         else
         {
@@ -353,21 +353,51 @@ internal sealed class WindowEditorHost : IDisposable
             editor.EarlyKeys = null;
         }
 
-        (editor.Owner ?? this).EndHandOver(editor, keys); // the tab may have moved to another window meanwhile
+        await (editor.Owner ?? this).EndHandOverAsync(editor, keys).ConfigureAwait(true); // the tab may have moved to another window meanwhile
     }
 
-    private void EndHandOver(TabEditor editor, EarlyKeysBox? keys)
+    private async Task EndHandOverAsync(TabEditor editor, EarlyKeysBox? keys)
     {
         bool wanted = _keyboardWhenOpen == editor || keys is { IsKeyboardFocused: true };
         if (_keyboardWhenOpen == editor) _keyboardWhenOpen = null;
         // The user went elsewhere meanwhile (a panel, the menu, another tab): the keyboard stays there.
-        if (wanted && !_disposed && !editor.IsReleased && editor.Tab == _model.ActiveTab && Keyboard.PageHadFocus && Keyboard.RestorePageFocus())
+        if (wanted && !_disposed && !editor.IsReleased && editor.Tab == _model.ActiveTab && Keyboard.PageHadFocus)
         {
-            if (keys is not null) _onTheWay.Expect(editor.Session);
-            editor.Tab.FocusPageRegion(editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
+            FocusRegion region = editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor;
+            if (keys is { IsKeyboardFocused: true })
+            {
+                editor.Tab.FocusPageRegion(region); // first: the page gets the keyboard with the caret already in the text
+                await PassKeyboardAsync(editor, keys).ConfigureAwait(true);
+            }
+            else if (Keyboard.RestorePageFocus())
+            {
+                editor.Tab.FocusPageRegion(region);
+            }
         }
 
         if (keys?.Parent is Panel parent) parent.Children.Remove(keys); // last: a focused element that goes hands its focus to WPF
+    }
+
+    /// <summary>
+    /// The page of <paramref name="editor"/> takes the keyboard straight from <paramref name="box"/>, which keeps it until then: with
+    /// the keyboard on neither of them in between, a key was lost (ADR 0887). What still got into the box is entered after that.
+    /// </summary>
+    private async Task PassKeyboardAsync(TabEditor editor, EarlyKeysBox box)
+    {
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnTaken(EditorWebView view) => taken.TrySetResult();
+        editor.View.PageGotFocus += OnTaken;
+        try
+        {
+            if (Keyboard.PassToPage(box)) await Task.WhenAny(taken.Task, Task.Delay(PageFocusLimit)).ConfigureAwait(true);
+        }
+        finally
+        {
+            editor.View.PageGotFocus -= OnTaken;
+        }
+
+        await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
+        if (!_disposed && box.IsKeyboardFocused) Keyboard.MoveToActivePage(); // the page did not take it
     }
 
     // ---- Typing behind a command that takes the keyboard elsewhere (ADR 0887) ---------------------------------------
@@ -402,16 +432,6 @@ internal sealed class WindowEditorHost : IDisposable
         else if (text != "\b") _ = editor.Session.TypeAsync(text, CancellationToken.None);
     }
 
-    /// <summary>A character typed while the keyboard went from the box to the page: the page enters it, as it did the text of the box.</summary>
-    private void OnCharBeforePage(EditorWebView view, char character)
-    {
-        if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is { } editor && editor.Tab.ViewMode != Folio.ViewModels.Documents.ViewMode.Rendered
-            && _onTheWay.Take(editor.Session, character) is { } text)
-        {
-            _ = editor.Session.TypeAsync(text, CancellationToken.None);
-        }
-    }
-
     /// <summary>
     /// A file was chosen in Go to File: until its tab is shown, what is typed goes into a box of the window and not into the document
     /// the user is leaving. <see cref="EndWaitingAsync"/> ends it in any case.
@@ -438,14 +458,26 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         if (!ReferenceEquals(_waiting, box)) return;
-        bool hadKeyboard = box.IsKeyboardFocused;
         _waiting = null;
-        if (hadKeyboard) Keyboard.MoveToActivePage();
+        if (box.IsKeyboardFocused)
+        {
+            if (_editors.FirstOrDefault(e => e.Tab == _model.ActiveTab && !e.IsReleased) is { EarlyKeys: null } shown && IsPathOf(shown.Tab))
+            {
+                await PassKeyboardAsync(shown, box).ConfigureAwait(true);
+            }
+            else
+            {
+                Keyboard.MoveToActivePage();
+            }
+        }
+
         (box.Parent as Panel)?.Children.Remove(box);
     }
 
     private bool IsWaitingFor(DocumentTabViewModel tab) =>
-        _waiting is not null && string.Equals(tab.FilePath, _waitingPath, StringComparison.OrdinalIgnoreCase);
+        _waiting is not null && IsPathOf(tab);
+
+    private bool IsPathOf(DocumentTabViewModel tab) => string.Equals(tab.FilePath, _waitingPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The tab of the chosen file is shown now. Its own box goes on with the text. Returns the window's box, to be removed once the

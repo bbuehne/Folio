@@ -275,18 +275,6 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         Assert.False(TestWindows.ForegroundIsOurs());
     });
 
-    /// <summary>Characters that reach the page's frame are entered only while that page is getting the keyboard (ADR 0887).</summary>
-    [Fact]
-    public void Characters_on_the_way_to_a_page_are_text_for_that_page_only()
-    {
-        object page = new(), other = new();
-        var keys = new KeysOnTheWay();
-        Assert.Null(keys.Take(page, 'a')); // nobody is waiting for it
-        keys.Expect(page);
-        Assert.Equal(["a", "\n", "\t", null, null, "\U0001F600", null], "a\r\t\b\U0001F600\uDE00".Select(c => keys.Take(page, c)));
-        Assert.Null(keys.Take(other, 'a'));
-    }
-
     /// <summary>What the page held goes in front of the keys that reached the box first, and Backspace takes back held text only.</summary>
     [Fact]
     public Task Held_typing_goes_in_front_of_what_was_typed_in_the_box() => ui.RunAsync(() =>

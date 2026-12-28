@@ -22,8 +22,10 @@
   before can still arrive after that.
 - The shell puts the text into the new tab's box for early keys (ADR 0885), or the search box of Go to File or the palette, in front of
   what was typed there directly. In a new tab whose page is already open, the page enters it as typing.
-- A key that arrives while the keyboard goes from the box to the page reaches the page's frame window, which takes no input. The shell has the
-  page enter it. A page whose tab is hidden never keeps the keyboard: when a late request gives it that, the shell takes it back.
+- The page takes the keyboard straight from the box. The box keeps it until the page reports that it has it, and what still got into the box
+  is entered after that. Before, the page's frame element got the focus first, and a key pressed in those 15 ms was lost (run 52331664669).
+  If the page does not take it within a second, the frame element is used after all.
+- A page whose tab is hidden never keeps the keyboard: when a late request gives it that, the shell takes it back.
 - When a file is chosen in Go to File, a box of the window has the keyboard until that file is shown, and its text goes into that file. So after
   a choice in Go to File the keyboard is in the file, also when it was in the folder tree before.
 - Text never goes back into the document that was left. It is dropped when there is no place for it: the file could not be opened, it was open

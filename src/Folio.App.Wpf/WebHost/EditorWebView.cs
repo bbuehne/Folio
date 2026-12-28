@@ -133,7 +133,6 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         _host.PixelSizeChanged += OnHostPixelSizeChanged;
         _host.RootMoved += OnRootMoved;
         _host.FocusEntered += OnFocusEntered;
-        _host.CharArrived += OnCharArrived;
         IsVisibleChanged += OnIsVisibleChanged;
         Child = _host;
     }
@@ -203,9 +202,6 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     /// <summary>The page (browser) got keyboard focus, from a click or programmatically. Raised on the UI thread.</summary>
     internal event Action<EditorWebView>? PageGotFocus;
 
-    /// <summary>A character (UTF-16 code unit) typed while the focus was on its way to the page (<see cref="WebViewHostWindow.CharArrived"/>). UI thread.</summary>
-    internal event Action<EditorWebView, char>? CharBeforePage;
-
     /// <summary>
     /// Gives keyboard focus to the page: WPF keyboard focus to the host element and Win32 focus to the browser
     /// (<c>MoveFocus(Programmatic)</c>, posted to the WebView2 thread). Restores focus after a shell overlay, a menu
@@ -222,6 +218,12 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         // WPF focus may already be on the host while Win32 focus is elsewhere: post it in any case (a repeat is harmless).
         OnFocusEntered(CoreWebView2MoveFocusReason.Programmatic);
     }
+
+    /// <summary>
+    /// The browser takes the system focus from whatever has it. Unlike <see cref="FocusPage"/> the focus does not go to the host
+    /// element first, where a key would be lost.
+    /// </summary>
+    internal void TakeKeyboard() => OnFocusEntered(CoreWebView2MoveFocusReason.Programmatic);
 
     /// <summary>Lockdown and recovery reports. Raised on the WebView2 thread.</summary>
     public event EventHandler<WebHostActivity>? Activity;
@@ -342,7 +344,6 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
         _host.FocusEntered -= OnFocusEntered;
-        _host.CharArrived -= OnCharArrived;
         if (!_webDispatcher.HasShutdownStarted)
         {
             await _webThread.InvokeAsync(() =>
@@ -418,11 +419,6 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         {
             if (_wantVisible) Try(() => _controller?.MoveFocus(reason)); // hidden by now: it would take the keyboard from the shown tab
         });
-    }
-
-    private void OnCharArrived(char character)
-    {
-        if (!_disposed) CharBeforePage?.Invoke(this, character);
     }
 
     // ---- Creation and lockdown (WebView2 thread) ------------------------------------------------------

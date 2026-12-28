@@ -126,10 +126,13 @@ public class EarlyTypingTests
                 return;
             }
 
+            // A new file has no rendered view: there the caret, which stands behind the last character, says how much arrived.
+            bool isNew = active.StartsWith("Untitled", StringComparison.Ordinal);
+            string expected = isNew ? $"Ln 1, Col {text.Length + 1}" : text;
             string shown = string.Empty;
-            bool whole = Retry.WhileFalse(() => (shown = Preview()) == text, TimeSpan.FromSeconds(10), Poll).Result;
+            bool whole = Retry.WhileFalse(() => (shown = isNew ? Caret() : Preview()) == expected, TimeSpan.FromSeconds(10), Poll).Result;
             string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
-            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{text}'. The keyboard is in {keyboard}.");
+            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}'. The keyboard is in {keyboard}.");
             if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
             WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();
             Retry.WhileFalse(() => (shown = Preview()).StartsWith("Untouched text.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll);
@@ -138,6 +141,9 @@ public class EarlyTypingTests
 
         string ActiveTab() =>
             FolioApp.Tabs(window).FirstOrDefault(t => t.Patterns.SelectionItem.Pattern.IsSelected.ValueOrDefault)?.Name ?? string.Empty;
+
+        string Caret() =>
+            FolioApp.TryRegion(window, "StatusBar")?.FindFirstChild(cf => cf.ByAutomationId("StatusPosition"))?.Name ?? "(no caret position)";
 
         // The rendered text of the active tab.
         string Preview()

@@ -164,6 +164,25 @@ internal sealed class EditorKeyboard : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Whether the keyboard goes along when another tab is shown (ADR 0885): the page of the tab shown until now had it, or no tab was
+    /// shown (<paramref name="fromNoTab"/>) and nothing in the window has it. The folder tree, a tab header or a panel keeps it.
+    /// </summary>
+    public bool FollowsTheTab(bool fromNoTab) =>
+        !_disposed && (_pageHadFocus || (fromNoTab && Keyboard.FocusedElement is null or Window));
+
+    /// <summary>
+    /// Another tab is shown and the keyboard goes along (ADR 0885). Returns true if the active editor got it. When it cannot take it (no
+    /// tab, or a notice stands in its place), the window does: a browser window that is only hidden keeps the system focus, and
+    /// everything typed would still go into the document the user left.
+    /// </summary>
+    public bool MoveToActivePage()
+    {
+        if (RestorePageFocus()) return true;
+        if (!_disposed && (CanTakeFocus ?? WindowCanTakeFocus)()) Keyboard.Focus(_window);
+        return false;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;

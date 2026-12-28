@@ -36,6 +36,7 @@ internal static class MacMenus
 
     private static readonly string[][] View =
     [
+        [CommandIds.AppCommandPalette],
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
         [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewHistory],
@@ -71,18 +72,20 @@ internal static class MacMenus
         [CommandIds.WindowMergeAll],
     ];
 
+    private static readonly string[][] Help = [[CommandIds.HelpKeyboardShortcuts]];
+
     /// <summary>
-    /// The commands of the menu bar, for the Keyboard settings page: a key for a command this version cannot carry out would be a promise
+    /// The commands of the menu bar, for the command palette and the Keyboard settings page: a line or a key for a command this version cannot carry out would be a promise
     /// it does not keep.
     /// </summary>
     public static IReadOnlySet<string> Offered { get; } =
-        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
+        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab, Help }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
 
     public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
         ICommandRegistry commands = app.Commands;
         // The system's own items would take the same keys, or offer what Folio does not have (fonts).
-        foreach (UIMenuIdentifier unused in new[] { UIMenuIdentifier.File, UIMenuIdentifier.Format, UIMenuIdentifier.UndoRedo, UIMenuIdentifier.Find, UIMenuIdentifier.View, UIMenuIdentifier.Help })
+        foreach (UIMenuIdentifier unused in new[] { UIMenuIdentifier.File, UIMenuIdentifier.Format, UIMenuIdentifier.UndoRedo, UIMenuIdentifier.Find, UIMenuIdentifier.View })
         {
             builder.RemoveMenu(unused.GetConstant()!);
         }
@@ -97,6 +100,9 @@ internal static class MacMenus
         builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
 
         builder.InsertSiblingMenuAfter(Inline([CommandIds.AppSettings]), UIMenuIdentifier.About.GetConstant()!);
+
+        // With its own identifier it stays the last menu, and macOS puts its search box in it.
+        builder.ReplaceMenu(UIMenuIdentifier.Help.GetConstant()!, UIMenu.Create("Help", null, UIMenuIdentifier.Help, 0, [.. Help.Select(Inline)]));
 
         // Quit asks about unsaved text first; the system's would not.
         UIKeyCommand quitItem = UIKeyCommand.Create("Quit Folio", null, quit, "q", UIKeyModifierFlags.Command, null);

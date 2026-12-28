@@ -44,15 +44,18 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 {
     private readonly ICommandRegistry _registry;
     private readonly Func<FolioCommand, Exception, Task>? _reportFailure;
+    private readonly Func<string, bool>? _offers;
 
     /// <summary>Creates the palette and fills it with every command.</summary>
     /// <param name="registry">The command table.</param>
     /// <param name="reportFailure">Shows a command's failure to the user; the palette has no window of its own for it.</param>
     /// <param name="shortcutsOnly">List only the commands that have a keyboard shortcut (Help > Keyboard Shortcuts, folio-tdo).</param>
-    public CommandPaletteViewModel(ICommandRegistry registry, Func<FolioCommand, Exception, Task>? reportFailure = null, bool shortcutsOnly = false)
+    /// <param name="offers">Whether the shell offers a command, by its id; null when it offers every one. One it does not offer is not listed (ADR 0893).</param>
+    public CommandPaletteViewModel(ICommandRegistry registry, Func<FolioCommand, Exception, Task>? reportFailure = null, bool shortcutsOnly = false, Func<string, bool>? offers = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _reportFailure = reportFailure;
+        _offers = offers;
         ShortcutsOnly = shortcutsOnly;
         Items = [];
         StatusText = string.Empty;
@@ -91,7 +94,7 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
     /// <summary>Rebuilds <see cref="Items"/> from the registry for the current <see cref="Query"/> and selects the first command that can run.</summary>
     public void Refresh()
     {
-        IEnumerable<FolioCommand> listed = ShortcutsOnly ? _registry.Commands.Where(HasShortcut) : _registry.Commands;
+        IEnumerable<FolioCommand> listed = _registry.Commands.Where(c => (!ShortcutsOnly || HasShortcut(c)) && _offers?.Invoke(c.Id) != false);
         IReadOnlyList<FolioCommand> matches = CommandPaletteFilter.Filter(Query, listed);
         PaletteItem[] items = [.. matches.Select(c => new PaletteItem(c, c.IsEnabled))];
         Items = items;

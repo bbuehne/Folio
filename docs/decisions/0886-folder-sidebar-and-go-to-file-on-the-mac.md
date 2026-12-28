@@ -41,7 +41,7 @@
 ## Platforms
 
 - **Logic:** `WorkspaceViewModel`, `WorkspaceTreeRows` and `QuickOpenViewModel`, portable.
-- **Platform services:** `IWorkspaceShell` (`MacWorkspaceShell`), `IRecycleBin` (`MacTrash`), `IQuickOpenPresenter` (`MacQuickOpen`).
+- **Platform services:** `IWorkspaceShell` (`MacWorkspaceShell`), `IRecycleBin` (`MacTrash`), `IQuickOpenPresenter` (`MacPanels` since ADR 0893).
 - **macOS:** this record.
 - **iOS companion (iPhone, iPad):** not applicable; `WorkspaceTreeRows` would serve a list there.
 - **Data and protocol:** nothing new. `Info.plist` names folders, so Finder can open one with Folio.

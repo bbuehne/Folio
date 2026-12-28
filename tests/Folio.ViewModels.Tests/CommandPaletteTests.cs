@@ -46,6 +46,25 @@ public sealed class CommandPaletteTests
         Assert.Equal(string.Empty, palette.Items.Single(i => i.Id == CommandIds.FileRevert).GestureText);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_command_the_shell_does_not_offer_is_not_listed_and_not_found(bool shortcutsOnly)
+    {
+        using var t = new TestApp();
+        var presenter = new FakePalettePresenter();
+        t.App.AttachCommandPalette(presenter);
+        t.App.OffersCommand = id => id is CommandIds.FileSave or CommandIds.FileRevert;
+
+        t.App.ShowCommandPalette(shortcutsOnly);
+
+        CommandPaletteViewModel palette = Assert.Single(presenter.Shown);
+        string[] expected = shortcutsOnly ? [CommandIds.FileSave] : [CommandIds.FileRevert, CommandIds.FileSave];
+        Assert.Equal(expected, palette.Items.Select(i => i.Id).Order(StringComparer.Ordinal));
+        palette.Query = "Save As";
+        Assert.DoesNotContain(palette.Items, i => i.Id == CommandIds.FileSaveAs);
+    }
+
     [Fact]
     public void Shortcuts_that_work_in_one_part_of_the_window_are_listed_with_where_they_work()
     {

@@ -4353,3 +4353,9 @@ that fix is merged.
 **Fixed on Windows.** After New File, Go to File or closing a tab, typed text went into the document that was active before, out of sight.
 Now the shown tab gets the keyboard. Found while checking the Mac problem folio-kgc.26 on Windows; tested with real keys in CI only.
 **Known.** Typing on without any pause after Ctrl+N can still put the first one to four letters into the old document and lose about two.
+
+### M9: Folio for Mac: quitting with an HTML view open, and the network check (folio-kgc.25, folio-kgc.24)
+
+**Fixed.** Quitting Folio for Mac while an HTML view is open no longer risks a crash.
+**Built.** `tools/mac/check-network.swift` opens a page in the Mac app that tries to reach the network in many ways, and first proves in a plain
+web view that every try would arrive. It runs in the Mac CI job (ADR 0820).

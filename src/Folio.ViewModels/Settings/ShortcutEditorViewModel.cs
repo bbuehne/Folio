@@ -104,6 +104,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     private readonly Func<string, string?>? _characterTypedBy;
     private readonly ShortcutPlatform _platform;
     private readonly ShortcutRowViewModel[] _all;
+    private readonly ShortcutRowViewModel[] _listed;
     private ResolvedShortcuts _resolved = ResolvedShortcuts.Empty;
     private ShortcutRowViewModel? _selected;
     private string _searchText = string.Empty;
@@ -119,6 +120,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     /// <param name="canEdit">False while settings.json cannot be written.</param>
     /// <param name="characterTypedBy">The character a gesture with Ctrl+Alt types on the current keyboard layout (AltGr), or null.</param>
     /// <param name="platform">Whose keyboard the shortcuts are for.</param>
+    /// <param name="offers">Whether the shell offers a command; the others keep their keys but are not listed. Null lists all.</param>
     internal ShortcutEditorViewModel(
         IReadOnlyList<FolioCommand> commands,
         Func<ShortcutOverrides> stored,
@@ -126,7 +128,8 @@ public sealed class ShortcutEditorViewModel : ObservableObject
         IDialogService dialogs,
         Func<bool> canEdit,
         Func<string, string?>? characterTypedBy,
-        ShortcutPlatform platform = ShortcutPlatform.Windows)
+        ShortcutPlatform platform = ShortcutPlatform.Windows,
+        Func<string, bool>? offers = null)
     {
         _commands = commands;
         _stored = stored;
@@ -136,6 +139,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
         _characterTypedBy = characterTypedBy;
         _platform = platform;
         _all = [.. commands.Select(c => new ShortcutRowViewModel(c))];
+        _listed = [.. _all.Where(r => offers?.Invoke(r.Id) ?? true)];
         ChangeCommand = new RelayCommand(StartRecording, () => CanChange && !IsBusy);
         RemoveCommand = new RelayCommand(Remove, () => CanChange && !IsBusy && _selected!.Gesture is not null);
         ResetCommand = new RelayCommand(Reset, () => CanChange && !IsBusy && _selected!.IsChanged);
@@ -189,8 +193,8 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     {
         get
         {
-            int changed = _all.Count(r => r.IsChanged);
-            string count = Rows.Count == _all.Length ? $"{_all.Length} commands" : $"{Rows.Count} of {_all.Length} commands";
+            int changed = _listed.Count(r => r.IsChanged);
+            string count = Rows.Count == _listed.Length ? $"{_listed.Length} commands" : $"{Rows.Count} of {_listed.Length} commands";
             return changed == 0 ? count : $"{count}, {changed} changed";
         }
     }
@@ -473,7 +477,7 @@ public sealed class ShortcutEditorViewModel : ObservableObject
     private void Filter(bool keepSelected)
     {
         int place = 0;
-        foreach (ShortcutRowViewModel row in _all)
+        foreach (ShortcutRowViewModel row in _listed)
         {
             bool shown = row.Matches(_searchText) || (keepSelected && ReferenceEquals(row, _selected));
             bool present = place < Rows.Count && ReferenceEquals(Rows[place], row);

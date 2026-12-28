@@ -40,6 +40,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private AppViewModel? _app;
     private MacDialogs? _dialogs;
     private MacQuickOpen? _quickOpen;
+    private MacSettings? _settingsWindow;
     private RecentStore? _recent;
     private SettingsStore? _settings;
     private MacThemeService? _theme;
@@ -92,13 +93,17 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _theme = new MacThemeService(application, _settings, _dispatcher);
         ILogger windowLog = logging.LoggerFactory.CreateLogger("Folio.Window");
         Windows = new MacWindowManager(application, _dispatcher, windowLog);
-        var dialogs = new MacDialogs(() => Windows.FrontWindow);
+        _settingsWindow = new MacSettings(application, logging.LoggerFactory.CreateLogger("Folio.SettingsWindow"));
+        Windows.DocumentUsed += (_, _) => _settingsWindow.NoteDocumentUsed();
+        var dialogs = new MacDialogs(() => _settingsWindow.FrontWindow ?? Windows.FrontWindow);
         _dialogs = dialogs;
         var clipboard = new MacClipboard();
         _monitor = new FileChangeMonitor(log: logging.LoggerFactory.CreateLogger("Folio.Watching"));
         var app = new AppViewModel(dialogs, _dispatcher, clipboard, _theme, Windows, _recent, ShortcutPlatform.Mac);
         app.AttachKeptVersions(new KeptVersionStore(paths.KeptVersionsDirectory));
-        app.AttachSettings(_settings, dialogs);
+        app.AttachSettings(_settings, _settingsWindow);
+        app.OffersCommand = MacMenus.Offered.Contains;
+        app.DescribeSettingsWindow(windowsIntegrationApplies: false, AppInfo.VersionString, Path.Combine(paths.StylesDirectory, UserStyleStore.FileName));
         app.AttachChangeMonitor(_monitor, logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
         ILogger historyLog = logging.LoggerFactory.CreateLogger("Folio.History");
         _history = new HistoryRecorder(
@@ -178,6 +183,10 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _ => null,
     };
 
+    /// <summary>Whether a menu item can be used now. While the Settings window is in front, only what fits there.</summary>
+    public bool CanRun(string id) =>
+        _settingsWindow is { IsInFront: true } ? MacSettings.Takes(id) : Commands is { } commands && commands.TryGet(id, out FolioCommand? found) && found!.IsEnabled;
+
     /// <summary>Open Recent, Clear Menu. The files and folders themselves stay as they are.</summary>
     public void ClearRecent()
     {
@@ -196,6 +205,13 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
             return;
         }
 
+        if (_settingsWindow is { IsInFront: true } settings)
+        {
+            if (settings.Run(id) || !MacSettings.Takes(id)) return;
+            // New, Open and the like: what they open belongs in a document window.
+            if (_app?.MostRecentWindow is { } window) Windows.ActivateWindow(window);
+        }
+
         _quickOpen?.Close(); // the command is for the text
         try
         {
@@ -211,6 +227,12 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     public async void Quit()
     {
         _log.LogInformation("Quit was asked for");
+        if (MacDialogs.ShowOpenQuestion())
+        {
+            _log.LogInformation("Folio stays: a question is open");
+            return;
+        }
+
         try
         {
             if (_app is null) MacAppKit.Terminate();
@@ -232,6 +254,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _ended = true;
         _log.LogInformation("Folio is ending");
         Windows?.BeginEnd();
+        _settingsWindow?.End(); // writes a number that is still being typed
         _session?.PushNow();
         Bounded(() => _history?.ShutdownAsync(TimeSpan.FromSeconds(2)) ?? Task.CompletedTask, 4, "local history");
         Bounded(async () =>

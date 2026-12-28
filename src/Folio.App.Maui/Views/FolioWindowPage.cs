@@ -466,9 +466,9 @@ internal sealed class FolioWindowPage : ContentPage
 
     internal static Button MakeButton(string text, Action clicked, bool selected = false)
     {
-        var button = new Button { Text = text, FontSize = 14, Padding = new Thickness(10, 5), CornerRadius = 5, FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None };
+        var button = new Button { Text = text, FontSize = 14, Padding = new Thickness(10, 5), CornerRadius = 5 };
         button.SetAppThemeColor(Button.TextColorProperty, Colors.Black, Colors.White);
-        button.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb(selected ? "#c7dff5" : "#e4e4e4"), Color.FromArgb(selected ? "#1f4b73" : "#333333"));
+        SetSelected(button, selected);
         // The Mac draws its own buttons, all alike; Folio's colours show which tab and view are selected.
         button.HandlerChanged += (_, _) =>
         {
@@ -476,6 +476,12 @@ internal sealed class FolioWindowPage : ContentPage
         };
         button.Clicked += (_, _) => clicked();
         return button;
+    }
+
+    internal static void SetSelected(Button button, bool selected)
+    {
+        button.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
+        button.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb(selected ? "#c7dff5" : "#e4e4e4"), Color.FromArgb(selected ? "#1f4b73" : "#333333"));
     }
 
     internal static void SetTextColor(Label label) => label.SetAppThemeColor(Label.TextColorProperty, Colors.Black, Colors.White);

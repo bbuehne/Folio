@@ -358,6 +358,7 @@ Status meanings:
 | [0887](0887-the-page-holds-typing-behind-a-shortcut.md) | The page holds what is typed behind a shortcut that takes the keyboard away | Accepted (revisit) | 2026-12-28 |
 | [0888](0888-more-menus-on-the-mac.md) | Open Recent, Changes and conversions in the Mac's menus | Accepted (revisit) | 2026-12-28 |
 | [0890](0890-local-history-on-the-mac.md) | Local history on the Mac | Accepted (revisit) | 2026-12-28 |
+| [0891](0891-settings-window-on-the-mac.md) | The Settings window on the Mac | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

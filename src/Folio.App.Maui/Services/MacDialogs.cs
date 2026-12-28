@@ -1,5 +1,4 @@
 using Folio.ViewModels;
-using Folio.ViewModels.Settings;
 using Folio.ViewModels.Shell;
 using UIKit;
 using OpenFileRequest = Folio.ViewModels.Shell.OpenFileRequest;
@@ -7,7 +6,7 @@ using OpenFileRequest = Folio.ViewModels.Shell.OpenFileRequest;
 namespace Folio.App.Maui.Services;
 
 /// <summary>Questions as Mac alerts, files through the Mac's own Open and Save panels. Main thread.</summary>
-internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISettingsPresenter, IExternalLinkPrompt
+internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, IExternalLinkPrompt
 {
     public async Task<UnsavedChangesChoice> PromptUnsavedChangesAsync(IReadOnlyList<UnsavedDocument> documents)
     {
@@ -92,11 +91,21 @@ internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISett
         }
     }
 
-    public void Show(SettingsViewModel viewModel) =>
-        _ = ShowErrorAsync("Settings", "The Mac version has no Settings window yet. Folio follows the settings.json file in its data folder.");
-
     /// <summary>True while a question is open in the window in use: a menu command must wait for the answer.</summary>
     public bool IsAsking => window()?.RootViewController?.PresentedViewController is UIAlertController { IsBeingDismissed: false };
+
+    /// <summary>
+    /// Brings a question that is open in any window to the user. macOS does not end an app under an open question, so Folio must not begin
+    /// to end either: its documents would go away and the app would stay.
+    /// </summary>
+    public static bool ShowOpenQuestion()
+    {
+        UIWindowScene? asking = UIApplication.SharedApplication.ConnectedScenes.ToArray().OfType<UIWindowScene>()
+            .FirstOrDefault(scene => scene.Windows.Any(w => w.RootViewController?.PresentedViewController is UIAlertController { IsBeingDismissed: false }));
+        if (asking is null) return false;
+        UIApplication.SharedApplication.ActivateSceneSession(UISceneSessionActivationRequest.Create(asking.Session), null);
+        return true;
+    }
 
     private UIViewController? TopController()
     {

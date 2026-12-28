@@ -19,6 +19,9 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
     private bool _ending;
     private bool _started;
 
+    /// <summary>The user is in a document window now, or is taken to one.</summary>
+    public event EventHandler? DocumentUsed;
+
     /// <summary>Set before the first Folio window exists.</summary>
     public EditorPages Editors { get; set; } = null!;
 
@@ -88,7 +91,9 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
 
     public void ActivateWindow(WindowViewModel window)
     {
-        if (_windows.TryGetValue(window, out FolioWindow? view)) application.ActivateWindow(view);
+        if (!_windows.TryGetValue(window, out FolioWindow? view)) return;
+        DocumentUsed?.Invoke(this, EventArgs.Empty);
+        application.ActivateWindow(view);
     }
 
     public void TabMoved(DocumentTabViewModel tab, WindowViewModel from, WindowViewModel to) => _ = Editors.ReleaseAsync(tab, drain: true);
@@ -101,6 +106,7 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
             if (!window.TellsKeyboard) NoteActivated(window);
         };
         window.BecameKey += (_, _) => NoteActivated(window);
+        window.CloseAsked += (_, _) => AskToClose(window);
         window.Destroying += (_, _) => OnDestroyed(window);
         return window;
     }
@@ -108,7 +114,21 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
     /// <summary>The menu bar and files from outside go to the window the user is in.</summary>
     private void NoteActivated(FolioWindow view)
     {
+        DocumentUsed?.Invoke(this, EventArgs.Empty);
         if (!_ending && view.ViewModel is { IsClosed: false } window) _app?.NotifyWindowActivated(window);
+    }
+
+    /// <summary>The red button works on a window behind the others too; the question about its unsaved text belongs in that window.</summary>
+    private void AskToClose(FolioWindow view)
+    {
+        if (view.ViewModel is not { } window) return;
+        if (window.HasDirtyTabs)
+        {
+            NoteActivated(view);
+            application.ActivateWindow(view);
+        }
+
+        _ = window.CloseAsync();
     }
 
     private void Bind(FolioWindow view, WindowViewModel window)

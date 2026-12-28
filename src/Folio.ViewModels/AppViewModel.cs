@@ -988,6 +988,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>The character a gesture types on the current keyboard layout (AltGr), or null: the shell's, for the Keyboard settings page (ADR 0866).</summary>
     public Func<string, string?>? CharacterTypedBy { get; set; }
 
+    /// <summary>Whether the shell offers a command, for the Keyboard settings page (ADR 0891); null when it offers every one.</summary>
+    public Func<string, bool>? OffersCommand { get; set; }
+
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>
     public void ShowSettings() => ShowSettings(null);
 
@@ -1011,6 +1014,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 DefaultApp,
                 new SettingsWindowServices
                 {
+                    Platform = _commands.Platform,
                     WindowsIntegrationApplies = _settingsWindowInfo.WindowsIntegrationApplies,
                     Version = _settingsWindowInfo.Version,
                     StylesheetPath = _settingsWindowInfo.StylesheetPath,
@@ -1022,6 +1026,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.HelpKeyboardShortcuts),
                     Commands = _commands,
                     CharacterTypedBy = CharacterTypedBy,
+                    OffersCommand = OffersCommand,
                     HistoryFolder = _history?.Store.RootDirectory,
                     GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,

@@ -1,6 +1,7 @@
 using Folio.App.Maui.Services;
 using Folio.App.Maui.WebHost;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Changes;
 using Folio.Core.Diagnostics;
 using Folio.Core.Documents;
 using Folio.Core.History;
@@ -20,6 +21,7 @@ using Folio.ViewModels.Shell;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using UIKit;
+using ViewMode = Folio.ViewModels.Documents.ViewMode;
 using WireThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
 
 namespace Folio.App.Maui;
@@ -56,6 +58,9 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     public InstanceLaunch? Launch { get; set; }
 
     public MacWindowManager Windows { get; private set; } = null!;
+
+    /// <summary>Null until the first window's scene has started it.</summary>
+    public AppViewModel? App => _app;
 
     public ICommandRegistry? Commands => _app?.Commands;
 
@@ -126,6 +131,10 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _session = new SessionCoordinator(app, _persistence, _dispatcher, sessionLog);
         app.ShutdownRequested += (_, _) => MacAppKit.Terminate();
         app.Commands.ShortcutsChanged += (_, _) => _dispatcher.Post(UIMenuSystem.MainSystem.SetNeedsRebuild);
+        app.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AppViewModel.RecentFiles) or nameof(AppViewModel.RecentFolders)) UIMenuSystem.MainSystem.SetNeedsRebuild();
+        };
         _app = app;
         Windows.Attach(app);
         UIMenuSystem.MainSystem.SetNeedsRebuild();
@@ -150,17 +159,34 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         else _openedEarly.AddRange(files);
     }
 
-    /// <summary>Whether the setting a menu item switches is on; null for every other command.</summary>
+    /// <summary>Whether what a menu item chooses or switches is on; null for every other command.</summary>
     public bool? IsOn(string id) => _app?.MostRecentWindow is not { } window ? null : id switch
     {
         CommandIds.WorkspaceToggleSidebar => window.IsSidebarVisible,
         CommandIds.WorkspaceToggleHidden => window.Workspace?.ShowHidden,
         CommandIds.WorkspaceToggleSupportedOnly => window.Workspace?.ShowSupportedOnly,
         CommandIds.WorkspaceToggleIgnored => window.Workspace?.ShowIgnored,
+        CommandIds.ViewRaw => window.ActiveTab?.ViewMode == ViewMode.Raw,
+        CommandIds.ViewSplit => window.ActiveTab?.ViewMode == ViewMode.Split,
+        CommandIds.ViewRendered => window.ActiveTab?.ViewMode == ViewMode.Rendered,
+        CommandIds.ViewWatchLive => window.ActiveTab?.WatchMode == WatchMode.Live,
+        CommandIds.ViewWatchMonitored => window.ActiveTab?.WatchMode == WatchMode.Monitored,
+        CommandIds.ViewWatchStatic => window.ActiveTab?.WatchMode == WatchMode.Static,
+        CommandIds.ViewHoldUpdates => window.ActiveTab?.IsOnHold,
+        CommandIds.ViewFollowEnd => window.ActiveTab?.FollowEnd,
         _ => null,
     };
 
-    public async void RunCommand(string? id)
+    /// <summary>Open Recent, Clear Menu. The files and folders themselves stay as they are.</summary>
+    public void ClearRecent()
+    {
+        _recent?.Clear(RecentKind.File);
+        _recent?.Clear(RecentKind.Folder);
+    }
+
+    /// <param name="id">The command.</param>
+    /// <param name="path">What it opens, for the items of Open Recent.</param>
+    public async void RunCommand(string? id, string? path = null)
     {
         if (id is null || Commands is not { } commands) return;
         if (_dialogs?.IsAsking == true)
@@ -172,7 +198,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _quickOpen?.Close(); // the command is for the text
         try
         {
-            CommandExecutionResult result = await commands.ExecuteAsync(id).ConfigureAwait(true);
+            CommandExecutionResult result = await commands.ExecuteAsync(id, path).ConfigureAwait(true);
             _log.LogDebug("Menu command {Id}: {Result}", id, result);
         }
         catch (Exception ex)

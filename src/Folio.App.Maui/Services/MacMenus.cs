@@ -1,4 +1,7 @@
+using Folio.Core.Recent;
+using Folio.ViewModels;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Shell;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -15,11 +18,18 @@ internal static class MacMenus
     [
         [CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen, CommandIds.WorkspaceOpenFolder, CommandIds.AppQuickOpen],
         [CommandIds.FileSave, CommandIds.FileSaveAs, CommandIds.FileSaveAll, CommandIds.FileRevert],
+        [CommandIds.EncodingReopenWith, CommandIds.EncodingSaveWith],
         [CommandIds.FileCopyPath],
         [CommandIds.FileClose, CommandIds.FileCloseWindow, CommandIds.WorkspaceCloseFolder],
     ];
 
     private static readonly string[][] Undo = [[CommandIds.EditUndo, CommandIds.EditRedo]];
+
+    private static readonly string[][] Convert =
+    [
+        [CommandIds.MarkdownCopyRichText, CommandIds.MarkdownFormatTable],
+        [CommandIds.LineEndingLf, CommandIds.LineEndingCrLf],
+    ];
 
     private static readonly string[][] Find = [[CommandIds.SearchFind, CommandIds.SearchFindNext, CommandIds.SearchFindPrevious, CommandIds.SearchReplace]];
 
@@ -27,8 +37,15 @@ internal static class MacMenus
     [
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
-        [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic, CommandIds.ViewHoldUpdates],
         [CommandIds.WorkspaceToggleSidebar],
+    ];
+
+    private static readonly string[][] Changes =
+    [
+        [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic],
+        [CommandIds.ViewHoldUpdates, CommandIds.ViewFollowEnd],
+        [CommandIds.ViewNextChange, CommandIds.ViewPreviousChange, CommandIds.ViewClearChangeMarks],
+        [CommandIds.ViewShowWhatChanged],
     ];
 
     /// <summary>Also the menu of a row in the sidebar.</summary>
@@ -50,20 +67,24 @@ internal static class MacMenus
     [
         [CommandIds.TabNext, CommandIds.TabPrevious],
         [CommandIds.TabMoveLeft, CommandIds.TabMoveRight, CommandIds.TabMoveToNewWindow],
+        [CommandIds.WindowMergeAll],
     ];
 
-    public static void Build(IUIMenuBuilder builder, ICommandRegistry commands, Selector run, Selector quit)
+    public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
+        ICommandRegistry commands = app.Commands;
         // The system's own items would take the same keys, or offer what Folio does not have (fonts, printing).
         foreach (UIMenuIdentifier unused in new[] { UIMenuIdentifier.File, UIMenuIdentifier.Format, UIMenuIdentifier.UndoRedo, UIMenuIdentifier.Find, UIMenuIdentifier.View, UIMenuIdentifier.Help })
         {
             builder.RemoveMenu(unused.GetConstant()!);
         }
 
-        builder.InsertSiblingMenuAfter(Menu("File", File), UIMenuIdentifier.Application.GetConstant()!);
+        builder.InsertSiblingMenuAfter(UIMenu.Create("File", [Inline(File[0]), Recent(), .. File[1..].Select(Inline)]), UIMenuIdentifier.Application.GetConstant()!);
         builder.InsertChildMenuAtStart(Inline(Undo[0]), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertChildMenuAtEnd(Inline(Find[0]), UIMenuIdentifier.Edit.GetConstant()!);
+        foreach (string[] group in Convert) builder.InsertChildMenuAtEnd(Inline(group), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuAfter(Menu("View", View), UIMenuIdentifier.Edit.GetConstant()!);
+        builder.InsertSiblingMenuBefore(Menu("Changes", Changes), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
 
@@ -73,6 +94,22 @@ internal static class MacMenus
 
         UIMenu Menu(string title, string[][] groups) => UIMenu.Create(title, [.. groups.Select(Inline)]);
         UIMenu Inline(string[] ids) => UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [.. ids.Select(Item).OfType<UIMenuElement>()]);
+
+        UIMenu Recent()
+        {
+            UIMenu files = RecentOf(CommandIds.FileOpenRecent, app.RecentFiles);
+            UIMenu folders = RecentOf(CommandIds.WorkspaceOpenRecentFolder, app.RecentFolders);
+            UICommand clear = UICommand.Create("Clear Menu", null, clearRecent, null);
+            return UIMenu.Create("Open Recent", [files, folders, UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, [clear])]);
+        }
+
+        UIMenu RecentOf(string id, IReadOnlyList<RecentEntry> entries)
+        {
+            string[] paths = [.. entries.Select(e => e.Path)];
+            IReadOnlyList<string> titles = RecentMenuTitles.For(paths, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            return UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline,
+                [.. paths.Zip(titles, (path, title) => UICommand.Create(title, null, run, NSArray.FromStrings(id, path)))]);
+        }
 
         UICommand? Item(string id)
         {

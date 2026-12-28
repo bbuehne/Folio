@@ -30,6 +30,8 @@ internal sealed class WindowEditorHost : IDisposable
     private readonly Dictionary<TabEditor, FrameworkElement> _failures = [];
     private EditorHostPanel? _panel;
     private EditorWebView? _spare;
+    private DocumentTabViewModel? _shown;
+    private TabEditor? _keyboardWhenOpen;
     private bool _disposed;
 
     public WindowEditorHost(Window window, WindowViewModel model, EditorHostService service)
@@ -125,6 +127,7 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Attach(editor.View);
         editor.LayoutChanged += OnEditorLayoutChanged;
         editor.View.PageGotFocus += OnEditorPageGotFocus;
+        editor.View.DocumentOpened += OnEditorDocumentOpened;
         if (ReferenceEquals(editor.View, _spare))
         {
             _spare = null;
@@ -164,6 +167,8 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.Detach(editor.View);
         editor.LayoutChanged -= OnEditorLayoutChanged;
         editor.View.PageGotFocus -= OnEditorPageGotFocus;
+        editor.View.DocumentOpened -= OnEditorDocumentOpened;
+        if (_keyboardWhenOpen == editor) _keyboardWhenOpen = null;
         _panel?.Children.Remove(editor.View);
         if (editor.HtmlView is { } html)
         {
@@ -260,6 +265,10 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         DocumentTabViewModel? active = _model.ActiveTab;
+        // Asked before anything is hidden: WPF moves its own focus off an element that goes.
+        bool keyboardFollows = active != _shown && Keyboard.FollowsTheTab(fromNoTab: _shown is null);
+        if (active != _shown) _keyboardWhenOpen = null;
+        _shown = active;
         foreach (TabEditor editor in _editors.ToArray())
         {
             if (editor.Tab != active)
@@ -280,12 +289,27 @@ internal sealed class WindowEditorHost : IDisposable
             PlacePdfView(editor);
             editor.Show();
             ApplyLayout(editor);
+            if (keyboardFollows && Keyboard.MoveToActivePage()) _keyboardWhenOpen = editor;
         }
         else
         {
             ApplyLayout(null);
+            if (keyboardFollows) Keyboard.MoveToActivePage();
         }
     }
+
+    /// <summary>
+    /// The page of an editor opened its document. If the keyboard came with its tab, it goes to the text now: the page may not have
+    /// existed when the tab was shown, and until it holds a document it has nothing to type into. Any thread.
+    /// </summary>
+    private void OnEditorDocumentOpened(object? sender, DocumentOpenedInfo e) => _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+    {
+        if (_keyboardWhenOpen is not { } editor || !ReferenceEquals(editor.View, sender)) return;
+        _keyboardWhenOpen = null;
+        // The user went elsewhere meanwhile (a panel, the menu, another tab): the keyboard stays there.
+        if (_disposed || editor.IsReleased || editor.Tab != _model.ActiveTab || !Keyboard.PageHadFocus || !Keyboard.RestorePageFocus()) return;
+        editor.Tab.FocusPageRegion(editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
+    });
 
     // ---- The isolated HTML view beside the editor (SPEC 5.6, ADR 0406) ----------------------------------------------
 

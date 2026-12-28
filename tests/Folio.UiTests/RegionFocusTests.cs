@@ -197,7 +197,7 @@ public partial class RegionFocusTests
         return now;
     }
 
-    private static void WaitForRegion(FolioApp app, string region)
+    internal static void WaitForRegion(FolioApp app, string region)
     {
         string? now = null;
         bool reached = Retry.WhileFalse(() => (now = RegionOf(app)) == region, FolioApp.Timeout, Poll).Result;
@@ -205,7 +205,7 @@ public partial class RegionFocusTests
     }
 
     /// <summary>The region of the focused element, from its UIA ancestors (WPF automation ids, page element ids, control types).</summary>
-    private static string? RegionOf(FolioApp app)
+    internal static string? RegionOf(FolioApp app)
     {
         AutomationElement? element = app.Automation.FocusedElement();
         // Raw view: the control view leaves out the page's plain containers (folio-editor, folio-preview, ...), so a walk from
@@ -244,5 +244,5 @@ public partial class RegionFocusTests
     }
 
     [LibraryImport("user32.dll")]
-    private static partial nint GetForegroundWindow();
+    internal static partial nint GetForegroundWindow();
 }

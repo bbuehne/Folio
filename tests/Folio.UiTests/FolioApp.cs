@@ -599,7 +599,7 @@ internal sealed class FolioApp : IDisposable
     }
 
     /// <summary>The page element with HTML id <paramref name="pageElementId"/>: the document first, then a bounded walk inside it.</summary>
-    private static AutomationElement? FindInPage(AutomationElement editorHost, string pageElementId) =>
+    internal static AutomationElement? FindInPage(AutomationElement editorHost, string pageElementId) =>
         FindPageElement(editorHost, "RootWebArea", BrowserChromeMaxDepth) is { } document
             ? FindPageElement(document, pageElementId, PageElementMaxDepth)
             : null;

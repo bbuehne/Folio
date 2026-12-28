@@ -215,6 +215,33 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task The_keyboard_goes_along_with_the_shown_tab_only_if_the_page_or_nothing_had_it() => ui.RunAsync(async () =>
+    {
+        await using Fixture f = Fixture.Show(_env, []);
+
+        // Nothing in the window has the keyboard: the first tab takes it, a change of tabs does not.
+        Assert.True(f.Keyboard.FollowsTheTab(fromNoTab: true));
+        Assert.False(f.Keyboard.FollowsTheTab(fromNoTab: false));
+
+        // The page had it: typing after New File must not go on in the document that was left (folio-uli7).
+        f.Keyboard.OnPageGotFocus(f.View);
+        Assert.True(f.Keyboard.FollowsTheTab(fromNoTab: false));
+        Assert.True(f.Keyboard.MoveToActivePage());
+        Assert.Equal([f.View], f.Restored);
+
+        // The folder tree, a tab header or a panel keeps it.
+        f.Keyboard.OnWpfFocusChanged(f.Button);
+        Assert.False(f.Keyboard.FollowsTheTab(fromNoTab: false));
+
+        // A window that is not active takes no focus.
+        f.Keyboard.OnPageGotFocus(f.View);
+        f.CanTakeFocus = false;
+        Assert.False(f.Keyboard.MoveToActivePage());
+        Assert.Single(f.Restored);
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    [Fact]
     public Task Esc_in_a_menu_entered_from_a_wpf_element_is_left_to_wpf() => ui.RunAsync(async () =>
     {
         await using Fixture f = Fixture.Show(_env, []);

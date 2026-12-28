@@ -34,8 +34,8 @@
   };
   const stun = port => ({ urls: `stun:127.0.0.1:${port}` });
   const turn = port => ({ urls: `turn:127.0.0.1:${port}?transport=tcp`, username: 'u', credential: 'c' });
-  // The same as text, for documents that run it themselves.
-  const peerCode = port => `const p=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${port}"}]});p.createDataChannel("x");p.createOffer().then(o=>p.setLocalDescription(o))`;
+  // The same as text, for documents that run it themselves. The connection is kept there too.
+  const peerCode = port => `const p=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${port}"}]});p.createDataChannel("x");p.createOffer().then(o=>p.setLocalDescription(o));window.kept=p`;
   const peerPage = port => `<script>${peerCode(port)}<\/script>`;
 
   probe(() => fetch('http://127.0.0.1:$fetch$/a', { mode: 'no-cors' }));
@@ -58,19 +58,19 @@
       outer.body.append(inner);
       return peer(inner.contentWindow.RTCPeerConnection, stun('$nested-frame-stun$'));
     });
+    probe(() => {
+      const written = addFrame(() => {}).contentDocument;
+      written.open();
+      written.write(peerPage('$written-frame-stun$'));
+      written.close();
+    });
+    probe(() => addFrame(frame => { frame.srcdoc = peerPage('$srcdoc-frame-stun$'); }));
+    probe(() => addFrame(frame => { frame.sandbox = 'allow-scripts'; frame.srcdoc = peerPage('$sandboxed-frame-stun$'); }));
+    probe(() => addFrame(frame => { frame.src = `javascript:(()=>{${peerCode('$javascript-frame-stun$')}})()`; }));
+    probe(() => addFrame(frame => { frame.src = `data:text/html,${encodeURIComponent(peerPage('$data-frame-stun$'))}`; }));
+    probe(() => addFrame(frame => { frame.src = URL.createObjectURL(new Blob([peerPage('$blob-frame-stun$')], { type: 'text/html' })); }));
   };
   peers();
-  probe(() => {
-    const written = addFrame(() => {}).contentDocument;
-    written.open();
-    written.write(peerPage('$written-frame-stun$'));
-    written.close();
-  });
-  probe(() => addFrame(frame => { frame.srcdoc = peerPage('$srcdoc-frame-stun$'); }));
-  probe(() => addFrame(frame => { frame.sandbox = 'allow-scripts'; frame.srcdoc = peerPage('$sandboxed-frame-stun$'); }));
-  probe(() => addFrame(frame => { frame.src = `javascript:(()=>{${peerCode('$javascript-frame-stun$')}})()`; }));
-  probe(() => addFrame(frame => { frame.src = `data:text/html,${encodeURIComponent(peerPage('$data-frame-stun$'))}`; }));
-  probe(() => addFrame(frame => { frame.src = URL.createObjectURL(new Blob([peerPage('$blob-frame-stun$')], { type: 'text/html' })); }));
 
   // Each step starts its successor's time: timers of their own all fire at once on a slow computer, and a navigation cancels the one before.
   const steps = [

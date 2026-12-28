@@ -51,7 +51,7 @@ public sealed class MacSettingsTests : IDisposable
     [Fact]
     public void The_words_name_nothing_the_Mac_does_not_have()
     {
-        string[] foreign = ["Windows", "Explorer", "Ctrl", "Quick Open", "Find in Files", "F8", "Uninstall", "registry", "\\"];
+        string[] foreign = ["Windows", "Explorer", "Ctrl", "Quick Open", "F8", "Uninstall", "registry", "\\"];
         SettingsViewModel vm = Open();
         string[] words =
         [

@@ -11,6 +11,7 @@ using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Preview;
 using Folio.Core.Recent;
+using Folio.Core.Search;
 using Folio.Core.Session;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
@@ -52,6 +53,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private FileChangeMonitor? _monitor;
     private FolderEntryWatcher? _servedFiles;
     private UserStyleStore? _userStyle;
+    private ReplaceUndoStore? _replaceUndo;
+    private MacTextInputEditing? _textInputs;
     private MacLatex? _latex;
     private bool _ended;
 
@@ -103,7 +106,11 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         var clipboard = new MacClipboard();
         _monitor = new FileChangeMonitor(log: logging.LoggerFactory.CreateLogger("Folio.Watching"));
         var app = new AppViewModel(dialogs, _dispatcher, clipboard, _theme, Windows, _recent, ShortcutPlatform.Mac);
-        app.AttachKeptVersions(new KeptVersionStore(paths.KeptVersionsDirectory));
+        var keptVersions = new KeptVersionStore(paths.KeptVersionsDirectory);
+        app.AttachKeptVersions(keptVersions);
+        _replaceUndo = new ReplaceUndoStore(paths.ReplaceInFilesUndoDirectory) { KeptVersions = keptVersions };
+        app.AttachReplaceUndoStore(_replaceUndo);
+        app.TextInputEditing = _textInputs = new MacTextInputEditing();
         app.AttachSettings(_settings, _settingsWindow);
         app.OffersCommand = MacMenus.Offered.Contains;
         app.DescribeSettingsWindow(windowsIntegrationApplies: false, AppInfo.VersionString, Path.Combine(paths.StylesDirectory, UserStyleStore.FileName));
@@ -272,6 +279,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _persistence?.Dispose(); // writes what PushNow handed over
         if (_recent?.Flush() == false) _log.LogWarning("The recent list could not be written at the end");
         _app?.Dispose();
+        _textInputs?.Dispose();
+        _replaceUndo?.Dispose(); // the originals of the last Replace in Files, for Undo until now
         Bounded(() => _latex?.EndAsync() ?? Task.CompletedTask, 5, "LaTeX"); // ends a running compile and a download
         Bounded(() => _servedFiles?.DisposeAsync().AsTask() ?? Task.CompletedTask, 2, "the watch on pictures");
         _monitor?.Dispose();

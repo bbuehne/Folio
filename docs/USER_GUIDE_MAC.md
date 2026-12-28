@@ -123,6 +123,25 @@ The **Folder** menu makes files and folders, renames, deletes, shows a file in F
 - **Edit > Find Next** (Command+G) and **Edit > Find Previous** (Shift+Command+G) go through the matches.
 - **Edit > Replace** (Option+Command+F) replaces in the text. From the rendered view it changes to Split first.
 
+**Edit > Find in Files** (Shift+Command+F) searches the text of every file in the open folder. The panel takes the place of the sidebar until you close it.
+
+- The search starts while you type; Return starts it at once. **Match Case**, **Whole Word** and **Regex** change what counts as a match.
+- **Files to include** and **Files to exclude** take patterns with commas between them, such as `*.md, docs/**`.
+- A double-click on a match, or Return, opens the file there. Tab goes from box to box and Down from a box to the matches. There the arrow keys move; Left and Right close and open a file's matches.
+- Files that `.gitignore` names are left out, and so are the folders named in the settings under Files.
+- Escape stops a running search, and then closes the panel.
+
+**Edit > Replace in Files** (Shift+Command+H) adds a box for the new text. Search first: what is replaced are the matches you see.
+
+1. Choose **Preview**, or press Return in the box. Folio lists every replacement, the old text struck through and the new text marked. Nothing is written yet. A click on a box, or Space, leaves a file or a replacement out.
+2. Choose **Replace** to write what is ticked, or **Cancel** to go back.
+
+Only the matched text changes. A file that is open in a tab is changed in the tab, not on disk: Command+Z there takes it back, and the file changes when you save. With a regular expression, `$1` or `${name}` puts in what a group matched, and `$$` a dollar sign.
+
+Folio leaves a file alone, and says why, when it changed since the search, is read-only or cannot be saved exactly as it was read.
+
+**Undo Replace in Files**, shown with the result, puts back the files as they were, except those that changed again since. It undoes the last replace only, and only until Folio is quit.
+
 ## Export, print and copy
 
 - **File > Export to HTML** writes one file with everything in it. It is there for Markdown and HTML.
@@ -137,7 +156,7 @@ The **Folder** menu makes files and folders, renames, deletes, shows a file in F
 | Page | What is on it |
 |---|---|
 | **Appearance** | Light, dark or as the Mac is set. The size of documents. |
-| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, folders that Go to File leaves out, and the limit for large files. |
+| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, folders that Find in Files and Go to File leave out, and the limit for large files. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Your own stylesheet for rendered Markdown and CSV. |
 | **Privacy and security** | Scripts in HTML files, and the sites whose links open without asking. |
@@ -172,6 +191,8 @@ The **Folder** menu makes files and folders, renames, deletes, shows a file in F
 | Find Next | Command+G |
 | Find Previous | Shift+Command+G |
 | Replace | Option+Command+F |
+| Find in Files | Shift+Command+F |
+| Replace in Files | Shift+Command+H |
 | Show Command Palette | Shift+Command+P |
 | Raw View | Command+1 |
 | Rendered View | Command+2 |

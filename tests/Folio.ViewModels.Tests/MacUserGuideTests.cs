@@ -33,7 +33,7 @@ public sealed partial class MacUserGuideTests : IDisposable
         string[] foreign =
         [
             "Windows Settings", "in Windows", "Windows'", "Explorer", "Ctrl", "Alt+", "AppData", "%", ".exe", "Recycle", "taskbar", "registry", "PATH",
-            "Quick Open", "Find in Files", "Getting Started", "Add Comment", "Activity", "Inbox", "Git ", "Backlinks", "MCP", "screenshots/",
+            "Quick Open", "Getting Started", "Add Comment", "Activity", "Inbox", "Git ", "Backlinks", "MCP", "screenshots/",
         ];
         Assert.All(foreign, word => Assert.DoesNotContain(word, Guide, StringComparison.Ordinal));
     }

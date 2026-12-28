@@ -19,7 +19,8 @@ internal static class MacProcessGuard
     // The program and its arguments arrive as "$@", never as part of the script.
     // "set -m" gives each background job a process group of its own, with the job's process id as the group's number.
     // The last kill of the program's group is for what it left behind, as the Windows job does it.
-    private const string Script = """
+    // The text has the line ends of this source file; the shell takes only "\n".
+    private static readonly string Script = """
         exec 3<&0
         set -m
         "$@" </dev/null 3<&- &
@@ -31,7 +32,7 @@ internal static class MacProcessGuard
         code=$?
         kill -KILL -- "-$program" "-$watch" 2>/dev/null
         exit "$code"
-        """;
+        """.ReplaceLineEndings("\n");
 
     /// <summary>
     /// True when <paramref name="fileName"/> is to run under the guard: on macOS, for a file that can be executed. Any other file

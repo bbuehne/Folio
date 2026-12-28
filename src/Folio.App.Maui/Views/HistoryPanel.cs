@@ -177,6 +177,7 @@ internal sealed class HistoryTable : UITableView
         BackgroundColor = UIColor.Clear;
         AllowsMultipleSelection = true;
         AllowsFocus = false; // the arrow keys are the list's, not the Mac's way of going from control to control
+        AllowsKeyboardScrolling = false; // else the arrow keys scroll a long list and never move the selection
         AccessibilityIdentifier = "HistoryList";
         AccessibilityLabel = "Versions, newest first";
         RegisterClassForCellReuse(typeof(HistoryRow), HistoryRow.Key);

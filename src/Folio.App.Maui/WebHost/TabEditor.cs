@@ -15,14 +15,15 @@ namespace Folio.App.Maui.WebHost;
 
 /// <summary>
 /// One tab's editor: its page, the bridge and the <see cref="BridgeSession"/> between the page and the tab. Core holds the text, so
-/// the page can be thrown away and made again. An HTML file has its rendered view next to it (<see cref="HtmlPane"/>).
+/// the page can be thrown away and made again. An HTML or LaTeX file has its rendered view next to it (<see cref="RenderedPane"/>).
 /// Main thread, except where the bridge calls in.
 /// </summary>
 internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 {
     private readonly EditorPages _pages;
     private readonly ILogger _log;
-    private HtmlPane? _html;
+    private RenderedPane? _rendered;
+    private FormatKind _renderedKind;
     private readonly IUiDispatcher _dispatcher;
     private readonly PageRecovery _recovery = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -79,7 +80,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
     public BridgeSession Session { get; }
 
-    /// <summary>What the tab shows: the editor page, the rendered HTML view, or both side by side.</summary>
+    /// <summary>What the tab shows: the editor page, the rendered view of an HTML or LaTeX file, or both side by side.</summary>
     public Grid Panes { get; } = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 1, IsVisible = false };
 
     private FolioPageView View { get; }
@@ -119,7 +120,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         if (!_shown || _disposed) return;
         if (!View.IsVisible)
         {
-            _html?.TakeKeyboard();
+            _rendered?.TakeKeyboard();
             return;
         }
 
@@ -187,40 +188,41 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         _shown = false;
         View.Keys?.Release();
         Panes.IsVisible = false;
-        _html?.Hide();
+        _rendered?.Hide();
     }
 
     /// <summary>
-    /// Raw shows the editor, Rendered the HTML view, Split both (ADR 0406). Every other format has its rendered view in the editor page.
-    /// While the page shows a version or a comparison, it is shown alone.
-    /// The HTML view is made when it is first shown, and goes when the document is no longer HTML.
+    /// Raw shows the editor, Rendered the HTML or PDF view, Split both (ADR 0406). Every other format has its rendered view in the editor
+    /// page. While the page shows a version or a comparison, it is shown alone.
+    /// The rendered view is made when it is first shown, and goes when the document has another format.
     /// </summary>
     private void Arrange()
     {
         if (_disposed || !_shown) return;
-        bool html = Tab.Format.Kind == FormatKind.Html;
-        if (!html && _html is { } old)
+        FormatKind kind = Tab.Format.Kind;
+        if (_rendered is { } old && kind != _renderedKind)
         {
-            _html = null;
+            _rendered = null;
             Panes.Remove(old);
             old.Dispose();
         }
 
-        bool rendered = html && Tab.ViewMode != ViewMode.Raw && !ShowsVersion;
-        if (rendered && _html is null)
+        bool rendered = kind is FormatKind.Html or FormatKind.LaTeX && Tab.ViewMode != ViewMode.Raw && !ShowsVersion;
+        if (rendered && _rendered is null)
         {
-            _html = new HtmlPane(Tab, _pages);
-            Panes.Add(_html);
+            _renderedKind = kind;
+            _rendered = kind == FormatKind.Html ? new HtmlPane(Tab, _pages) : new PdfPane(Tab, _pages, tookKeyboard: LeaveKeyboard, toText: TakeKeyboard);
+            Panes.Add(_rendered);
         }
 
         View.IsVisible = !rendered || Tab.ViewMode == ViewMode.Split;
         Grid.SetColumnSpan(View, rendered ? 1 : 2);
-        if (_html is null) return;
-        _html.IsVisible = rendered;
-        Grid.SetColumn(_html, View.IsVisible ? 1 : 0);
-        Grid.SetColumnSpan(_html, View.IsVisible ? 1 : 2);
-        if (rendered) _html.Show();
-        else _html.Hide();
+        if (_rendered is not { } pane) return;
+        pane.IsVisible = rendered;
+        Grid.SetColumn(pane, View.IsVisible ? 1 : 0);
+        Grid.SetColumnSpan(pane, View.IsVisible ? 1 : 2);
+        if (rendered) pane.Show();
+        else pane.Hide();
     }
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
@@ -261,7 +263,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         // Before the first wait: the window may be gone after it, and a page that still changed its bar then would end Folio.
         Endpoint.HandshakeCompleted -= OnHandshakeCompleted;
         Tab.PropertyChanged -= OnTabChanged;
-        _html?.Dispose();
+        _rendered?.Dispose();
         await _lifetime.CancelAsync().ConfigureAwait(true);
         Session.Dispose();
         await Endpoint.DisposeAsync().ConfigureAwait(true);

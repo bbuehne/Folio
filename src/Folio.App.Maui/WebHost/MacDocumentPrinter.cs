@@ -42,6 +42,7 @@ internal sealed class MacDocumentPrinter(UserContentWeb web, Func<UIWindow?> win
     public async Task<PdfRenderResult> RenderPdfAsync(PrintDocumentRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (_panelOpen) return new PdfRenderResult(null, "The print panel is open. Close it, then export again.");
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {

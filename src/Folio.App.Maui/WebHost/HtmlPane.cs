@@ -18,7 +18,7 @@ namespace Folio.App.Maui.WebHost;
 /// The rendered view of an HTML tab: a bar (Reload, the scripts switch, what the view has to say) over the isolated page. The
 /// <see cref="HtmlPreviewSession"/> decides what is shown and when it loads again; this carries it out. Main thread.
 /// </summary>
-internal sealed class HtmlPane : Grid, IHtmlViewPrinting, IShownPage, IDisposable
+internal sealed class HtmlPane : RenderedPane, IHtmlViewPrinting, IShownPage
 {
     private static readonly TimeSpan AnswerTime = TimeSpan.FromMilliseconds(700);
 
@@ -62,13 +62,13 @@ internal sealed class HtmlPane : Grid, IHtmlViewPrinting, IShownPage, IDisposabl
         LoadState();
     }
 
-    public void Show()
+    public override void Show()
     {
         _shown = true;
         if (_recovery.Shown()) LoadState();
     }
 
-    public void Hide()
+    public override void Hide()
     {
         if (_shown) _view?.Web?.FindInteraction?.DismissFindNavigator();
         _shown = false;
@@ -110,9 +110,9 @@ internal sealed class HtmlPane : Grid, IHtmlViewPrinting, IShownPage, IDisposabl
         };
     }
 
-    public void TakeKeyboard() => _view?.Web?.BecomeFirstResponder();
+    public override void TakeKeyboard() => _view?.Web?.BecomeFirstResponder();
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (_disposed) return;
         _disposed = true;

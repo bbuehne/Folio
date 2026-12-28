@@ -11,6 +11,17 @@ import { defineConfig, type Plugin } from 'vite';
 const PDFJS = resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
 
 /**
+ * For a WKWebView (ADR 0894): the page goes next to the other WebKit pages, with pdf.js's legacy build. The modern one calls functions
+ * (Map.getOrInsertComputed, Math.sumPrecise, Promise.try) that the WebKit of a supported macOS may lack; the legacy one brings them along.
+ */
+const WEBKIT = process.env.FOLIO_WEB_HOST === 'webkit';
+const LEGACY = [
+  { find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' },
+  { find: /^pdfjs-dist\/build\//, replacement: 'pdfjs-dist/legacy/build/' },
+  { find: /^pdfjs-dist\/web\/pdf_viewer\.mjs$/, replacement: 'pdfjs-dist/legacy/web/pdf_viewer.mjs' },
+];
+
+/**
  * pdf.js's WebAssembly image decoders (JPEG 2000, JBIG2/CCITT, ICC colour) with their JS fallbacks and licenses, served at
  * pdfjs/wasm/ (the page passes that as `wasmUrl`). Not shipped: quickjs-eval (PDF scripting, never enabled), the standard fonts
  * (Liberation is GPL-2.0 with a font exception, outside the license allowlist; system fonts stand in, and Tectonic embeds every
@@ -41,6 +52,10 @@ function pdfjsAssets(): Plugin {
 
       // Apache-2.0: the license travels with the minified copy.
       this.emitFile({ type: 'asset', fileName: 'licenses/pdfjs-dist/LICENSE.txt', source: readFileSync(resolve(PDFJS, 'LICENSE'), 'utf8') });
+      if (WEBKIT) {
+        // MIT: the legacy build has core-js 3.51.0 inside, without its license text.
+        this.emitFile({ type: 'asset', fileName: 'licenses/core-js/LICENSE.txt', source: readFileSync(resolve(import.meta.dirname, 'licenses/core-js.txt'), 'utf8') });
+      }
     },
   };
 }
@@ -72,9 +87,10 @@ function pdfviewClosure(): Plugin {
 
 export default defineConfig({
   base: './',
+  resolve: { alias: WEBKIT ? LEGACY : [] },
   plugins: [pdfjsAssets(), pdfviewClosure()],
   build: {
-    outDir: 'dist/pdfview',
+    outDir: WEBKIT ? 'dist-webkit/pdfview' : 'dist/pdfview',
     emptyOutDir: true,
     // pdf.js and its worker are read from the app folder through the host, never downloaded.
     chunkSizeWarningLimit: 2048,

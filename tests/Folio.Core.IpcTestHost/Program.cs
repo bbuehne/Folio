@@ -21,6 +21,11 @@ using Folio.Core.Paths;
 //   run-child       runs this program as "linger-tree" through ExternalProcessRunner and passes its lines on
 //   linger-tree     prints "PID <id>", starts "linger" and waits
 //   linger          prints "PID <id>" and waits
+//   run-two         as run-child, and once that runs also starts "linger-other", which has nothing to do with the runner
+//   linger-other    prints "OTHER <id>" and waits
+//   leave           starts "linger", prints its line and ends without it
+//   tell <args>     prints "ARG <text>" for each argument, "INPUT <n>" (characters read until the end of input), and "ERR" on
+//                   standard error, and exits with 7
 // The waiting ones end by themselves after a minute, so a failing test leaves nothing behind.
 
 if (args is ["run-child"])
@@ -32,9 +37,50 @@ if (args is ["run-child"])
     return ExitCodes.Success;
 }
 
-if (args is ["linger-tree"] or ["linger"])
+if (args is ["run-two"])
 {
-    Console.Out.WriteLine($"PID {Environment.ProcessId}");
+    Process? other = null;
+    await ExternalProcessRunner.Instance.RunAsync(
+        new ExternalProcessStart(Environment.ProcessPath!, ["linger-tree"], AppContext.BaseDirectory, new Dictionary<string, string>()),
+        (line, _) =>
+        {
+            Console.Out.WriteLine(line);
+            other ??= Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["linger-other"]) { UseShellExecute = false });
+        },
+        CancellationToken.None);
+    other?.Dispose();
+    return ExitCodes.Success;
+}
+
+if (args is ["leave"])
+{
+    var info = new ProcessStartInfo(Environment.ProcessPath!, ["linger"])
+    {
+        UseShellExecute = false,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    using Process left = Process.Start(info)!;
+    Console.Out.WriteLine(await left.StandardOutput.ReadLineAsync());
+    return ExitCodes.Success;
+}
+
+if (args is ["tell", .. string[] told])
+{
+    foreach (string text in told)
+    {
+        Console.Out.WriteLine($"ARG {text}");
+    }
+
+    Console.Out.WriteLine($"INPUT {(await Console.In.ReadToEndAsync()).Length}");
+    Console.Error.WriteLine("ERR");
+    return 7;
+}
+
+if (args is ["linger-tree"] or ["linger"] or ["linger-other"])
+{
+    Console.Out.WriteLine($"{(args[0] == "linger-other" ? "OTHER" : "PID")} {Environment.ProcessId}");
     if (args[0] == "linger-tree")
     {
         using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["linger"]) { UseShellExecute = false });

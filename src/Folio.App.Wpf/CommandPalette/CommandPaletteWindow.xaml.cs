@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Folio.App.Wpf.WebHost;
 using Folio.ViewModels.Commands;
 using Microsoft.Extensions.Logging;
 
@@ -35,6 +36,9 @@ public partial class CommandPaletteWindow : Window
     }
 
     internal CommandPaletteViewModel Model { get; }
+
+    /// <summary>Text typed behind Ctrl+Shift+P before this window had the keyboard (ADR 0886).</summary>
+    internal void TypeAhead(string text) => HeldTyping.Put(QueryBox, text);
 
     protected override void OnClosed(EventArgs e)
     {

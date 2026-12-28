@@ -37,13 +37,16 @@ public sealed class EditorHostContext
     private bool _customCssEnabled;
     private string _customCss = string.Empty;
     private IReadOnlyList<ForwardedShortcut> _shortcuts;
+    private readonly bool _holdTyping;
 
     /// <param name="theme">The theme in effect now.</param>
     /// <param name="settings">The settings in effect now.</param>
     /// <param name="commands">Command table; every command with a shortcut is forwarded by the page (ADR 0025, 0123), and changes are followed (ADR 0866).</param>
     /// <param name="locale">BCP 47 tag; null uses the current UI culture.</param>
     /// <param name="clipboard">The clipboard the host reads for paste-image (ADR 0244); null answers every paste-image request with an error.</param>
-    public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null, IClipboard? clipboard = null)
+    /// <param name="holdTyping">The shell takes what is typed behind a command that takes the keyboard elsewhere
+    /// (<see cref="BridgeSession.TypedAhead"/>, ADR 0886). A shell that does not must leave it off: the page would hold text nobody takes.</param>
+    public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null, IClipboard? clipboard = null, bool holdTyping = false)
     {
         ArgumentNullException.ThrowIfNull(theme);
         ArgumentNullException.ThrowIfNull(settings);
@@ -55,7 +58,8 @@ public sealed class EditorHostContext
         _allowRemoteContent = settings.Markdown.AllowRemoteContent;
         _html = new HtmlViewSettings(settings.Html.ScriptsEnabledByDefault, settings.Html.AllowRemoteContent);
         _customCssEnabled = settings.Markdown.CustomCss;
-        _shortcuts = EditorShortcuts.FromCommands(commands.Commands);
+        _holdTyping = holdTyping;
+        _shortcuts = EditorShortcuts.FromCommands(commands.Commands, holdTyping);
         commands.ShortcutsChanged += (_, _) => UpdateShortcuts(commands); // both live as long as the app
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
         Clipboard = clipboard;
@@ -86,7 +90,7 @@ public sealed class EditorHostContext
 
     private void UpdateShortcuts(ICommandRegistry commands)
     {
-        IReadOnlyList<ForwardedShortcut> next = EditorShortcuts.FromCommands(commands.Commands);
+        IReadOnlyList<ForwardedShortcut> next = EditorShortcuts.FromCommands(commands.Commands, _holdTyping);
         if (!next.SequenceEqual(ForwardedShortcuts))
         {
             Volatile.Write(ref _shortcuts, next);
@@ -101,6 +105,9 @@ public sealed class EditorHostContext
         !string.IsNullOrEmpty(commandId)
         && (commandId is CommandIds.MarkdownCopyRichText or CommandIds.EditAddComment || ForwardedShortcuts.Any(s => s.CommandId == commandId))
         && (args is null || args.Keys.All(key => key == FocusRegions.FromArgument));
+
+    /// <summary>Whether text typed behind <paramref name="commandId"/> may come from the page: only what this host asked it to hold (ADR 0886).</summary>
+    public bool HoldsTypingBehind(string commandId) => _holdTyping && EditorShortcuts.TakesKeyboard(commandId);
 
     public string Locale { get; }
 
@@ -369,6 +376,13 @@ public static class EditorShortcuts
         [CommandIds.ViewZoomReset] = ["Ctrl+Digit0", "Ctrl+Numpad0"],
     };
 
+    /// <summary>
+    /// The commands that always give another tab or window the keyboard, at once (ADR 0886). Not Next Tab, Close and the like: with one tab,
+    /// or after a question to the user, the keyboard stays or goes elsewhere.
+    /// </summary>
+    internal static bool TakesKeyboard(string commandId) =>
+        commandId is CommandIds.FileNew or CommandIds.AppQuickOpen or CommandIds.AppCommandPalette;
+
     /// <summary>True while <paramref name="command"/> has the shortcut it ships with; only then do its other zoom keys work too (ADR 0866).</summary>
     public static bool HasDefaultShortcut(FolioCommand command)
     {
@@ -382,7 +396,8 @@ public static class EditorShortcuts
     /// to the OS and are never intercepted by the page. When the user moved or removed the shortcut of a zoom command, the page's own zoom keys
     /// for it are listed without a command id, so the page leaves them to the editor (ADR 0866).
     /// </summary>
-    public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands)
+    /// <param name="holdTyping">Marks the commands that take the keyboard elsewhere, so the page holds what is typed behind them (ADR 0886).</param>
+    public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands, bool holdTyping = false)
     {
         ArgumentNullException.ThrowIfNull(commands);
         var result = new List<ForwardedShortcut>();
@@ -391,7 +406,7 @@ public static class EditorShortcuts
         {
             if (command.Shortcut is { } gesture && ToChord(gesture, command.Platform) is { } chord)
             {
-                result.Add(new ForwardedShortcut { Chord = chord, CommandId = command.Id });
+                result.Add(new ForwardedShortcut { Chord = chord, CommandId = command.Id, HoldTyping = holdTyping && TakesKeyboard(command.Id) ? true : null });
             }
 
             if (ZoomChords.TryGetValue(command.Id, out string[]? zoom) && !HasDefaultShortcut(command))

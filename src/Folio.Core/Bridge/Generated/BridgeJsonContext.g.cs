@@ -99,6 +99,7 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(RenderReportProblem))]
 [JsonSerializable(typeof(RenderReportResult))]
 [JsonSerializable(typeof(CommandInvokePayload))]
+[JsonSerializable(typeof(CommandTypedAheadPayload))]
 [JsonSerializable(typeof(LogWritePayload))]
 [JsonSerializable(typeof(ErrorReportPayload))]
 [JsonSerializable(typeof(TransferChunk))]

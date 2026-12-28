@@ -6,6 +6,7 @@
  * `command.invoke`; the page's own view zoom keys (Ctrl+=, Ctrl+-, Ctrl+0, SPEC 5.2) come next;
  * everything else reaches Monaco unchanged. The forwarded table wins over both, so the host can
  * take any key, including zoom; an entry without a command id gives a zoom key back to the editor (ADR 0866).
+ * What is typed behind a chord whose command takes the keyboard elsewhere goes to the host, not into this document (ADR 0886).
  */
 import type { ForwardedShortcut } from '../bridge/protocol';
 import { hasCtrl, hasWin, isMac } from '../platform';
@@ -60,6 +61,36 @@ export function buildShortcutTable(shortcuts: readonly ForwardedShortcut[]): Map
   }
 
   return table;
+}
+
+/** The chords behind which typing is held (ADR 0886). */
+export function buildHoldingChords(shortcuts: readonly ForwardedShortcut[]): Set<string> {
+  return new Set(shortcuts.filter((s) => s.holdTyping === true).map((s) => normalizeChord(s.chord)).filter((c) => c !== undefined));
+}
+
+/** Typing is held at most this long behind its shortcut, in case the command did not take the keyboard after all. */
+export const HOLD_TYPING_MS = 1000;
+
+/**
+ * What a key press types: a character, or the control character of Enter, Tab and Backspace. The empty string for a key that types nothing
+ * but must not reach the document either (a dead key, Delete). Undefined for every other key.
+ */
+export function typedBy(e: KeyboardEvent): string | undefined {
+  // AltGr reports Ctrl and Alt, and types.
+  if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph')) return undefined;
+  switch (e.key) {
+    case 'Enter':
+      return '\n';
+    case 'Tab':
+      return e.shiftKey ? undefined : '\t';
+    case 'Backspace':
+      return '\b';
+    case 'Delete':
+    case 'Dead':
+      return '';
+    default:
+      return /^.$/u.test(e.key) ? e.key : undefined;
+  }
 }
 
 export type ZoomKey = 'in' | 'out' | 'reset';
@@ -124,6 +155,8 @@ export function sameZoom(a: number, b: number): boolean {
 export interface KeyboardRouterOptions {
   /** Called for a forwarded chord. */
   onCommand: (commandId: string) => void;
+  /** Called for each key typed behind a forwarded chord whose command takes the keyboard away (ADR 0886). */
+  onTypedAhead: (commandId: string, text: string) => void;
   /** Called for a zoom key or Ctrl+wheel. */
   onZoom: (key: ZoomKey) => void;
   /** Whose keyboard it is; this computer's by default. */
@@ -136,9 +169,21 @@ export interface KeyboardRouterOptions {
  */
 export function installKeyboardRouter(target: Window, options: KeyboardRouterOptions): { setShortcuts(shortcuts: readonly ForwardedShortcut[]): void; dispose(): void } {
   let table = new Map<string, string>();
+  let holding = new Set<string>();
+  // The command that is taking the keyboard away, until the page has lost it.
+  let held: { commandId: string; until: number } | undefined;
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing) return;
+    if (held !== undefined && performance.now() >= held.until) held = undefined;
+    const typed = held === undefined ? undefined : typedBy(e);
+    if (held !== undefined && typed !== undefined) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (typed !== '') options.onTypedAhead(held.commandId, typed);
+      return;
+    }
+
     const chord = chordOf(e, options.mac);
     if (chord === undefined) return;
     const commandId = table.get(chord);
@@ -146,6 +191,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     if (commandId !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (holding.has(chord)) held = { commandId, until: performance.now() + HOLD_TYPING_MS };
       options.onCommand(commandId);
       return;
     }
@@ -158,6 +204,10 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     }
   };
 
+  const onBlur = (): void => {
+    held = undefined;
+  };
+
   const onWheel = (e: WheelEvent): void => {
     if (!e.ctrlKey || e.deltaY === 0) return;
     // Also stops the browser's page zoom.
@@ -167,13 +217,16 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
   };
 
   target.addEventListener('keydown', onKeyDown, { capture: true });
+  target.addEventListener('blur', onBlur);
   target.addEventListener('wheel', onWheel, { capture: true, passive: false });
   return {
     setShortcuts(shortcuts) {
       table = buildShortcutTable(shortcuts);
+      holding = buildHoldingChords(shortcuts);
     },
     dispose() {
       target.removeEventListener('keydown', onKeyDown, { capture: true });
+      target.removeEventListener('blur', onBlur);
       target.removeEventListener('wheel', onWheel, { capture: true });
     },
   };

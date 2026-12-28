@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-11",
+  "kind": "event",
+  "type": "command.typedAhead",
+  "payload": { "commandId": "file.new", "text": "a" }
+}

@@ -623,6 +623,9 @@ const keyboard = installKeyboardRouter(window, {
     const args = forwardedArgs(commandId, regionTargets, document.activeElement);
     emit('command.invoke', args === undefined ? { commandId } : { commandId, args });
   },
+  onTypedAhead: (commandId, text) => {
+    emit('command.typedAhead', { commandId, text });
+  },
   onZoom: (key) => {
     session.zoomBy(key);
   },

@@ -53,6 +53,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'theme.customCss': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'command.typedAhead': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'clipboard.pasteImage': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'editor.action': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'editor.edit': { kind: 'request', direction: 'hostToPage', milestone: 'M9', timeoutMs: 10000 },

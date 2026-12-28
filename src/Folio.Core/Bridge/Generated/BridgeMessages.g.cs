@@ -134,6 +134,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommandInvokePayload> CommandInvoke { get; } = new(
         "command.invoke", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommandInvokePayload);
 
+    /// <summary><c>command.typedAhead</c>: event, pageToHost, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommandTypedAheadPayload> CommandTypedAhead { get; } = new(
+        "command.typedAhead", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommandTypedAheadPayload);
+
     /// <summary><c>clipboard.pasteImage</c>: request, pageToHost, M2.</summary>
     public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ClipboardPasteImagePayload, global::Folio.Core.Bridge.Protocol.ClipboardPasteImageResult> ClipboardPasteImage { get; } = new(
         "clipboard.pasteImage", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(30000),
@@ -274,6 +278,7 @@ public static class BridgeMessages
         ThemeCustomCss,
         SettingsChanged,
         CommandInvoke,
+        CommandTypedAhead,
         ClipboardPasteImage,
         EditorAction,
         EditorEdit,

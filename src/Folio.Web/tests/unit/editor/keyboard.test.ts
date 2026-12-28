@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { buildShortcutTable, chordOf, clampZoom, installKeyboardRouter, normalizeChord, sameZoom, stepZoom, ZOOM_STEPS, zoomKeyOf, type ZoomKey } from '../../../src/editor/keyboard';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildShortcutTable, chordOf, clampZoom, HOLD_TYPING_MS, installKeyboardRouter, normalizeChord, sameZoom, stepZoom, ZOOM_STEPS, zoomKeyOf, type ZoomKey } from '../../../src/editor/keyboard';
 
 const key = (code: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({
   code,
@@ -99,14 +99,15 @@ describe('installKeyboardRouter', () => {
     dispose = undefined;
   });
 
-  function install(mac = false): { commands: string[]; zooms: ZoomKey[]; setShortcuts: (s: { chord: string; commandId: string }[]) => void } {
+  function install(mac = false): { commands: string[]; ahead: string[]; zooms: ZoomKey[]; setShortcuts: (s: { chord: string; commandId: string; holdTyping?: boolean }[]) => void } {
     const commands: string[] = [];
+    const ahead: string[] = [];
     const zooms: ZoomKey[] = [];
-    const router = installKeyboardRouter(window, { onCommand: (c) => commands.push(c), onZoom: (z) => zooms.push(z), mac });
+    const router = installKeyboardRouter(window, { onCommand: (c) => commands.push(c), onTypedAhead: (c, text) => ahead.push(`${c} ${text}`), onZoom: (z) => zooms.push(z), mac });
     dispose = () => {
       router.dispose();
     };
-    return { commands, zooms, setShortcuts: (s) => {
+    return { commands, ahead, zooms, setShortcuts: (s) => {
         router.setShortcuts(s);
       },
     };
@@ -141,6 +142,74 @@ describe('installKeyboardRouter', () => {
     expect(commands).toEqual(['view.cycle']);
     expect(event.defaultPrevented).toBe(true);
     expect(reachedTarget).toBe(false);
+  });
+
+  describe('typing behind a command that takes the keyboard away (ADR 0886)', () => {
+    const table = [
+      { chord: 'Ctrl+KeyN', commandId: 'file.new', holdTyping: true },
+      { chord: 'Ctrl+KeyS', commandId: 'file.save' },
+    ];
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('goes to the host key by key, and not into the document', () => {
+      const { ahead, setShortcuts } = install();
+      setShortcuts(table);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      const { event, reachedTarget } = press('KeyA', { key: 'a' });
+      expect(event.defaultPrevented).toBe(true);
+      expect(reachedTarget).toBe(false);
+      press('KeyB', { key: 'B', shiftKey: true });
+      press('', { key: 'c' }); // an on-screen keyboard names no physical key
+      press('Enter', { key: 'Enter' });
+      press('Tab', { key: 'Tab' });
+      press('Backspace', { key: 'Backspace' });
+      expect(ahead).toEqual(['file.new a', 'file.new B', 'file.new c', 'file.new \n', 'file.new \t', 'file.new \b']);
+    });
+
+    it('takes AltGr characters, and keeps dead keys and Delete from the document', () => {
+      const { ahead, setShortcuts } = install();
+      setShortcuts(table);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      press('KeyQ', { key: '@', ctrlKey: true, altKey: true, modifierAltGraph: true });
+      expect(press('BracketRight', { key: 'Dead' }).reachedTarget).toBe(false);
+      expect(press('Delete', { key: 'Delete' }).reachedTarget).toBe(false);
+      expect(ahead).toEqual(['file.new @']);
+    });
+
+    it('leaves other shortcuts and keys that type nothing alone', () => {
+      const { ahead, commands, setShortcuts } = install();
+      setShortcuts(table);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      press('KeyS', { ctrlKey: true, key: 's' });
+      expect(press('ArrowLeft', { key: 'ArrowLeft' }).reachedTarget).toBe(true);
+      expect(commands).toEqual(['file.new', 'file.save']);
+      expect(ahead).toEqual([]);
+    });
+
+    it('ends when the page loses the keyboard, or after a second', () => {
+      const { ahead, setShortcuts } = install();
+      setShortcuts(table);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      window.dispatchEvent(new FocusEvent('blur'));
+      expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
+
+      const now = vi.spyOn(performance, 'now').mockReturnValue(5000);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      now.mockReturnValue(5000 + HOLD_TYPING_MS);
+      expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
+      expect(ahead).toEqual([]);
+    });
+
+    it('does not start without the host asking for it', () => {
+      const { ahead, setShortcuts } = install();
+      setShortcuts([{ chord: 'Ctrl+KeyN', commandId: 'file.new' }]);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
+      expect(ahead).toEqual([]);
+    });
   });
 
   it('lets editing keys through to the editor', () => {

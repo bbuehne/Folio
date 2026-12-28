@@ -230,6 +230,73 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
     });
 
     /// <summary>
+    /// Between Enter in Go to File and the tab of the chosen file, the window keeps what is typed (ADR 0886): it goes into that file, whether
+    /// its page still opens, is open in another tab or was the active one all along, and nowhere when the file does not come.
+    /// </summary>
+    [Fact]
+    public Task Text_typed_behind_a_choice_in_Go_to_File_goes_into_that_file_only() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync(CreateService(CreateContext()));
+        DocumentTabViewModel a = await OpenAsync(shell, "a.md", "A");
+        a.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        TabEditor first = await RenderedAsync(shell, a);
+        await UntilAsync(() => first.EarlyKeys is null, "the first page to have the keyboard");
+        var panel = (Grid)first.View.Parent;
+        int Boxes() => panel.Children.OfType<EarlyKeysBox>().Count(b => b.IsVisible);
+
+        // The active file itself: its page takes the text.
+        shell.Host.WaitForFile(a.FilePath!);
+        Assert.Equal(1, Boxes());
+        Assert.Same(shell.Host.Keyboard.StandIn(), panel.Children.OfType<EarlyKeysBox>().Single());
+        shell.Host.Keyboard.StandIn()!.AppendText("in a ");
+        await shell.Host.EndWaitingAsync();
+        Assert.Equal("in a A", await PageTextAsync(first));
+        Assert.Equal(0, Boxes());
+
+        // A file that never comes: the text is not put into the document that is still shown.
+        shell.Host.WaitForFile(a.FilePath + ".missing");
+        shell.Host.Keyboard.StandIn()!.AppendText("nowhere");
+        await shell.Host.EndWaitingAsync();
+        Assert.Null(shell.Host.Keyboard.StandIn());
+        Assert.Equal("in a A", await PageTextAsync(first));
+
+        // A file that opens in raw view while the text waits.
+        DocumentTabViewModel b = await OpenAsync(shell, "b.md", "B");
+        b.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        TabEditor second = await RenderedAsync(shell, b);
+        await UntilAsync(() => second.EarlyKeys is null, "the second page to have the keyboard");
+        shell.Host.WaitForFile(a.FilePath!);
+        shell.Host.Keyboard.StandIn()!.AppendText("again ");
+        shell.Host.Model.ActiveTab = a;
+        await shell.Host.EndWaitingAsync();
+        Assert.Equal("again A", (await PageTextAsync(first)).Replace("in a ", "", StringComparison.Ordinal));
+        Assert.Equal("B", await PageTextAsync(second));
+        Assert.Equal(0, Boxes());
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    /// <summary>What the page held goes in front of the keys that reached the box first, and Backspace takes back held text only.</summary>
+    [Fact]
+    public Task Held_typing_goes_in_front_of_what_was_typed_in_the_box() => ui.RunAsync(() =>
+    {
+        var box = new TextBox { AcceptsReturn = true, Text = "lo", CaretIndex = 2 };
+        foreach (string key in new[] { "\b", "H", "x", "\b", "e", "l" }) HeldTyping.Put(box, key);
+        Assert.Equal("Hello", box.Text);
+        Assert.Equal(5, box.CaretIndex);
+
+        box.Clear();
+        HeldTyping.Reset(box);
+        box.Text = "2";
+        HeldTyping.Put(box, "1\n");
+        Assert.Equal("1\n2", box.Text);
+
+        var query = new TextBox();
+        foreach (string key in new[] { "a", "\n", "\t", "b" }) HeldTyping.Put(query, key);
+        Assert.Equal("ab", query.Text);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
     /// Measurement through the shell's own path (view model open, <see cref="WindowEditorHost"/>, session render-complete),
     /// with and without the spare. Written to the test output only: timing depends on the machine.
     /// </summary>

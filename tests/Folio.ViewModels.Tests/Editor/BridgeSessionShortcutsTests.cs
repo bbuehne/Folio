@@ -43,12 +43,12 @@ public sealed class BridgeSessionShortcutsTests : IAsyncDisposable
         _ui.Dispose();
     }
 
-    private async Task<HelloResult> StartAsync(bool spare = false)
+    private async Task<HelloResult> StartAsync(bool spare = false, bool holdTyping = false)
     {
         await _ui.RunAsync(() =>
         {
             var tab = new DocumentTabViewModel(TextDocument.Create("# hi\n", DocumentEncoding.Utf8, LineEnding.Lf), new FakeDialogs(), untitledNumber: 1);
-            _context = new EditorHostContext(new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
+            _context = new EditorHostContext(new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US", holdTyping: holdTyping);
             _session = new BridgeSession(tab, _context, _commands, new FakeDialogs(), _ui, NullLogger.Instance, new BridgeSessionOptions());
             if (spare)
             {
@@ -62,6 +62,36 @@ public sealed class BridgeSessionShortcutsTests : IAsyncDisposable
             return Task.CompletedTask;
         });
         return await _page.ConnectAsync();
+    }
+
+    [Fact]
+    public async Task Typing_behind_a_command_that_takes_the_keyboard_reaches_the_shell_in_order_and_after_the_command()
+    {
+        _commands.Register(new FolioCommand(CommandIds.FileNew, "New", "Test", "Ctrl+N", (_, _) =>
+        {
+            _executed.Add(CommandIds.FileNew);
+            return Task.CompletedTask;
+        }));
+        HelloResult hello = await StartAsync(holdTyping: true);
+        Assert.Equal(["Ctrl+KeyN"], hello.ForwardedShortcuts.Where(s => s.HoldTyping == true).Select(s => s.Chord));
+        _session!.TypedAhead += (_, e) => _executed.Add($"{e.CommandId} '{e.Text}'");
+
+        await InvokeAsync(CommandIds.FileNew);
+        foreach ((string id, string text) in new[] { (CommandIds.FileNew, "a"), ("file.save", "x"), (CommandIds.FileNew, "too long"), (CommandIds.FileNew, ""), (CommandIds.FileNew, "b") })
+        {
+            await _page.SendEventAsync(BridgeMessages.CommandTypedAhead, new CommandTypedAheadPayload { CommandId = id, Text = text });
+        }
+
+        await InvokeAsync("file.save");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _executed.Contains("file.save"), "the last command"));
+        Assert.Equal([CommandIds.FileNew, "file.new 'a'", "file.new 'b'", "file.save"], _executed);
+    }
+
+    [Fact]
+    public async Task A_shell_that_does_not_take_early_typing_leaves_it_to_the_page()
+    {
+        HelloResult hello = await StartAsync();
+        Assert.All(hello.ForwardedShortcuts, s => Assert.Null(s.HoldTyping));
     }
 
     private Task ApplyAsync(params (string Id, string Value)[] items) => _ui.RunAsync(() =>

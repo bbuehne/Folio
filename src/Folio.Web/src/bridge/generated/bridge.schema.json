@@ -397,6 +397,10 @@
         },
         "commandId": {
           "type": "string"
+        },
+        "holdTyping": {
+          "type": "boolean",
+          "description": "The command takes the keyboard to another page or window, and the host puts there what is typed behind it: `command.typedAhead` (ADR 0886)."
         }
       },
       "required": [
@@ -2196,6 +2200,24 @@
       ],
       "description": "`command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus."
     },
+    "CommandTypedAheadPayload": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "description": "The command it was typed behind."
+        },
+        "text": {
+          "type": "string",
+          "description": "One key: a character, a line feed for Enter, a tab, or U+0008 for Backspace."
+        }
+      },
+      "required": [
+        "commandId",
+        "text"
+      ],
+      "description": "`command.typedAhead` (W->H event, M9, ADR 0886): typed behind a `holdTyping` shortcut while the page still had the keyboard. It belongs where the command goes, so the page did not enter it."
+    },
     "LogLevel": {
       "type": "string",
       "enum": [
@@ -3089,6 +3111,32 @@
             "payload"
           ]
         },
+        "command.typedAhead": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/CommandTypedAheadPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "clipboard.pasteImage": {
           "type": "object",
           "properties": {
@@ -3850,6 +3898,7 @@
         "theme.customCss",
         "settings.changed",
         "command.invoke",
+        "command.typedAhead",
         "clipboard.pasteImage",
         "editor.action",
         "editor.edit",

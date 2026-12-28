@@ -56,6 +56,7 @@ internal sealed class EarlyKeysBox : TextBox
             string text = Text;
             if (text.Length == 0) return;
             Clear();
+            HeldTyping.Reset(this);
             await session.TypeAsync(text, cancellationToken).ConfigureAwait(true);
         }
     }

@@ -214,6 +214,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.ViewUserActive, p => Post(() => OnViewUserActive(p)));
         endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
+        endpoint.OnEvent(BridgeMessages.CommandTypedAhead, p => Post(() => OnTypedAhead(p))); // behind the command, in the order pressed
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
         endpoint.HandleRequest(BridgeMessages.ClipboardPasteImage, PasteImageAsync);
@@ -1057,6 +1058,23 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         SignalRender();
+    }
+
+    /// <summary>
+    /// Raised on the UI thread for each key typed behind a command that takes the keyboard elsewhere, while the page still had it (ADR 0886).
+    /// The page did not enter it: the shell puts it where the command went. Only with a context that holds typing.
+    /// </summary>
+    public event EventHandler<TypedAheadEventArgs>? TypedAhead;
+
+    private void OnTypedAhead(CommandTypedAheadPayload payload)
+    {
+        // One key: a character is at most a surrogate pair.
+        if (_disposed || payload.Text.Length is 0 or > 2 || !_context.HoldsTypingBehind(payload.CommandId))
+        {
+            return;
+        }
+
+        TypedAhead?.Invoke(this, new TypedAheadEventArgs(payload.CommandId, payload.Text));
     }
 
     private async Task InvokeCommandAsync(CommandInvokePayload payload)

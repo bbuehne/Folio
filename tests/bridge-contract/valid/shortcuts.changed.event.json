@@ -6,6 +6,7 @@
   "payload": {
     "forwardedShortcuts": [
       { "chord": "Ctrl+Alt+KeyK", "commandId": "file.save" },
+      { "chord": "Ctrl+KeyN", "commandId": "file.new", "holdTyping": true },
       { "chord": "Ctrl+Digit0", "commandId": "" }
     ]
   }

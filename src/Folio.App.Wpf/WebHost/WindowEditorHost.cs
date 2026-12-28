@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Folio.App.Wpf.Controls;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Editor;
 using Folio.ViewModels.Focus;
 using Folio.ViewModels.Layout;
 using Folio.ViewModels.Search;
@@ -33,6 +34,8 @@ internal sealed class WindowEditorHost : IDisposable
     private DocumentTabViewModel? _shown;
     private TabEditor? _keyboardWhenOpen;
     private readonly HashSet<TabEditor> _handingOver = [];
+    private EarlyKeysBox? _waiting;
+    private string? _waitingPath;
     private bool _disposed;
 
     public WindowEditorHost(Window window, WindowViewModel model, EditorHostService service)
@@ -41,7 +44,7 @@ internal sealed class WindowEditorHost : IDisposable
         _model = model;
         _service = service;
         Keyboard = new EditorKeyboard(window, () => ActiveView);
-        Keyboard.StandIn = () => _model.ActiveTab is { } active ? _editors.FirstOrDefault(e => e.Tab == active && !e.IsReleased)?.KeyboardStandIn : null;
+        Keyboard.StandIn = () => _waiting ?? (_model.ActiveTab is { } active ? _editors.FirstOrDefault(e => e.Tab == active && !e.IsReleased)?.KeyboardStandIn : null);
         Keyboard.CommandRequested += OnPageKeyCommand;
         Hosts.AddOrUpdate(window, this);
         model.PropertyChanged += OnModelPropertyChanged;
@@ -136,6 +139,7 @@ internal sealed class WindowEditorHost : IDisposable
         editor.LayoutChanged += OnEditorLayoutChanged;
         editor.View.PageGotFocus += OnEditorPageGotFocus;
         editor.Session.DocumentOpened += OnEditorDocumentOpened;
+        editor.Session.TypedAhead += OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Add(keys);
         if (ReferenceEquals(editor.View, _spare))
         {
@@ -177,6 +181,7 @@ internal sealed class WindowEditorHost : IDisposable
         editor.LayoutChanged -= OnEditorLayoutChanged;
         editor.View.PageGotFocus -= OnEditorPageGotFocus;
         editor.Session.DocumentOpened -= OnEditorDocumentOpened;
+        editor.Session.TypedAhead -= OnEditorTypedAhead;
         if (editor.EarlyKeys is { } keys) _panel?.Children.Remove(keys);
         if (_keyboardWhenOpen == editor) _keyboardWhenOpen = null;
         _panel?.Children.Remove(editor.View);
@@ -307,7 +312,9 @@ internal sealed class WindowEditorHost : IDisposable
                 keys.Visibility = editor.Session.OpenFailure is null ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            EarlyKeysBox? waited = IsWaitingFor(active) ? GiveWaitingTextTo(editor) : null;
             if (keyboardFollows && Keyboard.MoveToActivePage()) _keyboardWhenOpen = editor;
+            if (waited is not null) _panel.Children.Remove(waited); // last, as in EndHandOver
         }
         else
         {
@@ -357,6 +364,85 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         if (keys?.Parent is Panel parent) parent.Children.Remove(keys); // last: a focused element that goes hands its focus to WPF
+    }
+
+    // ---- Typing behind a command that takes the keyboard elsewhere (ADR 0886) ---------------------------------------
+
+    /// <summary>A key pressed behind New File, Go to File or the command palette while the page of the tab left still had the keyboard.</summary>
+    private void OnEditorTypedAhead(object? sender, TypedAheadEventArgs e)
+    {
+        switch (e.CommandId)
+        {
+            case CommandIds.AppQuickOpen:
+                _window.OwnedWindows.OfType<QuickOpen.QuickOpenWindow>().FirstOrDefault(w => w.IsVisible)?.TypeAhead(e.Text);
+                break;
+            case CommandIds.AppCommandPalette:
+                _window.OwnedWindows.OfType<CommandPalette.CommandPaletteWindow>().FirstOrDefault(w => w.IsVisible)?.TypeAhead(e.Text);
+                break;
+            default:
+                // Never back into the tab it was typed in: the user had asked for another one.
+                if (_editors.FirstOrDefault(ed => ed.Tab == _model.ActiveTab && !ed.IsReleased) is { } editor && !ReferenceEquals(editor.Session, sender))
+                {
+                    EnterAhead(editor, e.Text);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Enters <paramref name="text"/> in a tab that was just shown: in front of what its box has, or in its page when that has taken over.</summary>
+    private static void EnterAhead(TabEditor editor, string text)
+    {
+        if (editor.Tab.ViewMode == Folio.ViewModels.Documents.ViewMode.Rendered) return; // nobody types in the rendered view
+        if (editor.EarlyKeys is { } keys) HeldTyping.Put(keys, text);
+        else if (text != "\b") _ = editor.Session.TypeAsync(text, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// A file was chosen in Go to File: until its tab is shown, what is typed goes into a box of the window and not into the document
+    /// the user is leaving. <see cref="EndWaitingAsync"/> ends it in any case.
+    /// </summary>
+    public void WaitForFile(string path)
+    {
+        if (_disposed || _panel is null || _waiting is not null) return;
+        _waitingPath = path;
+        _waiting = new EarlyKeysBox { Visibility = Visibility.Visible };
+        _panel.Children.Add(_waiting);
+        _panel.UpdateLayout(); // so that it can take the keyboard at once
+    }
+
+    /// <summary>The file was opened, or could not be. Text for a file that is not shown here is dropped: it was meant for no other document.</summary>
+    public async Task EndWaitingAsync()
+    {
+        if (_waiting is not { } box) return;
+        if (_model.ActiveTab is { } active && IsWaitingFor(active) && active.ViewMode != Folio.ViewModels.Documents.ViewMode.Rendered
+            && _editors.FirstOrDefault(e => e.Tab == active && !e.IsReleased) is { } editor)
+        {
+            // Its page was open already: it takes the text, then the keyboard. A page still opening has a box of its own.
+            if (editor.EarlyKeys is not null) EnterAhead(editor, box.Text);
+            else await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
+        }
+
+        if (!ReferenceEquals(_waiting, box)) return;
+        bool hadKeyboard = box.IsKeyboardFocused;
+        _waiting = null;
+        if (hadKeyboard) Keyboard.MoveToActivePage();
+        (box.Parent as Panel)?.Children.Remove(box);
+    }
+
+    private bool IsWaitingFor(DocumentTabViewModel tab) =>
+        _waiting is not null && string.Equals(tab.FilePath, _waitingPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The tab of the chosen file is shown now. Its own box goes on with the text. Returns the window's box, to be removed once the
+    /// keyboard has moved, or null when the page is already open: then <see cref="EndWaitingAsync"/> hands the text over.
+    /// </summary>
+    private EarlyKeysBox? GiveWaitingTextTo(TabEditor editor)
+    {
+        if (_waiting is not { } box || (editor.EarlyKeys is null && editor.Tab.ViewMode != Folio.ViewModels.Documents.ViewMode.Rendered)) return null;
+        if (box.Text.Length > 0) EnterAhead(editor, box.Text);
+        _waiting = null;
+        return box;
     }
 
     // ---- The isolated HTML view beside the editor (SPEC 5.6, ADR 0406) ----------------------------------------------

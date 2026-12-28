@@ -326,7 +326,7 @@ internal sealed class PrimaryShell
         using var servedFilesLifetime = new DisposeAtExit(servedFiles);
         // The one launcher of web links: the editor's preview links and the Inbox's address buttons (ADR 0232, 0844).
         var externalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links"));
-        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
+        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard, holdTyping: true)
         {
             ServedFiles = servedFiles,
             Latex = new Folio.ViewModels.Latex.LatexServices(latexEngine, latexBuilds),

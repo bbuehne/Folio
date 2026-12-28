@@ -32,6 +32,7 @@ import type {
   CommentsMarksPayload,
   ViewUserActivePayload,
   CommandInvokePayload,
+  CommandTypedAheadPayload,
   DocApplyEditsPayload,
   DocApplyEditsResult,
   DocChangedPayload,
@@ -79,6 +80,7 @@ export interface SessionEvents {
   'view.ready': ViewReadyPayload;
   'error.report': ErrorReportPayload;
   'command.invoke': CommandInvokePayload;
+  'command.typedAhead': CommandTypedAheadPayload;
   /** Sent by the live preview (folio-7aq.14), through the same emitter. */
   'render.completed': RenderCompletedPayload;
   /** Sent by the diff view (folio-e33.6), through the same emitter. */

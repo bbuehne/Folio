@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using Folio.App.Wpf.WebHost;
 using Folio.ViewModels.QuickOpen;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +35,9 @@ public partial class QuickOpenWindow : Window
     }
 
     internal QuickOpenViewModel Model { get; }
+
+    /// <summary>Text typed behind Ctrl+P before this window had the keyboard (ADR 0886).</summary>
+    internal void TypeAhead(string text) => HeldTyping.Put(QueryBox, text);
 
     protected override void OnClosed(EventArgs e)
     {
@@ -104,14 +108,23 @@ public partial class QuickOpenWindow : Window
     /// <summary>The view model closes the window (through <see cref="QuickOpenViewModel.CloseRequested"/>) before it opens the file.</summary>
     private async void OpenSelected()
     {
+        // Until the file is shown, the document window keeps what is typed out of the document the user is leaving (ADR 0886).
+        WindowEditorHost? host = IsActive && Model.SelectedItem is not null ? WindowEditorHost.Find(Owner) : null;
         try
         {
-            await Model.OpenSelectedAsync().ConfigureAwait(true);
+            if (host is not null) host.WaitForFile(Model.SelectedItem!.FullPath);
+            Task opening = Model.OpenSelectedAsync();
+            host?.Keyboard.RestorePageFocus(); // this window is closed by now, and its owner active
+            await opening.ConfigureAwait(true);
         }
         catch (Exception ex)
         {
             // OpenSelectedAsync reports open failures itself; anything else must not crash the process from async void.
             _log.LogError(ex, "Opening a file from Quick Open failed");
+        }
+        finally
+        {
+            if (host is not null) await host.EndWaitingAsync().ConfigureAwait(true);
         }
     }
 

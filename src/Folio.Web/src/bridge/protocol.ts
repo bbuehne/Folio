@@ -217,6 +217,8 @@ export type ChangeMarksMode = 'untilNextWrite' | 'untilCleared' | 'fade';
 export interface ForwardedShortcut {
   chord: string;
   commandId: string;
+  /** The command takes the keyboard to another page or window, and the host puts there what is typed behind it: `command.typedAhead` (ADR 0886). */
+  holdTyping?: boolean;
 }
 
 // ---- M1: handshake ---------------------------------------------------------------------------
@@ -1159,6 +1161,17 @@ export interface CommandInvokePayload {
   args?: Record<string, string>;
 }
 
+/**
+ * `command.typedAhead` (W->H event, M9, ADR 0886): typed behind a `holdTyping` shortcut while the page still had the keyboard. It
+ * belongs where the command goes, so the page did not enter it.
+ */
+export interface CommandTypedAheadPayload {
+  /** The command it was typed behind. */
+  commandId: string;
+  /** One key: a character, a line feed for Enter, a tab, or U+0008 for Backspace. */
+  text: string;
+}
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 /** `log.write` (W->H event, M1): written to the Folio log file. */
@@ -1376,6 +1389,12 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M1';
     payload: CommandInvokePayload;
+  };
+  'command.typedAhead': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: CommandTypedAheadPayload;
   };
   'clipboard.pasteImage': {
     kind: 'request';

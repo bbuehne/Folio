@@ -20,6 +20,7 @@ public static class MauiProgram
                 handlers.AddHandler<SearchField, SearchFieldHandler>();
                 handlers.AddHandler<SearchList, SearchListHandler>();
                 handlers.AddHandler<HistoryList, HistoryListHandler>();
+                handlers.AddHandler<CommentList, CommentListHandler>();
                 handlers.AddHandler<LinkList, LinkListHandler>();
                 handlers.AddHandler<ShortcutList, ShortcutListHandler>();
             });

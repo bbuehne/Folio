@@ -12,17 +12,18 @@ namespace Folio.App.Maui.Services;
 /// </summary>
 internal sealed class MacTextInputEditing : ITextInputEditing, IDisposable
 {
-    private readonly NSObject _began;
-    private WeakReference<UITextField>? _last;
+    private readonly NSObject[] _began;
+    private WeakReference<UIView>? _last;
 
-    public MacTextInputEditing() => _began = UITextField.Notifications.ObserveTextDidBeginEditing((_, e) =>
-    {
-        if (e.Notification.Object is UITextField field) _last = new WeakReference<UITextField>(field);
-    });
+    public MacTextInputEditing() => _began =
+    [
+        UITextField.Notifications.ObserveTextDidBeginEditing((_, e) => Remember(e.Notification.Object)),
+        UITextView.Notifications.ObserveTextDidBeginEditing((_, e) => Remember(e.Notification.Object)), // a box of several lines, as for a comment
+    ];
 
     public bool HasFocusedTextInput => Current is not null;
 
-    private UITextField? Current => _last?.TryGetTarget(out UITextField? box) == true && box.IsFirstResponder ? box : null;
+    private UIView? Current => _last?.TryGetTarget(out UIView? box) == true && box.IsFirstResponder ? box : null;
 
     public bool CanExecute(EditCommand command) => Current is { } box && command switch
     {
@@ -39,7 +40,15 @@ internal sealed class MacTextInputEditing : ITextInputEditing, IDisposable
         else UIApplication.SharedApplication.SendAction(ActionOf(command), box, null, null);
     }
 
-    public void Dispose() => _began.Dispose();
+    public void Dispose()
+    {
+        foreach (NSObject observer in _began) observer.Dispose();
+    }
+
+    private void Remember(NSObject? box)
+    {
+        if (box is UIView view) _last = new WeakReference<UIView>(view);
+    }
 
     private static Selector ActionOf(EditCommand command) => new(command switch
     {

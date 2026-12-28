@@ -5,7 +5,7 @@ using Folio.ViewModels.Layout;
 namespace Folio.App.Maui.Views;
 
 /// <summary>
-/// The Problems panel of the window (ADR 0899), and how wide the panels beside the document are: <see cref="SidePanelLayoutPlanner"/>
+/// The Comments and Problems panels of the window (ADR 0899, 0900), and how wide the panels beside the document are: <see cref="SidePanelLayoutPlanner"/>
 /// decides, as on Windows (ADR 0859).
 /// </summary>
 internal sealed partial class FolioWindowPage
@@ -14,9 +14,11 @@ internal sealed partial class FolioWindowPage
     private const double SearchWidth = 340;
     private const double SearchMinWidth = 260; // the three search options in one line
     private const double HistoryWidth = 300;
+    private const double CommentsWidth = 320;
     private const double ProblemsWidth = 340;
 
     private readonly SidePanelOpenOrder _panelOrder = new();
+    private CommentsPanel? _comments;
     private ProblemsPanel? _problems;
     private bool _tabSwitched;
     private bool _fitting;
@@ -28,7 +30,7 @@ internal sealed partial class FolioWindowPage
         if (shown)
         {
             _problems = new ProblemsPanel(_window!.Problems, OpenKeepingKeysAsync, () => _window!.IsProblemsPanelOpen = false, TookKeyboard, TakeKeyboard, _pages!.Dispatcher, _pages.Log);
-            _root.Add(_problems, 3, 0);
+            _root.Add(_problems, 4, 0);
             _root.SetRowSpan(_problems, 4);
         }
         else
@@ -49,6 +51,32 @@ internal sealed partial class FolioWindowPage
         _problems = null;
     }
 
+    /// <summary>The comments of the tab in front, while the user has the panel open.</summary>
+    private void DrawComments()
+    {
+        bool shown = _window is { IsCommentsPanelOpen: true };
+        if (shown == _comments is not null && (!shown || ReferenceEquals(_comments!.Model, _shown?.Comments))) return;
+        bool hadKeyboard = _comments?.HasKeyboard == true;
+        EndComments();
+        if (shown)
+        {
+            _comments = new CommentsPanel(_shown?.Comments, () => _window!.IsCommentsPanelOpen = false, TookKeyboard, TakeKeyboard, _pages!.Dispatcher);
+            _root.Add(_comments, 3, 0);
+            _root.SetRowSpan(_comments, 4);
+        }
+
+        if (hadKeyboard) TakeKeyboard(); // closed, or another tab came to the front
+        FitPanes();
+    }
+
+    private void EndComments()
+    {
+        if (_comments is not { } comments) return;
+        _root.Remove(comments);
+        comments.Dispose();
+        _comments = null;
+    }
+
     /// <summary>The user opened the panel, or one of its two lists: that list gets the keyboard once it is laid out.</summary>
     private void OnProblemsFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _problems?.TakeKeyboard());
 
@@ -62,6 +90,7 @@ internal sealed partial class FolioWindowPage
         {
             List<SidePanelKind> open = [];
             if (_history is not null) open.Add(SidePanelKind.History);
+            if (_comments is not null) open.Add(SidePanelKind.Comments);
             if (_problems is not null) open.Add(SidePanelKind.Problems);
             IReadOnlyList<SidePanelKind> order = _panelOrder.Update(open, _tabSwitched ? SidePanelKind.History : null);
             _tabSwitched = false;
@@ -79,10 +108,12 @@ internal sealed partial class FolioWindowPage
 
             _folderColumn.Width = plan.LeftPaneWidth;
             _historyColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.History);
+            _commentsColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Comments);
             _problemsColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Problems);
             foreach (SidePanelKind kind in plan.Close)
             {
                 if (kind == SidePanelKind.History) _historyModel?.Close();
+                else if (kind == SidePanelKind.Comments) window.IsCommentsPanelOpen = false;
                 else window.IsProblemsPanelOpen = false;
             }
         }
@@ -92,7 +123,10 @@ internal sealed partial class FolioWindowPage
         }
     }
 
-    private SidePanelRequest Request(SidePanelKind kind) => kind == SidePanelKind.History
-        ? new(kind, HistoryWidth, SidePanelLayoutPlanner.PanelMinWidth, _history!.HasKeyboard)
-        : new(kind, ProblemsWidth, SidePanelLayoutPlanner.PanelMinWidth, _problems!.HasKeyboard);
+    private SidePanelRequest Request(SidePanelKind kind) => kind switch
+    {
+        SidePanelKind.History => new(kind, HistoryWidth, SidePanelLayoutPlanner.PanelMinWidth, _history!.HasKeyboard),
+        SidePanelKind.Comments => new(kind, CommentsWidth, SidePanelLayoutPlanner.PanelMinWidth, _comments!.HasKeyboard),
+        _ => new(kind, ProblemsWidth, SidePanelLayoutPlanner.PanelMinWidth, _problems!.HasKeyboard),
+    };
 }

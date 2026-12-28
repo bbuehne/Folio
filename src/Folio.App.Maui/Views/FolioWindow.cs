@@ -28,6 +28,7 @@ internal sealed class FolioWindow : Window
         MinimumHeight = 360;
         Page = _page;
         _page.Used += (_, _) => BecameKey?.Invoke(this, EventArgs.Empty);
+        _page.HasMacKeyboard = () => _native == 0 || MacAppKit.IsKey(_native);
         Activated += (_, _) => _ = TakeNativeWindowAsync();
         Destroying += (_, _) => StopObserving();
     }

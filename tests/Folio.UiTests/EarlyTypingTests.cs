@@ -69,8 +69,13 @@ public class EarlyTypingTests
 
         before = StartInTheEditorOf(4);
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
-        AutomationElement box = Retry.WhileNull(() => FolioApp.TryDialog(window, "QuickOpen"), FolioApp.Timeout, Poll).Result
-            ?? throw new TimeoutException("Quick Open did not appear.");
+        AutomationElement? box = QuickOpenTests.FindQuickOpen(window, FolioApp.Timeout);
+        if (box is null)
+        {
+            problems.Add($"Quick Open did not appear after Ctrl+P. The keyboard is in {RegionFocusTests.RegionOf(app) ?? "no region"}.");
+            Assert.Fail(string.Join(Environment.NewLine + Environment.NewLine, problems));
+        }
+
         AutomationElement query = FolioApp.WaitForElement(box, "QuickOpenQuery");
         Assert.True(
             Retry.WhileFalse(() => query.Properties.HasKeyboardFocus.ValueOrDefault, FolioApp.Timeout, Poll).Result,

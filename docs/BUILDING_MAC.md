@@ -5,7 +5,7 @@ Folio for Mac (`src/Folio.App.Maui`, ADR 0850) is an early version for people wh
 ## What it does
 
 Open, edit, preview and save Markdown and text files, in tabs and several windows. Unsaved text comes back after a quit or a crash.
-LaTeX files open as text. HTML files have a rendered view, which never loads anything from the internet. File > Open Folder... shows a folder in a sidebar, and Command+P goes to a file in it (ADR 0886). What the menus offer, and what they leave out, is in ADR 0888. History, the settings window, export and printing are not in it yet.
+LaTeX files open as text. HTML files have a rendered view, which never loads anything from the internet. File > Open Folder... shows a folder in a sidebar, and Command+P goes to a file in it (ADR 0886). What the menus offer, and what they leave out, is in ADR 0888. View > Local History shows the versions Folio kept of a file (ADR 0890). The settings window, export and printing are not in it yet.
 
 Text from an input method (Chinese, Japanese, Korean) is not supported: the first word can arrive wrong.
 

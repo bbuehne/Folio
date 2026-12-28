@@ -52,8 +52,10 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             ProcessEnded = OnProcessEnded,
             Used = () =>
             {
+                bool back = _elsewhere;
                 _elsewhere = false;
                 tab.NoteKeyboardPane(FindPane.Editor);
+                if (back && ShowsVersion) TakeKeyboard(); // a click alone would not give the version's editor the focus
             },
             Log = _log,
             AutomationId = "Editor",
@@ -81,6 +83,9 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public Grid Panes { get; } = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star)], ColumnSpacing = 1, IsVisible = false };
 
     private FolioPageView View { get; }
+
+    /// <summary>The page shows a kept version or a comparison (ADR 0833, 0868), in place of the text and the preview.</summary>
+    private bool ShowsVersion => Tab.IsHistoryViewOpen || Tab.IsDiffViewOpen;
 
     /// <summary>Higher is more recent (<see cref="EditorPages"/> keeps the most recent ones).</summary>
     public long LastShown { get; set; }
@@ -134,9 +139,21 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
         // WebKit takes keys for a text field only from the moment it gets the focus while the page has the keyboard. In a page that had to
         // give the keyboard to a view of the Mac's own, the field still has the focus, and every key would be lost.
-        View.Web?.EvaluateJavaScript("document.activeElement?.blur()", static (_, _) => { });
+        if (!ShowsVersion)
+        {
+            View.Web?.EvaluateJavaScript("document.activeElement?.blur()", static (_, _) => { });
+            View.Web?.BecomeFirstResponder();
+            Session.FocusPageRegion(Tab.ViewMode == ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
+            return;
+        }
+
+        // A kept version or a comparison took the focus when it opened, while the list of versions had the keyboard. Its editor hears that
+        // it lost the focus only in a page that has the keyboard, and until it hears that, it does not take the focus again.
         View.Web?.BecomeFirstResponder();
-        Session.FocusPageRegion(Tab.ViewMode == ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
+        View.Web?.EvaluateJavaScript("document.activeElement?.blur()", (_, _) =>
+        {
+            if (_shown && !_elsewhere && !_disposed) Session.FocusPageRegion(FocusRegion.Editor);
+        });
     }
 
     /// <summary>Enters what the user typed for this document before it was shown. In the rendered view nobody types.</summary>
@@ -175,6 +192,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
     /// <summary>
     /// Raw shows the editor, Rendered the HTML view, Split both (ADR 0406). Every other format has its rendered view in the editor page.
+    /// While the page shows a version or a comparison, it is shown alone.
     /// The HTML view is made when it is first shown, and goes when the document is no longer HTML.
     /// </summary>
     private void Arrange()
@@ -188,7 +206,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             old.Dispose();
         }
 
-        bool rendered = html && Tab.ViewMode != ViewMode.Raw;
+        bool rendered = html && Tab.ViewMode != ViewMode.Raw && !ShowsVersion;
         if (rendered && _html is null)
         {
             _html = new HtmlPane(Tab, _pages);
@@ -207,7 +225,8 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (null or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))) return;
+        if (e.PropertyName is not (null or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format)
+            or nameof(DocumentTabViewModel.IsHistoryViewOpen) or nameof(DocumentTabViewModel.IsDiffViewOpen))) return;
         Arrange();
         // What had the keyboard may be hidden now. Later, because the page has to hear of the new view first.
         if (_shown) _dispatcher.Post(TakeKeyboardBack);

@@ -94,6 +94,22 @@ public sealed partial class BridgeSession
         }
     }
 
+    /// <summary>
+    /// Enters <paramref name="text"/> in the page's editor as typing: what the shell kept while the page was still opening the document
+    /// (ADR 0850). Call on the UI thread once the document is open. False when the page did not take it (read-only, or gone).
+    /// </summary>
+    public async Task<bool> TypeAsync(string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (_disposed || text.Length == 0 || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+        {
+            return false;
+        }
+
+        EditorEditResult? typed = await RequestEditAsync(endpoint, EditCommand.Type, text, null, cancellationToken).ConfigureAwait(true);
+        return typed?.Target == EditTarget.Editor;
+    }
+
     private async Task<EditorEditResult?> RequestEditAsync(BridgeEndpoint endpoint, EditCommand command, string? text, string? expectText, CancellationToken cancellationToken)
     {
         try

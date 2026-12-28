@@ -37,6 +37,8 @@ export interface EditEditorPort {
   emptySelectionClipboard(): boolean;
   /** Monaco's own paste (`trigger(source, 'paste', { text, pasteOnNewLine, multicursorText })`). */
   paste(text: string, pasteOnNewLine: boolean, multicursorText: readonly string[] | null): void;
+  /** Enters the text at the selections as typing does: brackets close, a line break indents, a tab indents. */
+  type(text: string): void;
   /** Monaco's own cut of the selections (`trigger(source, 'cut')`): a whole line for an empty selection. Not the clipboard. */
   cut(): void;
   focus(): void;
@@ -148,7 +150,19 @@ export class EditCommands {
   /** `editor.edit`. Another document's request does nothing (`target: 'none'`). */
   run(payload: EditorEditPayload): EditorEditResult {
     if (payload.docId !== this.#deps.docId()) return { target: 'none' };
-    return this.#deps.pane() === 'preview' ? this.#runInPreview(payload.command) : this.#runInEditor(payload);
+    if (payload.command === 'type') return this.#type(payload.text ?? '');
+    return this.#deps.pane() === 'preview' ? this.#runInPreview(payload.command) : this.#runInEditor({ ...payload, command: payload.command });
+  }
+
+  /**
+   * Always the editor's: it was typed for the text, whatever pane the page calls the last one. It leaves the focus alone: the shell
+   * gives the page the keyboard after it. WebKit takes no keys for a text field that got the focus before the page had the keyboard.
+   */
+  #type(text: string): EditorEditResult {
+    const editor = this.#deps.editor();
+    if (!editor.hasModel() || editor.readOnly() || text === '') return { target: 'none' };
+    editor.type(text);
+    return { target: 'editor' };
   }
 
   #runInPreview(command: EditCommand): EditorEditResult {
@@ -169,7 +183,7 @@ export class EditCommands {
     }
   }
 
-  #runInEditor(payload: EditorEditPayload): EditorEditResult {
+  #runInEditor(payload: EditorEditPayload & { command: Exclude<EditCommand, 'type'> }): EditorEditResult {
     const editor = this.#deps.editor();
     if (!editor.hasModel()) return { target: 'none' };
     const writable = !editor.readOnly();

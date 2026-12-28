@@ -879,9 +879,10 @@
         "cut",
         "copy",
         "paste",
-        "selectAll"
+        "selectAll",
+        "type"
       ],
-      "description": "The Edit menu's commands (folio-tdo, ADR 0851)."
+      "description": "The Edit menu's commands (folio-tdo, ADR 0851), and `type`, which no menu has (folio-kgc.26, ADR 0850)."
     },
     "EditTarget": {
       "type": "string",
@@ -904,7 +905,7 @@
         },
         "text": {
           "type": "string",
-          "description": "`paste`: the clipboard text."
+          "description": "`paste`: the clipboard text. `type`: what was typed."
         },
         "expectText": {
           "type": "string",
@@ -915,7 +916,7 @@
         "docId",
         "command"
       ],
-      "description": "`editor.edit` (H->W request, M9, folio-tdo, ADR 0851): Edit > Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of `view.state.edit`. The page never touches the system clipboard (a host menu gives the page no user activation): `copy` answers the text Monaco would copy (or, in the Markdown rendered view, `richCopy` for the host's Copy as Rich Text); `cut` deletes what `copy` answered only while that still equals `expectText` (the host put it on the clipboard first); `paste` inserts `text` (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before."
+      "description": "`editor.edit` (H->W request, M9, folio-tdo, ADR 0851): Edit > Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of `view.state.edit`. The page never touches the system clipboard (a host menu gives the page no user activation): `copy` answers the text Monaco would copy (or, in the Markdown rendered view, `richCopy` for the host's Copy as Rich Text); `cut` deletes what `copy` answered only while that still equals `expectText` (the host put it on the clipboard first); `paste` inserts `text` (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before. `type` enters `text` in the editor as if it were typed now: the host kept it while the page was still opening the document."
     },
     "EditorEditResult": {
       "type": "object",

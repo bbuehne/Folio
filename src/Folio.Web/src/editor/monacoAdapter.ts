@@ -401,6 +401,13 @@ export function editEditorPortOf(monaco: Monaco, editor: MonacoEditor.ICodeEdito
     paste: (text, pasteOnNewLine, multicursorText) => {
       editor.trigger(SOURCE, 'paste', { text, pasteOnNewLine, multicursorText: multicursorText === null ? null : [...multicursorText] });
     },
+    type: (text) => {
+      // One character at a time, as they came: Monaco closes brackets and indents after a line break only then.
+      for (const character of text.replace(/\r\n?/g, '\n')) {
+        if (character === '\t') editor.trigger('keyboard', 'tab', null);
+        else editor.trigger('keyboard', 'type', { text: character });
+      }
+    },
     cut: () => {
       editor.trigger(SOURCE, 'cut', null);
     },

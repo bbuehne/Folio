@@ -600,7 +600,7 @@ public sealed class EditPaneJsonConverter : JsonConverter<EditPane>
 }
 
 /// <summary>
-/// The Edit menu's commands (folio-tdo, ADR 0851).
+/// The Edit menu's commands (folio-tdo, ADR 0851), and <c>type</c>, which no menu has (folio-kgc.26, ADR 0850).
 /// </summary>
 [JsonConverter(typeof(EditCommandJsonConverter))]
 public enum EditCommand
@@ -617,6 +617,8 @@ public enum EditCommand
     Paste,
     /// <summary>Wire value <c>selectAll</c>.</summary>
     SelectAll,
+    /// <summary>Wire value <c>type</c>.</summary>
+    Type,
 }
 
 /// <summary>Wire names of <see cref="EditCommand"/>.</summary>
@@ -630,6 +632,7 @@ public static class EditCommandWire
         EditCommand.Copy => "copy",
         EditCommand.Paste => "paste",
         EditCommand.SelectAll => "selectAll",
+        EditCommand.Type => "type",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -643,6 +646,7 @@ public static class EditCommandWire
             case "copy": value = EditCommand.Copy; return true;
             case "paste": value = EditCommand.Paste; return true;
             case "selectAll": value = EditCommand.SelectAll; return true;
+            case "type": value = EditCommand.Type; return true;
             default: value = default; return false;
         }
     }

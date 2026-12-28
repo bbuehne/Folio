@@ -38,6 +38,9 @@ internal sealed class FolioPageView : View
 
     public WKWebView? Web { get; internal set; }
 
+    /// <summary>Keeps what is typed until the page has opened its document.</summary>
+    public EarlyKeys? Keys { get; internal set; }
+
     public void Load() => Web?.LoadRequest(new NSUrlRequest(new NSUrl(StartAddress)));
 }
 
@@ -71,6 +74,8 @@ internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebV
         };
         web.ScrollView.ScrollEnabled = false; // the page scrolls its own panes
         web.AddGestureRecognizer(new InputWatch(view.Used));
+        view.Keys = new EarlyKeys();
+        web.AddSubview(view.Keys);
         view.Web = web;
         view.Load();
         return web;
@@ -84,6 +89,7 @@ internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebV
         platformView.NavigationDelegate = null!;
         platformView.UIDelegate = null!;
         VirtualView.Web = null;
+        VirtualView.Keys = null;
         base.DisconnectHandler(platformView);
     }
 

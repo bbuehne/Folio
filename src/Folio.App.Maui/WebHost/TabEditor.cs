@@ -27,6 +27,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     private readonly PageRecovery _recovery = new();
     private readonly CancellationTokenSource _lifetime = new();
     private volatile PreviewContentPolicy _policy = PreviewContentPolicy.None;
+    private readonly TaskCompletionSource _takesKeys = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _shown;
     private bool _disposed;
 
@@ -97,6 +98,16 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             return;
         }
 
+        // A page that is still opening drops keys. In the rendered view nobody types.
+        if (!_takesKeys.Task.IsCompleted && Tab.ViewMode != ViewMode.Rendered)
+        {
+            View.Keys?.Take();
+            return;
+        }
+
+        // WebKit takes keys for a text field only from the moment it gets the focus while the page has the keyboard. In a page that had to
+        // give the keyboard to a view of the Mac's own, the field still has the focus, and every key would be lost.
+        View.Web?.EvaluateJavaScript("document.activeElement?.blur()", static (_, _) => { });
         View.Web?.BecomeFirstResponder();
         Session.FocusPageRegion(Tab.ViewMode == ViewMode.Rendered ? FocusRegion.Preview : FocusRegion.Editor);
     }
@@ -164,6 +175,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
     public async Task CloseAsync(bool drain)
     {
         if (_disposed) return;
+        if (drain && View.Keys?.HasText == true) await Task.WhenAny(_takesKeys.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
         if (drain && !await Session.DrainAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true)) _log.LogWarning("An editor was closed before its page answered");
         await DisposeAsync().ConfigureAwait(true);
     }
@@ -193,7 +205,7 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             DocOpenResult result = await Endpoint.RequestAsync(BridgeMessages.DocOpen, payload, stop).ConfigureAwait(false);
             Session.NotifyDocumentOpened(result.Version);
             _log.LogInformation("An editor page opened its document"); // tools/mac/check-start.sh waits for this line
-            _dispatcher.Post(TakeKeyboard);
+            _dispatcher.Post(HandOverKeys);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || ex is BridgeException { Code: ErrorCode.Cancelled })
         {
@@ -204,6 +216,38 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
             _log.LogError(ex, "The page could not open the document");
             Session.NotifyDocumentOpenFailed(ex);
         }
+    }
+
+    /// <summary>
+    /// The page has its document: it gets what was typed until now, and then the keyboard. <see cref="EarlyKeys"/> goes on taking keys while
+    /// the page enters the ones before, so none is lost and the order stays.
+    /// </summary>
+    private async void HandOverKeys()
+    {
+        try
+        {
+            while (!_disposed && !_takesKeys.Task.IsCompleted && View.Keys is { } keys)
+            {
+                if (keys.IsComposing)
+                {
+                    await Task.Delay(50, _lifetime.Token).ConfigureAwait(true);
+                    continue;
+                }
+
+                string text = keys.TakeText();
+                if (text.Length == 0) break;
+                if (!await Session.TypeAsync(text, _lifetime.Token).ConfigureAwait(true)) _log.LogInformation("{Count} typed characters were not taken by the page", text.Length);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return; // closed
+        }
+
+        if (_disposed) return;
+        _takesKeys.TrySetResult();
+        TakeKeyboard();
+        View.Keys?.End();
     }
 
     private async void OnProcessEnded()

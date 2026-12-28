@@ -17,6 +17,7 @@ class FakeEditEditor implements EditEditorPort {
   undoStack = 0;
   redoStack = 0;
   readonly pastes: { text: string; pasteOnNewLine: boolean; multicursorText: readonly string[] | null }[] = [];
+  readonly typed: string[] = [];
   cuts = 0;
   focused = 0;
   undos = 0;
@@ -74,6 +75,9 @@ class FakeEditEditor implements EditEditorPort {
   }
   emptySelectionClipboard(): boolean {
     return this.emptyClipboard;
+  }
+  type(text: string): void {
+    this.typed.push(text);
   }
   paste(text: string, pasteOnNewLine: boolean, multicursorText: readonly string[] | null): void {
     this.pastes.push({ text, pasteOnNewLine, multicursorText });
@@ -182,6 +186,20 @@ describe('EditCommands in the editor', () => {
     expect(editor.cuts).toBe(0);
     expect(commands.run({ docId: 'd1', command: 'cut', expectText: 'alpha' })).toEqual({ target: 'editor' });
     expect(editor.cuts).toBe(1);
+  });
+
+  it('types text the host kept in the editor, also while the rendered view is the last pane, and not in a read-only one', () => {
+    for (const last of ['editor', 'preview'] as const) {
+      const { editor, commands, pane } = setup();
+      pane.value = last;
+      expect(commands.run({ docId: 'd1', command: 'type', text: 'ab\n' })).toEqual({ target: 'editor' });
+      expect([editor.typed, editor.focused, editor.pastes.length]).toEqual([['ab\n'], 0, 0]); // the shell moves the focus
+      expect(commands.run({ docId: 'd1', command: 'type' })).toEqual({ target: 'none' });
+      expect(commands.run({ docId: 'other', command: 'type', text: 'x' })).toEqual({ target: 'none' });
+      editor.ro = true;
+      expect(commands.run({ docId: 'd1', command: 'type', text: 'x' })).toEqual({ target: 'none' });
+      expect(editor.typed).toHaveLength(1);
+    }
   });
 
   it('pastes the host text through Monaco paste, focused, as text from another program', () => {

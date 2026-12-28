@@ -4366,3 +4366,5 @@ web view that every try would arrive. It runs in the Mac CI job (ADR 0820).
 `editor.edit` with `type` for it (ADR 0851), which Windows will use for the rest of folio-uli7.
 **Checked by hand only.** The Mac shell part: nine new documents with real key presses at about 5 a second. Not tested: faster typing, and
 Cmd+V while the page opens.
+They are handed over also when only the retry of a refused document worked (`BridgeSession.DocumentOpened`). When the document cannot be
+opened, the window says why; "Try Again" is offered only for a page that crashed, as on Windows.

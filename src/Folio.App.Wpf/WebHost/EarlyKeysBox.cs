@@ -1,0 +1,65 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Folio.ViewModels.Editor;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>
+/// Has the keyboard of an editor page that is still opening its document, and keeps what is typed until the page can take it (ADR 0885).
+/// A text box, so Backspace, paste, accents and input methods work in it. It is not to be seen or clicked. UI thread only.
+/// </summary>
+internal sealed class EarlyKeysBox : TextBox
+{
+    /// <summary>A composition that was given up tells nobody, so the text is taken after this long in any case.</summary>
+    private static readonly TimeSpan CompositionLimit = TimeSpan.FromSeconds(5);
+
+    private long _composingSince;
+
+    public EarlyKeysBox()
+    {
+        Width = 1;
+        Height = 1;
+        MinWidth = 0;
+        MinHeight = 0;
+        Opacity = 0;
+        HorizontalAlignment = HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Top;
+        IsHitTestVisible = false;
+        IsTabStop = false;
+        AcceptsReturn = true;
+        AcceptsTab = true;
+        Visibility = Visibility.Collapsed;
+        TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => _composingSince = Stopwatch.GetTimestamp());
+        AddHandler(PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => _composingSince = 0), handledEventsToo: true);
+    }
+
+    /// <summary>
+    /// Gives <paramref name="session"/>'s page, which has its document, everything typed so far, and what is typed while it enters that:
+    /// so nothing is lost and the order stays. Text the page does not take (a read-only document) is dropped, as typing there would be.
+    /// </summary>
+    public async Task HandOverAsync(BridgeSession session, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            if (_composingSince != 0 && Stopwatch.GetElapsedTime(_composingSince) < CompositionLimit)
+            {
+                await Task.Delay(50, cancellationToken).ConfigureAwait(true);
+                continue;
+            }
+
+            // Keys already on their way to this box come first.
+            await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Input, cancellationToken);
+            string text = Text;
+            if (text.Length == 0) return;
+            Clear();
+            await session.TypeAsync(text, cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Nothing for a screen reader: the editor, a moment later, is what the user is in.</summary>
+    protected override AutomationPeer? OnCreateAutomationPeer() => null;
+}

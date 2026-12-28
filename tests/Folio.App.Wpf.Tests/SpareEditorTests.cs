@@ -187,6 +187,49 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
     });
 
     /// <summary>
+    /// What is typed while a tab opens is kept in a text box and entered in that tab, in order (ADR 0885, folio-uli7): in the first tab,
+    /// whose page has to start, in one that takes the spare, and in one that is hidden again before its page has the document.
+    /// </summary>
+    [Fact]
+    public Task Text_typed_while_a_tab_opens_goes_into_that_tab() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync(CreateService(CreateContext()));
+        TabEditor first = TypeWhileOpening(await OpenAsync(shell, "a.md", "A"), "one\r\n\ttwo ");
+        await HandedOverAsync(first);
+        Assert.Matches("^one\n(\t| +)two A$", await PageTextAsync(first));
+        Assert.True(first.Tab.IsDirty);
+
+        await ReadySpareAsync(shell.Service);
+        TabEditor second = TypeWhileOpening(await OpenAsync(shell, "b.md", "B"), "in b ");
+        TabEditor third = TypeWhileOpening(await OpenAsync(shell, "c.md", "C"), "in c "); // hides b, which is still opening
+        await HandedOverAsync(second);
+        await HandedOverAsync(third);
+        await UntilAsync(() => !((Grid)third.View.Parent).Children.OfType<EarlyKeysBox>().Any(), "the text boxes to go");
+        Assert.Equal("in b B", await PageTextAsync(second));
+        Assert.Equal("in c C", await PageTextAsync(third));
+        Assert.Matches("^one\n(\t| +)two A$", await PageTextAsync(first));
+        Assert.False(TestWindows.ForegroundIsOurs());
+
+        TabEditor TypeWhileOpening(DocumentTabViewModel tab, string text)
+        {
+            TabEditor editor = shell.Service.Find(tab) ?? throw new InvalidOperationException("The tab has no editor.");
+            EarlyKeysBox box = editor.EarlyKeys ?? throw new InvalidOperationException("The page had its document before the test could type.");
+            Assert.Null(editor.KeyboardStandIn); // a file opens rendered, where nobody types
+            tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+            Assert.True(box.IsVisible);
+            Assert.Same(box, editor.KeyboardStandIn);
+            box.AppendText(text);
+            return editor;
+        }
+
+        async Task HandedOverAsync(TabEditor editor)
+        {
+            await UntilAsync(() => editor.EarlyKeys is null, "the page to take the text");
+            Assert.Null(editor.KeyboardStandIn);
+        }
+    });
+
+    /// <summary>
     /// Measurement through the shell's own path (view model open, <see cref="WindowEditorHost"/>, session render-complete),
     /// with and without the spare. Written to the test output only: timing depends on the machine.
     /// </summary>

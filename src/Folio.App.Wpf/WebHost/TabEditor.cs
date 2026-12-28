@@ -187,6 +187,15 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     /// <summary><see cref="Stopwatch"/> timestamp of creation, for the open-time log line.</summary>
     public long CreatedAt { get; }
 
+    /// <summary>Has the keyboard and keeps what is typed until the page has opened the document (ADR 0885); null from then on.</summary>
+    public EarlyKeysBox? EarlyKeys { get; set; } = new();
+
+    /// <summary>
+    /// Where the keyboard goes in place of the page: <see cref="EarlyKeys"/>, unless nobody types here (the rendered view alone) or could
+    /// see it (the document could not be opened).
+    /// </summary>
+    public EarlyKeysBox? KeyboardStandIn => Tab.ViewMode != ViewMode.Rendered && Session.OpenFailure is null ? EarlyKeys : null;
+
     /// <summary>True while the editor is the shown one of its window.</summary>
     public bool IsShown => View.Visibility == Visibility.Visible;
 

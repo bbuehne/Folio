@@ -242,6 +242,30 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task The_box_for_early_keys_takes_the_keyboard_in_place_of_the_page_and_counts_as_the_page() => ui.RunAsync(async () =>
+    {
+        await using Fixture f = Fixture.Show(_env, []);
+        var box = new EarlyKeysBox { Visibility = Visibility.Visible };
+        ((Panel)f.Window.Content).Children.Insert(0, box);
+        f.Window.UpdateLayout();
+        f.Keyboard.StandIn = () => box;
+
+        Assert.True(f.Keyboard.RestorePageFocus());
+        Assert.Same(box, FocusManager.GetFocusedElement(f.Window));
+
+        f.Keyboard.OnWpfFocusChanged(f.Button);
+        f.Keyboard.OnWpfFocusChanged(box);
+        Assert.True(f.Keyboard.PageHadFocus); // so the keyboard follows to the next tab
+
+        // Hidden, as after a failure: the page.
+        box.Visibility = Visibility.Collapsed;
+        FocusManager.SetFocusedElement(f.Window, f.Button);
+        Assert.True(f.Keyboard.RestorePageFocus());
+        Assert.NotSame(box, FocusManager.GetFocusedElement(f.Window));
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    [Fact]
     public Task Esc_in_a_menu_entered_from_a_wpf_element_is_left_to_wpf() => ui.RunAsync(async () =>
     {
         await using Fixture f = Fixture.Show(_env, []);

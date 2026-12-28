@@ -41,6 +41,9 @@ internal sealed class EditorKeyboard : IDisposable
     /// <summary>True while the page (rather than a WPF element of the window) had the keyboard last. For tests and diagnostics.</summary>
     public bool PageHadFocus => _pageHadFocus;
 
+    /// <summary>The text box that takes the keyboard in place of the active page while that opens its document, or null (ADR 0885).</summary>
+    public Func<EarlyKeysBox?> StandIn { get; set; } = static () => null;
+
     /// <summary>The current map (empty until <see cref="Configure"/>).</summary>
     public ShellKeyMap Map => _map;
 
@@ -158,7 +161,8 @@ internal sealed class EditorKeyboard : IDisposable
     {
         if (_disposed || !(CanTakeFocus ?? WindowCanTakeFocus)()) return false;
         if (_activeView() is not { IsVisible: true } view) return false;
-        view.FocusPage();
+        if (StandIn() is { IsVisible: true } box) box.Focus();
+        else view.FocusPage();
         _pageHadFocus = true;
         FocusRestored?.Invoke(view);
         return true;
@@ -239,7 +243,7 @@ internal sealed class EditorKeyboard : IDisposable
     {
         // Focus inside the menu bar or its submenus is transient: leaving the menu gives the page the focus back.
         if (newFocus is not DependencyObject target || IsInMenu(target)) return;
-        _pageHadFocus = target is WebViewHostWindow;
+        _pageHadFocus = target is WebViewHostWindow or EarlyKeysBox;
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)

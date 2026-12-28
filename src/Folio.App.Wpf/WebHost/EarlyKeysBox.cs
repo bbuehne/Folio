@@ -18,6 +18,7 @@ internal sealed class EarlyKeysBox : TextBox
     private static readonly TimeSpan CompositionLimit = TimeSpan.FromSeconds(5);
 
     private long _composingSince;
+    private DroppedKeys? _droppedKeys;
 
     public EarlyKeysBox()
     {
@@ -35,6 +36,12 @@ internal sealed class EarlyKeysBox : TextBox
         Visibility = Visibility.Collapsed;
         TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => _composingSince = Stopwatch.GetTimestamp());
         AddHandler(PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => _composingSince = 0), handledEventsToo: true);
+        GotKeyboardFocus += (_, _) => _droppedKeys ??= new DroppedKeys();
+        LostKeyboardFocus += (_, _) =>
+        {
+            _droppedKeys?.Dispose();
+            _droppedKeys = null;
+        };
     }
 
     /// <summary>

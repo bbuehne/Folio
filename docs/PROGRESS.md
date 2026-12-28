@@ -4359,3 +4359,10 @@ Now the shown tab gets the keyboard. Found while checking the Mac problem folio-
 **Fixed.** Quitting Folio for Mac while an HTML view is open no longer risks a crash.
 **Built.** `tools/mac/check-network.swift` opens a page in the Mac app that tries to reach the network in many ways, and first proves in a plain
 web view that every try would arrive. It runs in the Mac CI job (ADR 0820).
+
+### M9: Folio for Mac: keys typed while a document opens (folio-kgc.26, ADR 0850)
+
+**Fixed.** Keys typed into a new document before its editor is ready are kept and entered in order; before, they were lost. The bridge has
+`editor.edit` with `type` for it (ADR 0851), which Windows will use for the rest of folio-uli7.
+**Checked by hand only.** The Mac shell part: nine new documents with real key presses at about 5 a second. Not tested: faster typing, and
+Cmd+V while the page opens.

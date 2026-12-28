@@ -24,7 +24,10 @@ public class KeyboardFollowsTabTests
     private const ushort ScanCodeP = 0x19;
     private const ushort ScanCodeW = 0x11;
 
-    /// <summary>A person who waits until the tab is open and then types, without a click into it.</summary>
+    /// <summary>
+    /// A person who waits until the tab is open and then types, without a click into it. The first page of a run can take longer to
+    /// start on the runner, so typing also waits until the keyboard is in an editor.
+    /// </summary>
     private static readonly TimeSpan UntilOpen = TimeSpan.FromSeconds(3);
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
@@ -53,6 +56,7 @@ public class KeyboardFollowsTabTests
 
         // Every case is tried before the test fails, so one CI run shows which ones lose text and where it went.
         var problems = new List<string>();
+        TimeSpan typedAfter = TimeSpan.Zero;
 
         // The first tab of the window: no editor has been shown yet.
         NewFile();
@@ -118,6 +122,15 @@ public class KeyboardFollowsTabTests
             return name;
         }
 
+        void TypeOnceOpen(string text)
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            Thread.Sleep(UntilOpen);
+            RegionFocusTests.WaitForRegion(app, "Editor");
+            typedAfter = waited.Elapsed;
+            Keyboard.Type(text);
+        }
+
         void Expect(string what, string text, string? untouched = null)
         {
             string active = string.Empty;
@@ -133,7 +146,7 @@ public class KeyboardFollowsTabTests
             string shown = string.Empty;
             bool whole = Retry.WhileFalse(() => (shown = isNew ? Caret() : Preview()) == expected, TimeSpan.FromSeconds(10), Poll).Result;
             string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
-            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}'. The keyboard is in {keyboard}.");
+            if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}', typed after {typedAfter.TotalSeconds:0.0} s. The keyboard is in {keyboard}.");
             if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
             WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();
             Retry.WhileFalse(() => (shown = Preview()).StartsWith("Untouched text.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll);
@@ -174,11 +187,5 @@ public class KeyboardFollowsTabTests
         Keyboard.PressScanCode(scanCode, false);
         Keyboard.ReleaseScanCode(scanCode, false);
         Keyboard.ReleaseScanCode(ScanCodeControl, false);
-    }
-
-    private static void TypeOnceOpen(string text)
-    {
-        Thread.Sleep(UntilOpen);
-        Keyboard.Type(text);
     }
 }

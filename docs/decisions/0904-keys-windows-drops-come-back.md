@@ -1,0 +1,57 @@
+# 0904. Keys that Windows drops while the UI thread waits for a lock come back
+
+- **Status:** Accepted (revisit)
+- **Date:** 2026-12-28
+
+## Context
+
+- Behind New File the keyboard is in a box of the shell until the new page can take it (ADR 0885, 0887). On a busy computer some letters
+  typed in that time were lost, also at a person's pace (CI run 52387290429: 1 of 28).
+- Measured on the CI runner with twice as many busy threads as processors and a key about every 10 ms: without a change, 1 to 3 of 60 texts per
+  run lost one unbroken run of about 8 to 23 letters (runs 52398919994, 52401383907).
+- The box had the keyboard all the time. In every loss with a trace of the waits (runs with the letter D or W) the UI thread was waiting for a
+  .NET lock, mostly the lock of WPF's dispatcher, which another thread held without getting the processor (ADR 0134).
+- .NET waits on a UI thread through COM (`CoWaitForMultipleHandles`), which goes on looking at window messages. The keys that arrive meanwhile are
+  removed from the queue and forgotten. Microsoft's pages say so only in part (they name dropped keys for one answer of a message filter).
+- Three things did not help: another order of hiding the old page and moving the keyboard; a COM message filter that answers "leave the
+  message"; a wait of our own through `SynchronizationContext.Wait`, because WPF puts its own context in place for every window message.
+
+## Decision
+
+- While an `EarlyKeysBox` has the keyboard, `DroppedKeys` watches the keys that leave the UI thread's queue (a `WH_GETMESSAGE` hook for this one
+  thread). A key that WPF's message loop does not get next was dropped. It goes back into the queue, in front of the keys still there.
+- A key that types something comes back as its character, taken at the moment it left the queue: Shift may be up by now. Enter, Backspace, Tab
+  and the arrows come back as keys. A shortcut does not come back.
+- WPF ignores a character behind a key that did something, until the next key. So a key that no keyboard has stands in between.
+- Nowhere else. Windows' own loops (a file dialog, the window menu) take keys from the queue too, and those must not come back.
+
+## Consequences
+
+- Letters typed behind New File and after a choice in Go to File stay whole on a busy computer: @@RESULT@@
+- **Not covered:** the other text boxes of the shell (search, settings) can still lose keys in such a moment, as in any WPF app. A dead key
+  (an accent typed before its letter) that is dropped comes back as a key and may combine differently.
+- If Windows refuses the hook, everything is as before.
+- The unit tests take the keys away themselves; only `KeyboardFollowsTabTests` on the CI runner types real ones.
+
+## Platforms
+
+- **Logic:** none outside the shell.
+- **Platform services:** `DroppedKeys` in `Folio.App.Wpf`, Windows only.
+- **macOS:** not needed: AppKit does not wait through COM. (Keys lost there while a page closes are a different matter, folio-kgc.45.)
+- **iOS companion (iPhone, iPad):** not applicable.
+- **Data and protocol:** none.
+- **Web layer:** none.
+- **Linux (later):** not applicable.
+
+## Alternatives considered
+
+- **No contended lock:** Folio's own posts to the UI thread could avoid the dispatcher (ADR 0134), but WPF and every `await` use it as well.
+- **A native window on a thread of its own for early keys:** input methods, accents and paste would have to be built again.
+- **Bringing keys back in every WPF text box:** needs a safe way to tell Windows' own loops apart. Later, if somebody meets it.
+
+## References
+
+- SPEC 5.1, ADR 0134, 0135, 0885, 0887, folio-1eob, folio-uli7
+- https://learn.microsoft.com/windows/win32/api/objidl/nf-objidl-imessagefilter-messagepending
+- https://learn.microsoft.com/windows/win32/api/combaseapi/nf-combaseapi-cowaitformultiplehandles
+- WPF `HwndSource.OnPreprocessMessage` (dotnet/wpf, tag v10.0.0)

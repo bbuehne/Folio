@@ -162,15 +162,22 @@ public sealed class UnreadableStoreFilesTests : IDisposable
     [Fact]
     public void A_file_that_stays_unreadable_until_the_end_is_left_as_it_was()
     {
+        RecentStore recent;
+        TabColorStore colors;
         using (Hold(_paths.RecentFile))
         using (Hold(_paths.TabColorsFile))
         {
-            using var recent = new RecentStore(_paths);
+            recent = new RecentStore(_paths);
             recent.AddFile(Here(@"C:\Docs\new.md"));
-            using var colors = new TabColorStore(_paths);
+            recent.Dispose();
+            colors = new TabColorStore(_paths);
             colors.SetRule(Here(@"C:\new"), TabColor.Pink);
+            colors.Dispose();
         }
 
+        // What a background write does that was queued before the end and only gets its turn now.
+        Assert.False(recent.Flush());
+        Assert.False(colors.Flush());
         Assert.Equal(HereInJson(Recent), File.ReadAllText(_paths.RecentFile));
         Assert.Equal(HereInJson(Colors), File.ReadAllText(_paths.TabColorsFile));
     }

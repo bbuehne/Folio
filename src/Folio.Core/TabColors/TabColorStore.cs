@@ -76,6 +76,7 @@ public sealed class TabColorStore : IDisposable
     private bool _unread; // the file exists and has never been read (guarded by _ioGate after construction)
     private int _flushQueued;
     private bool _disposed;
+    private bool _closed; // the last write was tried: a queued one that comes later must not write (guarded by _ioGate)
 
     /// <summary>Loads <see cref="AppPaths.TabColorsFile"/> once, synchronously. Never throws for file problems; see <see cref="Diagnostics"/>.</summary>
     public TabColorStore(AppPaths paths, TabColorStoreOptions? options = null)
@@ -269,6 +270,11 @@ public sealed class TabColorStore : IDisposable
             }
         }
 
+        if (_closed)
+        {
+            return false;
+        }
+
         long version;
         try
         {
@@ -299,7 +305,7 @@ public sealed class TabColorStore : IDisposable
         return true;
     }
 
-    /// <summary>Flushes pending changes. The store rejects further changes afterwards.</summary>
+    /// <summary>Flushes pending changes. The store rejects further changes afterwards and writes nothing more.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -313,6 +319,10 @@ public sealed class TabColorStore : IDisposable
         }
 
         Flush();
+        lock (_ioGate)
+        {
+            _closed = true;
+        }
     }
 
     private void Notify()

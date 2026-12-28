@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio on a Mac.
 
-Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
 
 A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
 
@@ -54,7 +54,7 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 
-**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline and the history. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
+**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history, the comments and the problems. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
 
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
@@ -146,6 +146,53 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 
 **Undo Replace in Files**, shown with the result, puts back the files as they were, except those that changed again since. It undoes the last replace only, and only until Folio is quit.
 
+## Broken links and backlinks
+
+**View > Problems** (Control+Command+M) checks the links between the Markdown and HTML files of the open folder and lists them at the right of the document:
+
+- **Broken link**: the file or folder does not exist.
+- **Missing image**: the picture does not exist.
+- **Missing anchor**: the part after `#` names no heading and no id.
+- **Note**: the link works here but not everywhere, for example because upper and lower case differ from the file's name.
+
+A click on a row, or Return, opens the file at the link. A document in Rendered changes to Split, so that you see the line. The arrow keys move, Tab goes to the text and Escape closes the panel.
+
+**View > Backlinks** lists the places in other files of the folder that link to the document you are in. The two buttons at the top of the panel change between the lists.
+
+The lists follow when you or another program saves, renames or deletes files. Folio reads the files as they were saved, not unsaved text. Links to web sites are not checked, and Folio does not go online for this. Files that `.gitignore` names are not read, and neither are files over 1 MB.
+
+When the window is too narrow for everything beside the text, the panel you opened first closes.
+
+## Review comments
+
+Say what should change in a document, right at the passage. A comment is not part of the document: the file is never changed by it.
+
+**Edit > Add Comment** (Control+Command+Y) opens the Comments panel with the passage and a text box. It is also in the right-click menu of the editor and of a rendered Markdown page. In the editor the comment is about exactly what you selected; without a selection, about the line the cursor is in. In the rendered view it is about the whole lines you selected. Press Command+Return or **Save comment** to keep it.
+
+**View > Comments** lists the comments of the document in front, in the order of the text. Resolved ones are at the end, behind a button. Commented passages have a small speech bubble beside them: click it to see the comment.
+
+Folio finds the passage again when the text around it moves. Each comment says where it is:
+
+- **Line 12**: the passage is there.
+- **Text changed**: the passage is not there any more, but the text around it is. The comment still shows the old passage.
+- **Place not certain**: the passage occurs more than once, or much around it has changed.
+- **Passage not found**: the comment stays in the list. If the text comes back, Folio finds it again.
+
+What you can do with a comment:
+
+- **Go to** (or Return) shows the passage in the source.
+- **Reply** adds to it. Command+Return saves the reply.
+- **Resolve** marks it as done, and **Reopen** takes that back.
+- **Delete** removes it with its replies, after asking.
+
+The Up and Down keys go from comment to comment, Tab goes to the buttons, and Escape closes the panel. What you are writing stays when you change tabs or close the panel, but not when you close the tab or quit Folio.
+
+**For an AI agent:** **Edit > Copy Open Comments** copies the open comments as text, with the file, the lines, the passage and the replies. Paste them into the agent's window.
+
+- Comments belong to the place of the file. **Save As, renaming and moving do not take them along.**
+- Save an untitled document before you comment on it. Files that usually hold secrets, such as `.env`, and files you left out of local history take no comments, because a comment keeps a copy of its passage.
+- Comments stay on this Mac until you delete them. Any program you run can read them there. The settings have **Delete All Comments** under Files. It removes the comments of every file, after asking.
+
 ## Export, print and copy
 
 - **File > Export to HTML** writes one file with everything in it. It is there for Markdown and HTML.
@@ -160,7 +207,7 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 | Page | What is on it |
 |---|---|
 | **Appearance** | Light, dark or as the Mac is set. The size of documents. |
-| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, folders that Find in Files and Go to File leave out, and the limit for large files. |
+| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, deleting all comments, folders that Find in Files and Go to File leave out, and the limit for large files. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Your own stylesheet for rendered Markdown and CSV. |
 | **Privacy and security** | Scripts in HTML files, and the sites whose links open without asking. |
@@ -208,6 +255,8 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 | Reset Zoom | Command+0 |
 | Toggle Outline | Control+Command+O |
 | Local History | Control+Command+H |
+| Add Comment | Control+Command+Y |
+| Problems | Control+Command+M |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |
 | Focus Next Region | F6 |
@@ -223,7 +272,7 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 
 | What | Where |
 |---|---|
-| Settings, your stylesheet, unsaved text, local history | `~/Library/Application Support/Folio` |
+| Settings, your stylesheet, unsaved text, local history, comments | `~/Library/Application Support/Folio` |
 | Logs | `~/Library/Logs/Folio` |
 | What Folio can make or download again, with the LaTeX engine and compiled PDFs | `~/Library/Caches/Folio` |
 

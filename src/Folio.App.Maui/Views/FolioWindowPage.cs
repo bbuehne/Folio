@@ -20,10 +20,6 @@ namespace Folio.App.Maui.Views;
 /// </summary>
 internal sealed partial class FolioWindowPage : ContentPage
 {
-    private const double FolderWidth = 260;
-    private const double SearchWidth = 340;
-    private const double HistoryWidth = 300;
-
     private static readonly IValueConverter Exists = new PresentConverter();
 
     private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6) };
@@ -37,6 +33,8 @@ internal sealed partial class FolioWindowPage : ContentPage
     private readonly Grid _folder = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], IsVisible = false };
     private readonly ColumnDefinition _folderColumn = new(0);
     private readonly ColumnDefinition _historyColumn = new(0);
+    private readonly ColumnDefinition _commentsColumn = new(0);
+    private readonly ColumnDefinition _problemsColumn = new(0);
     private readonly Grid _root;
     private FolderTree? _tree;
     private SearchPanel? _search;
@@ -54,7 +52,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         _root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
-            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _commentsColumn, _problemsColumn],
         };
         _root.Add(_folder, 0, 0);
         _root.SetRowSpan(_folder, 4);
@@ -75,17 +73,22 @@ internal sealed partial class FolioWindowPage : ContentPage
     /// <summary>The user works in this window, though the Mac may not have said so yet.</summary>
     public event EventHandler? Used;
 
+    /// <summary>Whether macOS gives this window the keyboard now. UIKit does not know: it has a key window in every scene.</summary>
+    public Func<bool> HasMacKeyboard { get; set; } = () => true;
+
     public void Bind(WindowViewModel window, EditorPages pages)
     {
         _window = window;
         _pages = pages;
         window.PropertyChanged += OnWindowChanged;
         window.RegionFocusRequested += OnRegionFocusRequested;
+        window.ProblemsPanelFocusRequested += OnProblemsFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
         DrawFolder();
-        ShowActive();
+        DrawProblems();
+        ShowActive(); // also the comments, which are the tab's
     }
 
     public void Release()
@@ -93,6 +96,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (_window is not { } window) return;
         window.PropertyChanged -= OnWindowChanged;
         window.RegionFocusRequested -= OnRegionFocusRequested;
+        window.ProblemsPanelFocusRequested -= OnProblemsFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs)
         {
@@ -104,12 +108,16 @@ internal sealed partial class FolioWindowPage : ContentPage
         DrawHistory();
         EndTree();
         EndSearch();
+        EndComments();
+        EndProblems();
         _window = null;
     }
 
     private void OnWindowChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.ShowsWorkspaceTree)) DrawFolder();
+        if (e.PropertyName is null or nameof(WindowViewModel.IsProblemsPanelOpen)) DrawProblems();
+        if (e.PropertyName is null or nameof(WindowViewModel.IsCommentsPanelOpen)) DrawComments();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
         DrawTabs();
         ShowActive();
@@ -159,6 +167,8 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (e.PropertyName is nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.LatexStatusDisplay)) DrawStatus(); // with every move of the caret
         else DrawDocumentState();
         if (e.PropertyName is null or nameof(DocumentTabViewModel.IsHistoryPanelOpen)) DrawHistory();
+        if (e.PropertyName is nameof(DocumentTabViewModel.ViewMode)) FitPanes();
+        if (e.PropertyName is nameof(DocumentTabViewModel.CommentNoticeText)) CommentsPanel.Announce(_shown!.CommentNoticeText);
     }
 
     private void OnNoticeChanged(object? sender, PropertyChangedEventArgs e) => DrawNotice();
@@ -241,10 +251,14 @@ internal sealed partial class FolioWindowPage : ContentPage
         _search = null;
     }
 
-    /// <summary>The user went from the document to a panel beside it.</summary>
+    /// <summary>
+    /// The keyboard went from the document to a panel beside it. A panel also does this by itself, when the row that had the keyboard is
+    /// gone. If the user is in another window then, in Settings for example, this one must not count as the window in use: Command+W would
+    /// close a tab in it. After a click macOS says itself that the window has the keyboard.
+    /// </summary>
     private void TookKeyboard()
     {
-        Used?.Invoke(this, EventArgs.Empty);
+        if (HasMacKeyboard()) Used?.Invoke(this, EventArgs.Empty);
         ActiveEditor?.LeaveKeyboard();
     }
 
@@ -276,20 +290,6 @@ internal sealed partial class FolioWindowPage : ContentPage
 
     /// <summary>The user opened the panel: the list gets the keyboard once it is laid out.</summary>
     private void OnHistoryFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _history?.TakeKeyboard());
-
-    /// <summary>In a narrow window the text keeps at least half of the room.</summary>
-    private void FitPanes()
-    {
-        double left = _window switch
-        {
-            { FindInFiles.IsOpen: true } => Width > 0 ? Math.Min(SearchWidth, Width / 2) : SearchWidth,
-            { IsSidebarVisible: true } => FolderWidth,
-            _ => 0,
-        };
-        _folderColumn.Width = left;
-        double room = Width - _folderColumn.Width.Value;
-        _historyColumn.Width = _history is null ? 0 : room > 0 ? Math.Min(HistoryWidth, room / 2) : HistoryWidth;
-    }
 
     protected override void OnSizeAllocated(double width, double height)
     {
@@ -381,12 +381,15 @@ internal sealed partial class FolioWindowPage : ContentPage
         {
             if (_shown is not null) _pages!.Find(_shown)?.Hide();
             Follow(tab);
+            _tabSwitched = true;
         }
 
         _empty.IsVisible = tab is null;
         DrawDocumentState();
         DrawNotice();
         DrawHistory();
+        DrawComments();
+        FitPanes(); // text and preview side by side need more room than one of them
         if (tab is null)
         {
             _failure.IsVisible = false;
@@ -450,7 +453,7 @@ internal sealed partial class FolioWindowPage : ContentPage
             ? []
             :
             [
-                tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
+                tab.CommentNoticeText, tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
                 tab.LatexStatusDisplay, tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
             ];
         _status.Text = string.Join("     ", parts.Where(p => !string.IsNullOrEmpty(p)));

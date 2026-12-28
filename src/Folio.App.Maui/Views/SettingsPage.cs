@@ -236,6 +236,7 @@ internal sealed class SettingsPage : ContentPage
         "#historyStorage" => (null, HistoryStorage()),
         "#historyExcluded" => (null, Text(_model.HistoryExcludedPatternsText, 14)),
         "history.exclude" => (null, StringList(_model.UserHistoryExclusions)),
+        "#commentsStorage" => (null, CommentsStorage()),
         "search.excludedFolders" => (null, StringList(_model.ExcludedFolders)),
         "largeFile.previewThresholdBytes" => Number(row, () => _model.PreviewThresholdMibText, v => _model.PreviewThresholdMibText = v, () => _model.PreviewThresholdError, ("MiB", "MiB"), Steps(1, 0.0625, 1048576)),
         "editor.wordWrap" => (Toggle(row, () => _model.WordWrap, v => _model.WordWrap = v), null),
@@ -362,6 +363,13 @@ internal sealed class SettingsPage : ContentPage
             Spacing = 8,
             Children = { folder, space, status, Buttons(Act("Clear History...", _model.ClearHistoryCommand, "Settings_ClearHistory"), Act("Show in Finder", _model.OpenHistoryFolderCommand, "Settings_OpenHistoryFolder")) },
         };
+    }
+
+    private VerticalStackLayout CommentsStorage()
+    {
+        Label status = Text(string.Empty, 14);
+        _draw.Add(() => Say(status, _model.CommentsStatusText));
+        return new VerticalStackLayout { Spacing = 8, Children = { status, Buttons(Act("Delete All Comments...", _model.DeleteAllCommentsCommand, "Settings_DeleteAllComments")) } };
     }
 
     private VerticalStackLayout SettingsFile() => new()

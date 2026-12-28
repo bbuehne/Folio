@@ -177,8 +177,8 @@ internal sealed class ProblemRow : UITableViewCell
     public static readonly NSString Key = new(nameof(ProblemRow));
 
     // The system's red and its second text colour are too light to read well on the grey behind the list.
-    private static readonly UIColor ErrorColor = Themed(UIColor.FromRGB(0xA8, 0x1C, 0x14), UIColor.FromRGB(0xFF, 0x9B, 0x93));
-    private static readonly UIColor QuietColor = Themed(UIColor.FromRGB(0x55, 0x55, 0x55), UIColor.FromRGB(0xC4, 0xC4, 0xC4));
+    public static readonly UIColor ErrorColor = Themed(UIColor.FromRGB(0xA8, 0x1C, 0x14), UIColor.FromRGB(0xFF, 0x9B, 0x93));
+    public static readonly UIColor QuietColor = Themed(UIColor.FromRGB(0x55, 0x55, 0x55), UIColor.FromRGB(0xC4, 0xC4, 0xC4));
 
     private readonly UILabel _text = new() { LineBreakMode = UILineBreakMode.TailTruncation };
     private readonly UIToolTipInteraction _tip = new();
@@ -214,7 +214,7 @@ internal sealed class ProblemRow : UITableViewCell
         _text.Frame = ContentView.Bounds.Inset(12, 2);
     }
 
-    private static UIColor Themed(UIColor light, UIColor dark) =>
+    public static UIColor Themed(UIColor light, UIColor dark) =>
         UIColor.FromDynamicProvider(traits => traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark ? dark : light);
 
     /// <summary>VoiceOver and other helpers press a row.</summary>

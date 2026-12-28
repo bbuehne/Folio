@@ -21,9 +21,11 @@ export type RangeRevealEditor = Pick<MonacoEditor.ICodeEditor, 'setSelection' | 
 /**
  * `view.reveal` with an end (folio-y2u.11, ADR 0532): selects the range and centers it. Both ends are clamped to the model (a
  * file changed since a search may be shorter now), an end before the start selects nothing and leaves the caret at the start,
- * and the caret ends at the range's end (Monaco's direction for a plain range), as after a Ctrl+F match.
+ * and the caret ends at the range's end (Monaco's direction for a plain range), as after a Ctrl+F match. `scroll` is
+ * `ScrollType.Immediate`: Monaco glides by default, and when the pane gets its width meanwhile (a document just opened in Split)
+ * it puts the view back to the line then at the top, which stops the glide halfway.
  */
-export function revealRangeIn(editor: RangeRevealEditor, range: TextRange): void {
+export function revealRangeIn(editor: RangeRevealEditor, range: TextRange, scroll: MonacoEditor.ScrollType): void {
   const model = editor.getModel();
   if (model === null) return;
   const start = model.validatePosition({ lineNumber: range.startLine, column: range.startColumn });
@@ -31,7 +33,7 @@ export function revealRangeIn(editor: RangeRevealEditor, range: TextRange): void
   if (end.lineNumber < start.lineNumber || (end.lineNumber === start.lineNumber && end.column < start.column)) end = start;
   const selection = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
   editor.setSelection(selection);
-  editor.revealRangeInCenter(selection);
+  editor.revealRangeInCenter(selection, scroll);
   editor.focus();
 }
 
@@ -147,6 +149,12 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
     if (editor.getOption(monaco.editor.EditorOption.glyphMargin) !== on) editor.updateOptions({ glyphMargin: on });
   };
 
+  // Before going to a line: `automaticLayout` measures the pane only later. In a pane shown a moment ago the editor would still have
+  // no height, and the middle of the view would be its top edge.
+  const measure = (): void => {
+    editor.layout();
+  };
+
   const port: MonacoEditorPort = {
     editor,
 
@@ -247,13 +255,15 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       const model = editor.getModel();
       if (model === null) return;
       const p = model.validatePosition({ lineNumber: line, column });
+      measure();
       editor.setPosition(p);
-      editor.revealPositionInCenter(p);
+      editor.revealPositionInCenter(p, monaco.editor.ScrollType.Immediate); // see revealRangeIn
       editor.focus();
     },
 
     revealRange(range: TextRange): void {
-      revealRangeIn(editor, range);
+      measure();
+      revealRangeIn(editor, range, monaco.editor.ScrollType.Immediate);
     },
 
     setChangeMarks(marks: ChangeMarksDrawing): void {
@@ -284,12 +294,13 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       );
     },
 
-    revealChangeMark(line: number): void {
+    revealChangeMark(line: number, jump: boolean): void {
       const model = editor.getModel();
       if (model === null) return;
       const n = Math.min(model.getLineCount(), Math.max(1, Math.floor(line)));
+      if (jump) measure();
       editor.setPosition({ lineNumber: n, column: 1 });
-      editor.revealLineInCenterIfOutsideViewport(n);
+      editor.revealLineInCenterIfOutsideViewport(n, jump ? monaco.editor.ScrollType.Immediate : monaco.editor.ScrollType.Smooth); // see revealRangeIn
       editor.focus();
     },
 

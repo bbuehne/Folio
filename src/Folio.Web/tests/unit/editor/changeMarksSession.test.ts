@@ -108,6 +108,11 @@ describe('change marks in the session', () => {
     at(7);
     session.goToChangeMark(-1);
     expect(editor.markReveals).toEqual([2, 5, 7, 2, 7, 5]);
+    expect(editor.markJumps).toEqual(Array.from({ length: 6 }, () => false));
+
+    session.goToChangeMark(1, true); // follow mode: the first one, and at once
+    expect(editor.markReveals.at(-1)).toBe(2);
+    expect(editor.markJumps.at(-1)).toBe(true);
   });
 
   it('F8 does nothing without marks, and after the user typed (the raw marks are gone)', () => {

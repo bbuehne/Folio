@@ -32,6 +32,8 @@ internal static class MacMenus
         [CommandIds.LineEndingLf, CommandIds.LineEndingCrLf],
     ];
 
+    private static readonly string[][] Comments = [[CommandIds.EditAddComment, CommandIds.EditCopyOpenComments]];
+
     private static readonly string[][] Find =
     [
         [CommandIds.SearchFind, CommandIds.SearchFindNext, CommandIds.SearchFindPrevious, CommandIds.SearchReplace],
@@ -44,7 +46,7 @@ internal static class MacMenus
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewShowInPdf],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
-        [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewToggleOutline, CommandIds.ViewHistory],
+        [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewToggleOutline, CommandIds.ViewHistory, CommandIds.ViewComments, CommandIds.ViewProblems, CommandIds.ViewBacklinks],
     ];
 
     private static readonly string[][] Changes =
@@ -86,7 +88,7 @@ internal static class MacMenus
     /// it does not keep.
     /// </summary>
     public static IReadOnlySet<string> Offered { get; } =
-        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab, [Window], Help }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
+        new[] { File, Undo, Convert, Comments, Find, View, Changes, Folder, Tab, [Window], Help }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
 
     public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
@@ -99,7 +101,7 @@ internal static class MacMenus
 
         builder.InsertSiblingMenuAfter(UIMenu.Create("File", [Inline(File[0]), Recent(), .. File[1..].Select(Inline)]), UIMenuIdentifier.Application.GetConstant()!);
         builder.InsertChildMenuAtStart(Inline(Undo[0]), UIMenuIdentifier.Edit.GetConstant()!);
-        foreach (string[] group in Find.Concat(Convert)) builder.InsertChildMenuAtEnd(Inline(group), UIMenuIdentifier.Edit.GetConstant()!);
+        foreach (string[] group in Find.Concat(Convert).Concat(Comments)) builder.InsertChildMenuAtEnd(Inline(group), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuAfter(Menu("View", View), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Changes", Changes), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);

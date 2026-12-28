@@ -15,7 +15,7 @@ public static class Program
     {
         ArgumentNullException.ThrowIfNull(args);
         // Launch Services may add arguments of its own (-NS..., -psn_...); only paths are ours.
-        string[] files = [.. args.Where(a => !a.StartsWith('-') && File.Exists(a)).Select(Path.GetFullPath)];
+        string[] files = [.. args.Where(a => !a.StartsWith('-') && (File.Exists(a) || Directory.Exists(a))).Select(Path.GetFullPath)];
         AppPaths paths = AppPaths.FromEnvironment(null);
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio");

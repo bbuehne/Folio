@@ -3,9 +3,12 @@ using System.ComponentModel;
 using System.Windows.Input;
 using Folio.App.Maui.WebHost;
 using Folio.Core.Changes;
+using Folio.Core.Paths;
 using Folio.ViewModels;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.Workspace;
+using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Maui.Views;
 
@@ -15,6 +18,10 @@ namespace Folio.App.Maui.Views;
 /// </summary>
 internal sealed class FolioWindowPage : ContentPage
 {
+    private const double FolderWidth = 260;
+
+    private static readonly IValueConverter Exists = new PresentConverter();
+
     private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6) };
     private readonly HorizontalStackLayout _modes = new() { Spacing = 4, Padding = new Thickness(8, 6), HorizontalOptions = LayoutOptions.End };
     private readonly Grid _bar = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
@@ -24,9 +31,13 @@ internal sealed class FolioWindowPage : ContentPage
     private readonly VerticalStackLayout _failure = new() { Spacing = 12, Padding = 24, IsVisible = false };
     private readonly Label _empty = new() { Text = "No document is open. Press Command+N for a new one, or Command+O to open a file.", FontSize = 16, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
     private readonly Label _status = new() { Padding = new Thickness(12, 6), FontSize = 13, AutomationId = "Status" };
+    private readonly Grid _folder = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], IsVisible = false };
+    private readonly ColumnDefinition _folderColumn = new(0);
+    private FolderTree? _tree;
     private WindowViewModel? _window;
     private EditorPages? _pages;
     private DocumentTabViewModel? _shown;
+    private EarlyKeys? _between;
 
     public FolioWindowPage()
     {
@@ -35,19 +46,26 @@ internal sealed class FolioWindowPage : ContentPage
         var root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star)],
         };
-        root.Add(_bar, 0, 0);
-        root.Add(_notice, 0, 1);
-        root.Add(_formatNote, 0, 2);
-        root.Add(_editors, 0, 3);
-        root.Add(_empty, 0, 3);
-        root.Add(_failure, 0, 3);
-        root.Add(_status, 0, 4);
+        root.Add(_folder, 0, 0);
+        root.SetRowSpan(_folder, 5);
+        root.Add(_bar, 1, 0);
+        root.Add(_notice, 1, 1);
+        root.Add(_formatNote, 1, 2);
+        root.Add(_editors, 1, 3);
+        root.Add(_empty, 1, 3);
+        root.Add(_failure, 1, 3);
+        root.Add(_status, 1, 4);
         Content = root;
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#f3f3f3"), Color.FromArgb("#202020"));
         _notice.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#fff4ce"), Color.FromArgb("#433519"));
+        _folder.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
         foreach (Label label in new[] { _formatNote, _empty, _status }) SetTextColor(label);
     }
+
+    /// <summary>The user works in this window, though the Mac may not have said so yet.</summary>
+    public event EventHandler? Used;
 
     public void Bind(WindowViewModel window, EditorPages pages)
     {
@@ -57,6 +75,7 @@ internal sealed class FolioWindowPage : ContentPage
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
+        DrawFolder();
         ShowActive();
     }
 
@@ -72,11 +91,13 @@ internal sealed class FolioWindowPage : ContentPage
         }
 
         Follow(null);
+        EndTree();
         _window = null;
     }
 
     private void OnWindowChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.IsSidebarVisible)) DrawFolder();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
         DrawTabs();
         ShowActive();
@@ -141,6 +162,110 @@ internal sealed class FolioWindowPage : ContentPage
             Button close = MakeButton("✕", () => _ = window.CloseTabAsync(tab), active);
             SemanticProperties.SetDescription(close, "Close " + tab.Title);
             _tabs.Add(new HorizontalStackLayout { Children = { open, close } });
+        }
+    }
+
+    private void DrawFolder()
+    {
+        bool shown = _window is { IsSidebarVisible: true };
+        _folder.IsVisible = shown;
+        _folderColumn.Width = shown ? FolderWidth : 0;
+        if (ReferenceEquals(_tree?.Workspace, _window?.Workspace)) return;
+        EndTree();
+        if (_window?.Workspace is not { } workspace) return;
+
+        var name = new Label { Text = workspace.Name, FontSize = 14, FontAttributes = FontAttributes.Bold, Padding = new Thickness(12, 12, 12, 8), LineBreakMode = LineBreakMode.MiddleTruncation, AutomationId = "FolderName" };
+        ToolTipProperties.SetText(name, workspace.Root);
+        SetTextColor(name);
+        var problem = new Label { FontSize = 14, Padding = new Thickness(12, 0, 12, 8), AutomationId = "FolderProblem" };
+        problem.SetBinding(Label.TextProperty, new Binding(nameof(WorkspaceViewModel.Error), source: workspace));
+        problem.SetBinding(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.Error), source: workspace, converter: Exists));
+        SetTextColor(problem);
+        _tree = new FolderTree
+        {
+            Workspace = workspace,
+            Rows = new WorkspaceTreeRows(workspace, _pages!.Dispatcher),
+            Commands = _pages.Commands,
+            Run = RunInFolder,
+            Open = OpenFromFolder,
+            TookKeyboard = () =>
+            {
+                Used?.Invoke(this, EventArgs.Empty);
+                ActiveEditor?.LeaveKeyboard();
+            },
+        };
+        _folder.Add(name, 0, 0);
+        _folder.Add(problem, 0, 1);
+        _folder.Add(_tree, 0, 2);
+    }
+
+    private void EndTree()
+    {
+        _tree?.Rows.Dispose();
+        _tree?.Handler?.DisconnectHandler();
+        _tree = null;
+        _folder.Clear();
+    }
+
+    public TabEditor? ActiveEditor => _shown is null ? null : _pages?.Find(_shown);
+
+    /// <summary>The text gets the keyboard, unless a file is being opened: that one will have it.</summary>
+    public void TakeKeyboard()
+    {
+        if (_between is null) ActiveEditor?.TakeKeyboard();
+    }
+
+    /// <summary>
+    /// Opens the file <paramref name="path"/>. The user may type on at once: what comes before the file is there goes to that file, and never
+    /// to the document shown until then. When the file does not open, it is dropped.
+    /// </summary>
+    public async Task OpenKeepingKeysAsync(Func<Task> open, string path)
+    {
+        if (_between is not null || Handler?.PlatformView is not UIKit.UIView room)
+        {
+            await open().ConfigureAwait(true);
+            return;
+        }
+
+        var keys = new EarlyKeys();
+        _between = keys;
+        keys.Begin(room);
+        ActiveEditor?.LeaveKeyboard();
+        keys.Take();
+        try
+        {
+            await open().ConfigureAwait(true);
+        }
+        finally
+        {
+            string text = keys.TakeText();
+            keys.End();
+            _between = null;
+            TabEditor? editor = ActiveEditor;
+            editor?.TakeKeyboard();
+            if (text.Length > 0 && editor?.Tab.FilePath is { } opened && PathIdentity.Equals(opened, path)) editor.TypeFirst(text);
+        }
+    }
+
+    /// <summary>A command acts on the window used last: that is this one, also when the Mac has not said so yet.</summary>
+    private void RunInFolder(string id)
+    {
+        Used?.Invoke(this, EventArgs.Empty);
+        MacShell.Current?.RunCommand(id);
+    }
+
+    private async void OpenFromFolder(WorkspaceItemViewModel item)
+    {
+        if (_window?.Workspace is not { } workspace || _pages is not { } pages) return;
+        try
+        {
+            if (item.IsFolder) await workspace.OpenAsync(item).ConfigureAwait(true);
+            else await OpenKeepingKeysAsync(() => workspace.OpenAsync(item), item.FullPath).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            pages.Log.LogError(ex, "Opening a file from the folder failed");
+            await pages.Dialogs.ShowErrorAsync($"Could not open {item.Name}", ex.Message).ConfigureAwait(true);
         }
     }
 
@@ -282,4 +407,11 @@ internal sealed class FolioWindowPage : ContentPage
     }
 
     internal static void SetTextColor(Label label) => label.SetAppThemeColor(Label.TextColorProperty, Colors.Black, Colors.White);
+
+    private sealed class PresentConverter : IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value is not null;
+
+        public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+    }
 }

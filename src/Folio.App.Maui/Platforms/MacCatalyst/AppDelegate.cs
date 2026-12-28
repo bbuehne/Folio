@@ -39,8 +39,10 @@ public class AppDelegate : MauiUIApplicationDelegate
         base.ValidateCommand(command);
         if (command.Action?.Name == CommandAction && MacShell.Current?.Commands is { } commands)
         {
-            bool enabled = commands.TryGet(command.PropertyList?.ToString() ?? string.Empty, out FolioCommand? found) && found!.IsEnabled;
+            string id = command.PropertyList?.ToString() ?? string.Empty;
+            bool enabled = commands.TryGet(id, out FolioCommand? found) && found!.IsEnabled;
             command.Attributes = enabled ? 0 : UIMenuElementAttributes.Disabled;
+            command.State = MacShell.Current?.IsOn(id) == true ? UIMenuElementState.On : UIMenuElementState.Off;
         }
     }
 

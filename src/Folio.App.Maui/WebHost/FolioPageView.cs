@@ -4,6 +4,7 @@ using Folio.ViewModels.Editor;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Handlers;
+using UIKit;
 using WebKit;
 
 namespace Folio.App.Maui.WebHost;
@@ -41,12 +42,20 @@ internal sealed class FolioPageView : View
     /// <summary>Keeps what is typed until the page has opened its document.</summary>
     public EarlyKeys? Keys { get; internal set; }
 
-    public void Load() => Web?.LoadRequest(new NSUrlRequest(new NSUrl(StartAddress)));
+    public void Load()
+    {
+        if (Web is not { } web) return;
+        Keys?.Begin(web);
+        web.LoadRequest(new NSUrlRequest(new NSUrl(StartAddress)));
+    }
 }
 
 internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebView>(Mapper)
 {
     private const string BridgeName = "folio";
+
+    private static readonly UIColor Paper = UIColor.FromDynamicProvider(traits =>
+        traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark ? UIColor.FromRGB(0x1e, 0x1e, 0x1e) : UIColor.White);
 
     public static readonly PropertyMapper<FolioPageView, FolioPageViewHandler> Mapper = new(ViewMapper);
 
@@ -68,6 +77,8 @@ internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebV
             UIDelegate = new NoNewWindows(view.Log),
             AllowsBackForwardNavigationGestures = false,
             AllowsLinkPreview = false,
+            Opaque = false, // else it is white until the page draws itself, a flash in the dark theme
+            BackgroundColor = Paper,
 #if DEBUG
             Inspectable = true,
 #endif
@@ -75,7 +86,6 @@ internal sealed class FolioPageViewHandler() : ViewHandler<FolioPageView, WKWebV
         web.ScrollView.ScrollEnabled = false; // the page scrolls its own panes
         web.AddGestureRecognizer(new InputWatch(view.Used));
         view.Keys = new EarlyKeys();
-        web.AddSubview(view.Keys);
         view.Web = web;
         view.Load();
         return web;

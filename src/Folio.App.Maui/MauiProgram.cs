@@ -1,3 +1,4 @@
+using Folio.App.Maui.Views;
 using Folio.App.Maui.WebHost;
 
 namespace Folio.App.Maui;
@@ -12,6 +13,7 @@ public static class MauiProgram
             {
                 handlers.AddHandler<FolioPageView, FolioPageViewHandler>();
                 handlers.AddHandler<HtmlContentView, HtmlContentViewHandler>();
+                handlers.AddHandler<FolderTree, FolderTreeHandler>();
             });
         return builder.Build();
     }

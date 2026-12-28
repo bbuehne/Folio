@@ -37,6 +37,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private readonly List<string> _openedEarly = [];
     private AppViewModel? _app;
     private MacDialogs? _dialogs;
+    private MacQuickOpen? _quickOpen;
     private RecentStore? _recent;
     private SettingsStore? _settings;
     private MacThemeService? _theme;
@@ -99,6 +100,10 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
             HistoryStore.For(paths, HistoryOptions.FromSettings(_settings.Current.History), loggerFactory: logging.LoggerFactory), log: historyLog);
         app.AttachHistory(_history, historyLog);
 
+        app.AttachWorkspaceServices(new MacWorkspaceShell(dialogs), new MacTrash());
+        _quickOpen = new MacQuickOpen(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.QuickOpen"));
+        app.AttachQuickOpen(_quickOpen);
+
         _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
         var context = new EditorHostContext(ThemeOf(_theme.Current), _settings.Current, app.Commands, clipboard: clipboard)
         {
@@ -145,6 +150,16 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         else _openedEarly.AddRange(files);
     }
 
+    /// <summary>Whether the setting a menu item switches is on; null for every other command.</summary>
+    public bool? IsOn(string id) => _app?.MostRecentWindow is not { } window ? null : id switch
+    {
+        CommandIds.WorkspaceToggleSidebar => window.IsSidebarVisible,
+        CommandIds.WorkspaceToggleHidden => window.Workspace?.ShowHidden,
+        CommandIds.WorkspaceToggleSupportedOnly => window.Workspace?.ShowSupportedOnly,
+        CommandIds.WorkspaceToggleIgnored => window.Workspace?.ShowIgnored,
+        _ => null,
+    };
+
     public async void RunCommand(string? id)
     {
         if (id is null || Commands is not { } commands) return;
@@ -154,6 +169,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
             return;
         }
 
+        _quickOpen?.Close(); // the command is for the text
         try
         {
             CommandExecutionResult result = await commands.ExecuteAsync(id).ConfigureAwait(true);

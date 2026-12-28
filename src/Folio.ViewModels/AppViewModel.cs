@@ -66,6 +66,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private IWorkspaceShell? _workspaceShell;
     private IRecycleBin? _recycleBin;
     private IDocumentPrinter? _printer;
+    private bool _compilesLatex = true;
     private Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? _htmlDocumentRemoteFetch;
     private UpdateCoordinator? _updates;
     private TabColorService _tabColors = new(TabColorStore.InMemory());
@@ -270,9 +271,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     /// <summary>
     /// Connects the shell's PDF and print service (folio-u6y.1, ADR 0611). Call once at startup. Without it Export to PDF and
-    /// Print report that printing is not available.
+    /// Print report that printing is not available. A shell that cannot compile LaTeX passes false for
+    /// <paramref name="compilesLatex"/>: a <c>.tex</c> document then says so instead of how to compile it (ADR 0892).
     /// </summary>
-    public void AttachPrinting(IDocumentPrinter printer)
+    public void AttachPrinting(IDocumentPrinter printer, bool compilesLatex = true)
     {
         ArgumentNullException.ThrowIfNull(printer);
         if (_printer is not null)
@@ -281,6 +283,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _printer = printer;
+        _compilesLatex = compilesLatex;
     }
 
     /// <summary>The tab color rules every window shares (folio-7s4, ADR 0823). In memory until <see cref="AttachTabColors"/>.</summary>
@@ -398,7 +401,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     }
 
     /// <summary>The print service with the page settings as they are now (settings change live), or null when none is attached.</summary>
-    internal PrintServices? PrintServices => _printer is null ? null : new PrintServices(_printer, _settingsStore?.Current.Print ?? new PrintSettings());
+    internal PrintServices? PrintServices => _printer is null ? null : new PrintServices(_printer, _settingsStore?.Current.Print ?? new PrintSettings(), _compilesLatex);
 
     /// <summary>The settings as they are now (they change live), or the documented defaults when none are attached.</summary>
     internal FolioSettings CurrentSettings => _settingsStore?.Current ?? FolioSettings.Defaults;

@@ -27,7 +27,8 @@
 | Privacy and security | scripts in HTML, sites that open without asking | remote content in Markdown and HTML: on the Mac the pages never load anything from the internet, so they would change nothing |
 | Keyboard | shortcuts, of the commands the Mac's menus offer | the pointer to the shortcuts page |
 | About | version, settings file | update check: there is no download to check for; the pointer to the shortcuts |
-| Print and PDF, Windows integration, Connections | | the whole page: the Mac app has none of these yet |
+| Print and PDF | (since then: ADR 0892) all of it | |
+| Windows integration, Connections | | the whole page: the Mac app has none of these yet |
 
 - **Recording a shortcut:** the Settings window sees each key press before the menu bar does. While recording, Command+S is the new key and
   saves nothing. Recording ends when the window loses the keyboard.

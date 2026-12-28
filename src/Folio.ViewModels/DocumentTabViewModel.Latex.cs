@@ -85,6 +85,12 @@ public sealed partial class DocumentTabViewModel
             return session.GetCompiledPdf();
         }
 
+        if (PrintServicesLocator?.Invoke() is { CompilesLatex: false })
+        {
+            // No view will ever compile it here (ADR 0892): do not send the user to one.
+            return Latex.LatexCompiledPdf.None("This version of Folio cannot compile LaTeX yet, so there is no PDF.");
+        }
+
         return _filePath is null
             ? Latex.LatexCompiledPdf.None("Save this document as a .tex file so it can be compiled; there is no compiled PDF yet.")
             : Latex.LatexCompiledPdf.None("There is no compiled PDF yet. Show the document in the Rendered or Split view to compile it, then try again.");

@@ -314,6 +314,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
                 Dispatcher = _dispatcher,
                 Log = logging.LoggerFactory.CreateLogger("Folio.Editor"),
             };
+            app.AttachPrinting(new MacDocumentPrinter(Windows.Editors.UserWeb, () => Windows.FrontWindow, logging.LoggerFactory.CreateLogger("Folio.Print")), compilesLatex: false);
         }
         catch (Exception ex)
         {

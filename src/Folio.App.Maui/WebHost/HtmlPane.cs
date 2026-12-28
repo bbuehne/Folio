@@ -6,8 +6,11 @@ using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Search;
+using Folio.ViewModels.Shell;
 using Foundation;
 using Microsoft.Extensions.Logging;
+using UIKit;
+using WebKit;
 
 namespace Folio.App.Maui.WebHost;
 
@@ -15,7 +18,7 @@ namespace Folio.App.Maui.WebHost;
 /// The rendered view of an HTML tab: a bar (Reload, the scripts switch, what the view has to say) over the isolated page. The
 /// <see cref="HtmlPreviewSession"/> decides what is shown and when it loads again; this carries it out. Main thread.
 /// </summary>
-internal sealed class HtmlPane : Grid, IDisposable
+internal sealed class HtmlPane : Grid, IHtmlViewPrinting, IShownPage, IDisposable
 {
     private static readonly TimeSpan AnswerTime = TimeSpan.FromMilliseconds(700);
 
@@ -55,6 +58,7 @@ internal sealed class HtmlPane : Grid, IDisposable
         _session.HeadingRevealRequested += OnHeadingRevealRequested;
         _tab.HtmlFindRequested += OnFindRequested;
         _requests = _session.UserRequests;
+        _session.AttachPrintView(this);
         LoadState();
     }
 
@@ -70,6 +74,42 @@ internal sealed class HtmlPane : Grid, IDisposable
         _shown = false;
     }
 
+    // ---- printing the page as it is (ADR 0849) ----
+
+    IPrintablePage IHtmlViewPrinting.Page => this;
+
+    WKWebView? IShownPage.Web => _view?.Web;
+
+    public bool IsShowingPage => !_disposed && _shown && _view?.Web is not null;
+
+    public long LoadedRevision => _finished ? _page.Revision : -1;
+
+    public int RequestsInFlight => _view?.Requests?.InFlight ?? 0;
+
+    public Task<string?> ReadPrintReadinessJsonAsync(CancellationToken cancellationToken) =>
+        _finished && _view is { } view ? view.RunAsync(UserContentScripts.ReadPrintReadiness).WaitAsync(cancellationToken) : Task.FromResult<string?>(null);
+
+    public Task<bool> SetPrintColorSchemeAsync(bool light, CancellationToken cancellationToken)
+    {
+        if (_view?.Web is not { } web) return Task.FromResult(false);
+        web.OverrideUserInterfaceStyle = light ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Unspecified;
+        return Task.FromResult(true);
+    }
+
+    public async Task<Func<Task>> KeepPlaceAsync()
+    {
+        if (_view is not { } view) return () => Task.CompletedTask;
+        long turn = _turn;
+        Task<string?> read = view.RunAsync(UserContentScripts.ReadScroll);
+        ScrollRead? place = await Task.WhenAny(read, Task.Delay(AnswerTime)).ConfigureAwait(true) == read ? UserContentScripts.ParseScroll(await read.ConfigureAwait(true)) : null;
+        return async () =>
+        {
+            // A load since then keeps the place itself.
+            if (place is not { } at || _disposed || turn != _turn || !_finished || _view != view) return;
+            await Task.WhenAny(view.RunAsync(UserContentScripts.RestoreScroll(at.X, at.Y)), Task.Delay(AnswerTime)).ConfigureAwait(true);
+        };
+    }
+
     public void TakeKeyboard() => _view?.Web?.BecomeFirstResponder();
 
     public void Dispose()
@@ -81,6 +121,7 @@ internal sealed class HtmlPane : Grid, IDisposable
         _session.ZoomChanged -= OnZoomChanged;
         _session.HeadingRevealRequested -= OnHeadingRevealRequested;
         _tab.HtmlFindRequested -= OnFindRequested;
+        _session.AttachPrintView(null);
         _session.Dispose();
         EndView();
     }

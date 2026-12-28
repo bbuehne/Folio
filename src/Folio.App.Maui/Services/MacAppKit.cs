@@ -99,12 +99,25 @@ internal static partial class MacAppKit
 
     /// <summary>
     /// Shows <paramref name="press"/> every key press in Folio's windows before the menu bar and the controls get it, until the watch is
-    /// ended with <see cref="StopWatchingKeys"/>. True means the press is dealt with and goes no further.
+    /// ended with <see cref="StopWatchingKeys"/>. True means the press is dealt with and goes no further. An exception goes to
+    /// <paramref name="failed"/> and the press goes on: thrown into the system's call, it would end Folio.
     /// </summary>
-    public static unsafe NSObject? WatchKeys(Func<MacKeyEvent, bool> press)
+    public static unsafe NSObject? WatchKeys(Func<MacKeyEvent, bool> press, Action<Exception> failed)
     {
+        Func<MacKeyEvent, bool> guarded = key =>
+        {
+            try
+            {
+                return press(key);
+            }
+            catch (Exception ex)
+            {
+                failed(ex);
+                return false;
+            }
+        };
         delegate* unmanaged<nint, nint, nint> trampoline = &OnKeyDown;
-        using var block = new BlockLiteral(trampoline, press, typeof(MacAppKit), nameof(OnKeyDown));
+        using var block = new BlockLiteral(trampoline, guarded, typeof(MacAppKit), nameof(OnKeyDown));
         BlockLiteral* pointer = &block;
         return ObjCRuntime.Runtime.GetNSObject(SendMonitor(
             Class.GetHandle("NSEvent"), Selector.GetHandle("addLocalMonitorForEventsMatchingMask:handler:"), KeyDownMask, (nint)pointer));

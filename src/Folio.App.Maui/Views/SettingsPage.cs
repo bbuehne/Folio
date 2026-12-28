@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Input;
+using Folio.Core.Settings;
 using Folio.ViewModels.Settings;
 using Foundation;
 using Microsoft.Maui.Controls.Shapes;
@@ -244,6 +245,12 @@ internal sealed class SettingsPage : ContentPage
         "markdown.customCss" => (Toggle(row, () => _model.CustomCss, v => _model.CustomCss = v), Act("Open Stylesheet", _model.OpenStylesheetCommand, "Settings_OpenStylesheet")),
         "html.scriptsEnabledByDefault" => (Toggle(row, () => _model.ScriptsEnabledByDefault, v => _model.ScriptsEnabledByDefault = v), null),
         "html.openLinksWithoutAsking" => (null, StringList(_model.LinkSites)),
+        "print.pageSize" => (null, Choice(row, _model.PrintPageSizeChoices, () => _model.PrintPageSize, v => _model.PrintPageSize = v)),
+        "print.orientation" => (Choice(row, _model.PrintOrientationChoices, () => _model.PrintOrientation, v => _model.PrintOrientation = v), null),
+        "print.marginMm" => Number(row, () => _model.PrintMarginMmText, v => _model.PrintMarginMmText = v, () => _model.PrintMarginMmError, ("mm", "mm"), Steps(1, PrintSettings.MinMarginMm, PrintSettings.MaxMarginMm)),
+        "print.theme" => (null, Choice(row, _model.PrintThemeChoices, () => _model.PrintTheme, v => _model.PrintTheme = v)),
+        "print.backgrounds" => (Toggle(row, () => _model.PrintBackgrounds, v => _model.PrintBackgrounds = v), null),
+        "print.headerAndFooter" => (Toggle(row, () => _model.PrintHeaderAndFooter, v => _model.PrintHeaderAndFooter = v), null),
         "keyboard.shortcuts" => (null, _model.Shortcuts is { } shortcuts ? Shortcuts(shortcuts) : null),
         "#version" => (Text(_model.VersionText, 15, middle: true), null),
         "#settingsFile" => (null, SettingsFile()),

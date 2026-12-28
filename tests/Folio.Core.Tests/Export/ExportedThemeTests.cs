@@ -37,4 +37,40 @@ public sealed class ExportedThemeTests
         Assert.False(ExportedTheme.IsLight(""));
         Assert.False(ExportedTheme.IsLight("<html"));
     }
+
+    private static string Exported(string theme, string styles, string text = "") =>
+        $"<!DOCTYPE html>\n<html data-folio-theme=\"{theme}\">\n<head>\n<style>\nbody {{ color: red; }}\n</style>\n{styles}</head>\n<body>{text}</body>\n</html>\n";
+
+    [Fact]
+    public void The_sheet_of_a_dark_document_has_the_colour_the_file_states()
+    {
+        // As pageStyle in document.ts writes it (its own test holds the same text).
+        string html = Exported("dark", "<style>\n@page { background: #1e1e1e; }\n</style>\n");
+
+        Assert.Equal(new SheetColor(30 / 255.0, 30 / 255.0, 30 / 255.0), ExportedTheme.SheetColor(html));
+        Assert.Equal(new SheetColor(0, 0, 0), ExportedTheme.SheetColor(html.Replace("#1e1e1e", "#000000", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<style>\n@page { background: #1e1e; }\n</style>\n")]
+    [InlineData("<style>\n@page { background: #zzzzzz; }\n</style>\n")]
+    [InlineData("<style>\n@page { background: #1e1e1e")]
+    public void Without_such_a_rule_the_sheet_stays_white(string styles)
+    {
+        Assert.Null(ExportedTheme.SheetColor(Exported("light", styles)));
+    }
+
+    [Fact]
+    public void The_rule_in_the_text_of_a_document_colours_nothing()
+    {
+        Assert.Null(ExportedTheme.SheetColor(Exported("light", "", "<code>@page { background: #1e1e1e; }</code>")));
+    }
+
+    [Fact]
+    public void A_document_folio_did_not_write_colours_nothing()
+    {
+        Assert.Null(ExportedTheme.SheetColor("<html><head><style>@page { background: #1e1e1e; }</style></head></html>"));
+        Assert.Null(ExportedTheme.SheetColor(""));
+    }
 }

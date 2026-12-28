@@ -25,8 +25,10 @@
   const addFrame = set => { const frame = document.createElement('iframe'); set(frame); document.body.append(frame); return frame; };
   const worker = code => new Worker(URL.createObjectURL(new Blob([code])));
 
+  const connections = []; // kept: one that is collected as garbage may not have reached its server yet
   const peer = (Peer, server) => {
     const connection = new Peer({ iceServers: [server] });
+    connections.push(connection);
     connection.createDataChannel('x');
     return connection.createOffer().then(offer => connection.setLocalDescription(offer));
   };
@@ -45,15 +47,19 @@
   probe(() => worker(`new WebSocket('ws://127.0.0.1:$worker-websocket$/')`));
   probe(() => worker(`new WebTransport('https://127.0.0.1:$worker-webtransport$/').ready.catch(()=>{})`));
 
-  probe(() => peer(RTCPeerConnection, stun('$stun$')));
-  probe(() => peer(RTCPeerConnection, turn('$turn$')));
-  probe(() => peer(addFrame(() => {}).contentWindow.RTCPeerConnection, stun('$blank-frame-stun$')));
-  probe(() => {
-    const outer = addFrame(() => {}).contentDocument;
-    const inner = outer.createElement('iframe');
-    outer.body.append(inner);
-    return peer(inner.contentWindow.RTCPeerConnection, stun('$nested-frame-stun$'));
-  });
+  // Tried again with the first steps below: on a slow computer a single try did not always reach its server.
+  const peers = () => {
+    probe(() => peer(RTCPeerConnection, stun('$stun$')));
+    probe(() => peer(RTCPeerConnection, turn('$turn$')));
+    probe(() => peer(addFrame(() => {}).contentWindow.RTCPeerConnection, stun('$blank-frame-stun$')));
+    probe(() => {
+      const outer = addFrame(() => {}).contentDocument;
+      const inner = outer.createElement('iframe');
+      outer.body.append(inner);
+      return peer(inner.contentWindow.RTCPeerConnection, stun('$nested-frame-stun$'));
+    });
+  };
+  peers();
   probe(() => {
     const written = addFrame(() => {}).contentDocument;
     written.open();
@@ -76,6 +82,7 @@
     () => setInterval(() => probe(() => addFrame(frame => { frame.srcdoc = '<img src="https://127.0.0.1:9/i.png">'; })), 100),
   ];
   const next = () => setTimeout(() => {
+    if (steps.length > 3) peers();
     probe(steps.shift());
     if (steps.length > 0) next();
   }, 2000);

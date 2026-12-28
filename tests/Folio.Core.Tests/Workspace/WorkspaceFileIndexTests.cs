@@ -377,6 +377,30 @@ public sealed class WorkspaceFileIndexTests
         Assert.Equal(["a.md"], Paths(index));
     }
 
+    /// <summary>Who waits for the index and then reads what a subscriber made of it must not be overtaken by the last notice (folio-zdrz).</summary>
+    [Fact]
+    public async Task The_index_is_idle_only_after_its_last_change_notice_was_delivered()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md");
+        using var index = new WorkspaceFileIndex(temp.Path, refreshDelay: Quick);
+        using var release = new ManualResetEventSlim(initialState: false);
+        var last = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        index.Changed += (_, _) =>
+        {
+            if (index.IsBuilding) return;
+            last.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(30), Ct);
+        };
+        index.Start();
+        await last.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Task idle = index.WhenIdleAsync(Ct);
+        bool early = idle.IsCompleted;
+        release.Set();
+        await idle.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(early, "The index said it was idle while its last notice was still being delivered.");
+    }
+
     [Fact]
     public async Task A_subscriber_that_throws_does_not_leave_the_index_building()
     {

@@ -115,7 +115,7 @@ public sealed class ReplaceInFilesViewModelTests : IDisposable
     [Fact]
     public async Task A_link_out_of_the_folder_says_where_it_leads_and_is_changed_only_when_ticked()
     {
-        string outside = _t.Temp.Write("elsewhere/real.md", "a fox\n");
+        string outside = _t.Temp.Write("real.md", "a fox\n");
         string inside = Write("inside.md", "b fox\n");
         Link("out.md", outside);
         Link("docs/in.md", inside);
@@ -128,7 +128,7 @@ public sealed class ReplaceInFilesViewModelTests : IDisposable
         Assert.Equal(false, link.IsChecked);
         Assert.False(link.Matches[0].IsChecked);
         Assert.True(link.CanReplace);
-        Assert.EndsWith(Path.Combine("elsewhere", "real.md"), link.LinkTarget, StringComparison.Ordinal);
+        Assert.EndsWith(Path.DirectorySeparatorChar + "real.md", link.LinkTarget, StringComparison.Ordinal);
         Assert.Equal($"a link to {link.LinkTarget}, outside this folder", link.Note);
         Assert.Equal($"out.md, 1 replacement, {link.Note}", link.Name);
         Assert.EndsWith(" 1 file is a link to a place outside this folder, and not ticked.", r.Note, StringComparison.Ordinal);

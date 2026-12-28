@@ -125,6 +125,31 @@ public sealed class BridgeSessionEditTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Text_typed_before_the_page_was_ready_goes_to_the_editor_and_not_through_the_clipboard()
+    {
+        await StartAsync();
+        _page.EditAnswer = _ => new EditorEditResult { Target = EditTarget.Editor };
+
+        await _ui.RunAsync(async () => Assert.True(await Session.TypeAsync("# Hi\n", Ct)));
+
+        EditorEditPayload request = Assert.Single(_page.EditRequests);
+        Assert.Equal((EditCommand.Type, "# Hi\n", Session.DocId), (request.Command, request.Text, request.DocId));
+        Assert.Null(_clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Typed_text_that_the_page_does_not_take_is_reported_to_the_caller()
+    {
+        await StartAsync();
+        _page.EditAnswer = _ => new EditorEditResult { Target = EditTarget.None };
+
+        await _ui.RunAsync(async () => Assert.False(await Session.TypeAsync("x", Ct)));
+        await _ui.RunAsync(async () => Assert.False(await Session.TypeAsync(string.Empty, Ct)));
+
+        Assert.Single(_page.EditRequests); // nothing is sent for no text
+    }
+
+    [Fact]
     public async Task Copy_puts_the_page_text_on_the_clipboard()
     {
         await StartAsync();

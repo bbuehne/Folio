@@ -78,6 +78,15 @@ test.describe('Edit menu commands through the bridge', () => {
     expect((await changes(page)).at(-1)?.origin).toBe('redo');
   });
 
+  test('type enters text as typing does: brackets close and are typed over, a line break indents, a tab indents, undo takes it back', async ({ page }) => {
+    await openAt(page, docOpen({ content: '', displayName: 'a.js', languageId: 'javascript', newLineEol: 'crlf' }));
+    expect(await edit(page, { command: 'type', text: 'f(a)\r\n\tb é😀' })).toEqual({ target: 'editor' });
+    expect(await text(page)).toMatch(/^f\(a\)\r?\n(\t| +)b é😀$/);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true); // focus is the shell's to give
+    for (let i = 0; i < 20 && (await text(page)) !== ''; i++) await edit(page, { command: 'undo' });
+    expect(await text(page)).toBe('');
+  });
+
   test('copy answers the selection with CRLF breaks and a whole line for no selection; cut needs the same text', async ({ page }) => {
     await openAt(page, docOpen({ content: 'alpha\nbeta\n' }));
     await select(page, [[1, 1, 1, 6]]);

@@ -642,7 +642,7 @@ public sealed record EditorEditState
 }
 
 /// <summary>
-/// <c>editor.edit</c> (H-&gt;W request, M9, folio-tdo, ADR 0851): Edit &gt; Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of <c>view.state.edit</c>. The page never touches the system clipboard (a host menu gives the page no user activation): <c>copy</c> answers the text Monaco would copy (or, in the Markdown rendered view, <c>richCopy</c> for the host's Copy as Rich Text); <c>cut</c> deletes what <c>copy</c> answered only while that still equals <c>expectText</c> (the host put it on the clipboard first); <c>paste</c> inserts <c>text</c> (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before.
+/// <c>editor.edit</c> (H-&gt;W request, M9, folio-tdo, ADR 0851): Edit &gt; Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of <c>view.state.edit</c>. The page never touches the system clipboard (a host menu gives the page no user activation): <c>copy</c> answers the text Monaco would copy (or, in the Markdown rendered view, <c>richCopy</c> for the host's Copy as Rich Text); <c>cut</c> deletes what <c>copy</c> answered only while that still equals <c>expectText</c> (the host put it on the clipboard first); <c>paste</c> inserts <c>text</c> (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before. <c>type</c> enters <c>text</c> in the editor as if it were typed now: the host kept it while the page was still opening the document.
 /// </summary>
 public sealed record EditorEditPayload
 {
@@ -653,7 +653,7 @@ public sealed record EditorEditPayload
     public required EditCommand Command { get; init; }
 
     /// <summary>
-    /// <c>paste</c>: the clipboard text.
+    /// <c>paste</c>: the clipboard text. <c>type</c>: what was typed.
     /// </summary>
     [JsonPropertyName("text")]
     public string? Text { get; init; }

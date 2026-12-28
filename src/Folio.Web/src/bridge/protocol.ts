@@ -396,8 +396,8 @@ export interface ViewStatePayload {
   edit?: EditorEditState;
 }
 
-/** The Edit menu's commands (folio-tdo, ADR 0851). */
-export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll';
+/** The Edit menu's commands (folio-tdo, ADR 0851), and `type`, which no menu has (folio-kgc.26, ADR 0850). */
+export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'type';
 
 /**
  * The part of the editor page the Edit menu acts on: Monaco (the diff's or version view's editor while one is open) or the rendered view.
@@ -430,12 +430,13 @@ export interface EditorEditState {
  * user activation): `copy` answers the text Monaco would copy (or, in the Markdown rendered view, `richCopy` for the host's
  * Copy as Rich Text); `cut` deletes what `copy` answered only while that still equals `expectText` (the host put it on the
  * clipboard first); `paste` inserts `text` (the host read it from the clipboard) through Monaco's own paste. Keyboard
- * shortcuts never come here: Monaco and the views handle them as before.
+ * shortcuts never come here: Monaco and the views handle them as before. `type` enters `text` in the editor as if it were typed
+ * now: the host kept it while the page was still opening the document.
  */
 export interface EditorEditPayload {
   docId: string;
   command: EditCommand;
-  /** `paste`: the clipboard text. */
+  /** `paste`: the clipboard text. `type`: what was typed. */
   text?: string;
   /** `cut`: the text the host put on the clipboard; the page cuts only while its copy text still equals it. */
   expectText?: string;

@@ -47,6 +47,8 @@ CRLF on Windows, parts joined with the model EOL). A host menu click gives the p
   text still equals what the clipboard holds. A menu paste of text the last menu copy produced uses that copy's
   `multicursorText` and whole-line flag, as Monaco does after its own copy. Enum fallbacks: unknown `pane` reads `editor`, unknown
   `target` reads `none`. The bridge stays exposed to app pages only; the HTML view gets no channel.
+  *(2026-12-27, folio-kgc.26: `editor.edit` also has `type`, which is no menu command: text the shell kept while the page was
+  opening, entered in the source editor character by character as typing, whatever pane is in use. It does not move the focus. The Mac shell uses it, ADR 0850.)*
 - **Enablement:** Undo/Redo need the page's `canUndo`/`canRedo` and a writable document; Cut/Paste a writable document (host
   `IsReadOnly` or page `readOnly`, e.g. the help documents); Copy in a rendered view needs a selection; a page older than M9 (no
   `edit`) leaves the page's commands off. Opening Edit re-reads the six commands (the text box state changes without an event).

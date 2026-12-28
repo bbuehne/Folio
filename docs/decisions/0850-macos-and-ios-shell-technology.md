@@ -101,6 +101,16 @@ needed beyond the plan above, each found by using the app:
 - **The close button and the file panels** go through AppKit with public API by the Objective-C runtime: Catalyst's document picker
   gives no path to a new file, and UIKit cannot ask before a window closes.
 - **Window restoration** of the Mac is off; Folio restores its own session.
+- **Keys typed while a page opens its document** (0.6 to 0.8 s in a Debug build, folio-kgc.26) go to an invisible `UITextView` in the
+  tab's web view (`WebHost/EarlyKeys.cs`), because the page would drop them. When the document is open the page enters them as typing
+  (`editor.edit` with `type`, ADR 0851); the text view keeps the keyboard until nothing is left, so the order stays. The text belongs
+  to its tab, also when that tab is hidden meanwhile. WebKit takes keys for a text field only when it gets the focus while the page
+  has the keyboard, else every later key is lost: so `type` leaves the focus alone, and the shell takes the focus from the page's field
+  before it gives a page the keyboard. Not kept: arrow keys and shortcuts inside the editor pressed in that time, and
+  text for a document that turns out to be read-only, and a Backspace in the moment the letters before it are
+  being handed over. Closing the tab or quitting in that time does not save the text.
+  Tested with real key presses at about 5 a second. Not tested: faster typing, where a key could be lost in the few milliseconds
+  between the handover and the start of WebKit's text input, and Cmd+V while the page opens.
 
 The rendered view of HTML files came after it (ADR 0820). Not in it yet: the rendered view of LaTeX files, the sidebar, history and settings windows, export, printing, an installer,
 signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.

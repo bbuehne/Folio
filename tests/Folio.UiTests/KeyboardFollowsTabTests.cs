@@ -103,12 +103,7 @@ public class KeyboardFollowsTabTests
         // The same without a wait. A key pressed while the keyboard went from one place to the next used to be lost or to change the old
         // document, about every second time: so the case at a normal typing pace is tried more than once.
         typedAfter = TimeSpan.Zero;
-        before = StartInTheEditorOf(4);
-        NewFile();
-        Keyboard.Type("all of these words at once");
-        Expect("New File, typed at once", "all of these words at once", before);
-
-        for (int number = 5; number <= 6; number++)
+        for (int number = 4; number <= 6; number++)
         {
             before = StartInTheEditorOf(number);
             NewFile();

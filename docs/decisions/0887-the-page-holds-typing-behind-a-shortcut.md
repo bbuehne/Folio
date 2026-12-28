@@ -24,6 +24,7 @@
   what was typed there directly. In a new tab whose page is already open, the page enters it as typing.
 - The page takes the keyboard straight from the box. The box keeps it until the page reports that it has it, and what still got into the box
   is entered after that. Before, the page's frame element got the focus first, and a key pressed in those 15 ms was lost (run 52331664669).
+  The page first puts its own focus into the editor and says so: a key that came before that was lost too (run 52333391814, second try).
   If the page does not take it within a second, the frame element is used after all.
 - A page whose tab is hidden never keeps the keyboard: when a late request gives it that, the shell takes it back.
 - When a file is chosen in Go to File, a box of the window has the keyboard until that file is shown, and its text goes into that file. So after
@@ -37,6 +38,8 @@
 - A fast typist can press Ctrl+N or Ctrl+P and type on.
 - **Not covered:** Next Tab, Previous Tab, Close and Open File. With a single tab, or after a question to the user, the keyboard stays or goes
   elsewhere, and the page cannot know. A letter typed at once behind them can still go into the tab that is left.
+- **Known:** a tool that sends many keys within a few milliseconds right behind the shortcut can lose one or two of them (folio-1eob). At about 25
+  keys a second, 15 of 15 tries were whole (run 52335487962).
 - When the command fails, what was typed in that second is lost.
 - An input method (Chinese, Japanese) that starts to compose in that moment still composes in the old page.
 

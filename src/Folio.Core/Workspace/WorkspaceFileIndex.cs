@@ -194,7 +194,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         }
     }
 
-    /// <summary>Completes when no build runs and no rebuild is scheduled (tests and automation wait on it).</summary>
+    /// <summary>Completes when no build runs, no rebuild is scheduled and <see cref="Changed"/> was delivered (tests and automation wait on it).</summary>
     public Task WhenIdleAsync(CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -280,6 +280,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         catch (OperationCanceledException)
         {
             Raise(Finish(generation, cts));
+            EndIfIdle(generation);
             return;
         }
         catch (Exception ex)
@@ -290,6 +291,7 @@ public sealed class WorkspaceFileIndex : IDisposable
 
         Raise(Publish(generation, list, final: true, error));
         Raise(Finish(generation, cts));
+        EndIfIdle(generation);
         subscriber?.Throw();
 
         // A subscriber that fails must not end the build half way: its exception is thrown when the build is done.
@@ -367,13 +369,24 @@ public sealed class WorkspaceFileIndex : IDisposable
             }
 
             _building = false;
-            if (!_refreshPending)
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The build has ended and its last <see cref="Changed"/> was delivered: idle, unless a rebuild is scheduled or runs. Not before the
+    /// notice (folio-zdrz): a subscriber still working on it would overtake who waited for the index and then reads that subscriber.
+    /// </summary>
+    private void EndIfIdle(int generation)
+    {
+        lock (_gate)
+        {
+            if (generation == _generation && !_building && !_refreshPending)
             {
                 _idle.TrySetResult();
             }
         }
-
-        return true;
     }
 
     private void SetBusyLocked()

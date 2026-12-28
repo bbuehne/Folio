@@ -109,6 +109,10 @@ needed beyond the plan above, each found by using the app:
   before it gives a page the keyboard. Not kept: arrow keys and shortcuts inside the editor pressed in that time, and
   text for a document that turns out to be read-only, and a Backspace in the moment the letters before it are
   being handed over. Closing the tab or quitting in that time does not save the text.
+  The handover follows `BridgeSession.DocumentOpened`, so it also comes when only the session's own retry opened the document (ADR 0854).
+  When the document cannot be opened, the text view gives the keyboard up, and the window says why in place of the page. "Try Again"
+  is offered only for a page that crashed (ADR 0865), as on Windows; then the keys kept so far are handed over. After a page refused the
+  document, the few letters typed before that are lost.
   Tested with real key presses at about 5 a second. Not tested: faster typing, where a key could be lost in the few milliseconds
   between the handover and the start of WebKit's text input, and Cmd+V while the page opens.
 

@@ -74,6 +74,12 @@ public sealed partial class BridgeSession
     /// <summary>Raised on the UI thread when <see cref="OpenFailure"/> changed.</summary>
     public event EventHandler? OpenFailureChanged;
 
+    /// <summary>
+    /// Raised on the UI thread each time the page opened the document: the first time, after a retry the session made itself, and after
+    /// every reload or reopen. Handlers that send to the page wait for the next turn of the UI thread: a reopen ends in this one.
+    /// </summary>
+    public event EventHandler? DocumentOpened;
+
     /// <summary>Tells the session that a <c>doc.open</c> sent by the web host failed; the session retries it once. Any thread.</summary>
     public void NotifyDocumentOpenFailed(Exception error)
     {

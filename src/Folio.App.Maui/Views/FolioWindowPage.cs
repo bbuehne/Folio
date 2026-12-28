@@ -185,10 +185,17 @@ internal sealed class FolioWindowPage : ContentPage
         _failure.Clear();
         _failure.IsVisible = editor.Session.OpenFailure is not null;
         if (editor.Session.OpenFailure is not { } message) return;
-        var label = new Label { Text = message, FontSize = 16 };
+
+        // Only a page that is gone can be loaded again safely (ADR 0865). One that refused the document may hold typing Folio does not have.
+        bool stopped = editor.Session.IsPageStopped;
+        string text = stopped
+            ? $"The editor stopped showing this document. {message}\nFolio has your text, unsaved changes included; Save, Save As and Close work. Details are in the log."
+            : $"The editor could not open this document: {message}\nFolio still has the document and anything you typed that it could read; Save, Save As and Close work. "
+                + "To edit it again, close the tab and open the document again. Details are in the log.";
+        var label = new Label { Text = text, FontSize = 16 };
         SetTextColor(label);
         _failure.Add(label);
-        _failure.Add(MakeButton("Try Again", editor.TryAgain));
+        if (stopped) _failure.Add(MakeButton("Try Again", editor.TryAgain));
     }
 
     private void DrawDocumentState()

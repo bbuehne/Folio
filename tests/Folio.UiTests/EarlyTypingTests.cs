@@ -16,6 +16,9 @@ public class EarlyTypingTests
 {
     private const string NeedsOptIn = "Takes the foreground and types: runs only with FOLIO_REAL_FOCUS_TESTS=1 (set by CI, never locally).";
 
+    /// <summary>Cases that start in the editor of another file.</summary>
+    private const int Cases = 4;
+
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>xUnit SkipUnless condition.</summary>
@@ -29,22 +32,18 @@ public class EarlyTypingTests
         workspace.WriteSettings("""{ "view": { "defaultMode": "split" } }""");
         string folder = Path.Combine(workspace.Root, "project");
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "before.md"), "Untouched text.\n");
+        for (int i = 1; i <= Cases; i++) File.WriteAllText(Path.Combine(folder, $"before{i}.md"), "Untouched text.\n");
         File.WriteAllText(Path.Combine(folder, "later.md"), "Existing text.\n");
 
         using FolioApp app = FolioApp.Launch(workspace.Args(folder), new Dictionary<string, string> { ["FOLIO_NO_ACTIVATE"] = "0" });
         Window window = app.WaitForWindow();
         AutomationElement tree = FolioApp.WaitForElement(FolioApp.WaitForRegion(window, "WorkspaceSidebar"), "WorkspaceTree");
-        AutomationElement row = Retry.WhileNull(
-            () => tree.FindAllChildren(cf => cf.ByControlType(ControlType.TreeItem)).FirstOrDefault(e => e.Name == "before.md"),
-            FolioApp.Timeout,
-            Poll).Result ?? throw new TimeoutException("before.md did not appear in the tree.");
         window.SetForeground();
         Assert.True(
             Retry.WhileFalse(() => RegionFocusTests.GetForegroundWindow() == window.Properties.NativeWindowHandle.Value, FolioApp.Timeout, Poll).Result,
             "The test could not give the Folio window the foreground.");
 
-        // Every case is tried before the test fails, so one CI run shows which ones lose text.
+        // Every case is tried before the test fails, so one CI run shows which ones lose text and where it went.
         var problems = new List<string>();
 
         // The first tab of the window: no editor has been shown yet.
@@ -52,23 +51,23 @@ public class EarlyTypingTests
         TypeSlowly("first tab words typed at a normal pace");
         Expect("New File, first tab", "first tab words typed at a normal pace");
 
-        row.Patterns.Invoke.Pattern.Invoke();
-        WaitForTab("before.md");
-        FolioApp.WaitForPageElementText(Host(), "folio-preview", "Untouched text.");
-
-        GoToEditorOfBefore();
+        string before = StartInTheEditorOf(1);
         NewFile();
         Keyboard.Type("all of these words at once");
-        Expect("New File, later tab, typed at once", "all of these words at once");
-        ExpectBeforeUntouched("New File, later tab, typed at once");
+        Expect("New File, later tab, typed at once", "all of these words at once", before);
 
-        GoToEditorOfBefore();
+        before = StartInTheEditorOf(2);
         NewFile();
         TypeSlowly("later tab words typed at a normal pace");
-        Expect("New File, later tab, normal pace", "later tab words typed at a normal pace");
-        ExpectBeforeUntouched("New File, later tab, normal pace");
+        Expect("New File, later tab, normal pace", "later tab words typed at a normal pace", before);
 
-        GoToEditorOfBefore();
+        before = StartInTheEditorOf(3);
+        NewFile();
+        Thread.Sleep(3000); // a person who waits until the tab is open, without a click into it
+        Keyboard.Type("words after a pause");
+        Expect("New File, later tab, after a pause", "words after a pause", before);
+
+        before = StartInTheEditorOf(4);
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_P);
         AutomationElement box = Retry.WhileNull(() => FolioApp.TryDialog(window, "QuickOpen"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("Quick Open did not appear.");
@@ -79,48 +78,60 @@ public class EarlyTypingTests
         Keyboard.Type("later");
         FolioApp.WaitForElement(box, "QuickOpen_later.md");
         Assert.True(
-            Retry.WhileFalse(() => box.FindFirstDescendant(cf => cf.ByAutomationId("QuickOpen_before.md")) is null, FolioApp.Timeout, Poll).Result,
-            "Quick Open still offers before.md.");
+            Retry.WhileFalse(() => box.FindFirstDescendant(cf => cf.ByAutomationId("QuickOpen_before4.md")) is null, FolioApp.Timeout, Poll).Result,
+            "Quick Open still offers before4.md.");
         Keyboard.Type(VirtualKeyShort.ENTER);
         TypeSlowly("opened file words typed at a normal pace ");
-        Expect("File opened from Quick Open", "opened file words typed at a normal pace Existing text.");
-        ExpectBeforeUntouched("File opened from Quick Open");
+        Expect("File opened from Quick Open", "opened file words typed at a normal pace Existing text.", before);
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine + Environment.NewLine, problems));
-
-        AutomationElement Host() => FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
 
         AutomationElement WaitForTab(string name) =>
             Retry.WhileNull(() => FolioApp.Tabs(window).FirstOrDefault(t => t.Name == name), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException($"No tab {name}; tabs: {string.Join(", ", FolioApp.Tabs(window).Select(t => t.Name))}.");
 
-        // The starting point of a case: before.md is active and its editor has the keyboard (a real click into the text).
-        void GoToEditorOfBefore()
+        // The starting point of a case: a file of its own is active and its editor has the keyboard (a real click into the text).
+        string StartInTheEditorOf(int number)
         {
-            WaitForTab("before.md").Patterns.SelectionItem.Pattern.Select();
-            FolioApp.WaitForPageElementText(Host(), "folio-preview", "Untouched text.");
-            System.Drawing.Rectangle area = Host().BoundingRectangle;
+            string name = $"before{number}.md";
+            AutomationElement row = Retry.WhileNull(
+                () => tree.FindAllChildren(cf => cf.ByControlType(ControlType.TreeItem)).FirstOrDefault(e => e.Name == name),
+                FolioApp.Timeout,
+                Poll).Result ?? throw new TimeoutException($"{name} did not appear in the tree.");
+            row.Patterns.Invoke.Pattern.Invoke();
+            WaitForTab(name);
+            AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+            FolioApp.WaitForPageElementText(host, "folio-preview", "Untouched text.");
+            System.Drawing.Rectangle area = host.BoundingRectangle;
             Mouse.Click(new System.Drawing.Point(area.Left + (area.Width / 4), area.Top + (area.Height / 2)));
             RegionFocusTests.WaitForRegion(app, "Editor");
+            return name;
         }
 
-        void Expect(string what, string text)
+        void Expect(string what, string text, string? untouched = null)
+        {
+            string shown = string.Empty;
+            bool whole = Retry.WhileFalse(() => (shown = Preview()) == text, TimeSpan.FromSeconds(10), Poll).Result;
+            string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
+            if (!whole) problems.Add($"{what}: the new tab shows '{shown}' instead of '{text}'. The keyboard is in {keyboard}.");
+            if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
+            WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();
+            Retry.WhileFalse(() => (shown = Preview()).StartsWith("Untouched text.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll);
+            problems.Add($"{what}: typed text landed in {untouched}, the tab that was active before. It now shows '{shown}'.");
+        }
+
+        // The rendered text of the active tab.
+        string Preview()
         {
             try
             {
-                FolioApp.WaitForPageElementText(Host(), "folio-preview", text);
+                return FolioApp.TryEditorHost(window) is { } host && FolioApp.FindInPage(host, "folio-preview") is { } preview
+                    ? string.Join(" ", preview.FindAllDescendants(cf => cf.ByControlType(ControlType.Text)).Select(e => e.Name).Where(n => n.Length > 0))
+                    : "(no preview)";
             }
-            catch (Exception e) when (e is TimeoutException or InvalidOperationException)
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or TimeoutException or FlaUI.Core.Exceptions.PropertyNotSupportedException)
             {
-                problems.Add($"{what}: the text did not arrive whole. Keyboard now in {RegionFocusTests.RegionOf(app) ?? "no region"}. {e.Message}");
-            }
-        }
-
-        void ExpectBeforeUntouched(string what)
-        {
-            if (FolioApp.HasVisibleChild(WaitForTab("before.md"), "DirtyMarker"))
-            {
-                problems.Add($"{what}: typed text landed in before.md, the tab that was active before.");
+                return "(the page is changing)"; // looked at while it is redrawn: the caller looks again
             }
         }
     }

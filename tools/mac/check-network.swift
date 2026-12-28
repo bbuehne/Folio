@@ -119,14 +119,22 @@ final class PlainView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUID
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-    configuration.preferences.inactiveSchedulingPolicy = .none // nobody sees this window, and the page's timers must run all the same
     configuration.setURLSchemeHandler(self, forURLScheme: "folio-user")
     let web = WKWebView(frame: window.frame, configuration: configuration)
+    PlainView.keepAwake(web)
     web.navigationDelegate = self
     web.uiDelegate = self
     window.contentView = web
     window.orderBack(nil)
     web.load(URLRequest(url: URL(string: "folio-user://probes.folio-user.invalid/page.html")!))
+  }
+
+  /// Nobody sees the window. WebKit slows such a page down, on a busy computer for longer than this check waits. Without its own look at
+  /// what is covered it takes the page for visible. That switch is private: when it is gone, the page is only slower.
+  private static func keepAwake(_ web: WKWebView) {
+    if web.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
+      web.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+    }
   }
 
   func webView(_ web: WKWebView, start task: WKURLSchemeTask) {
@@ -161,6 +169,7 @@ final class PlainView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUID
   ) -> WKWebView? {
     note("opens a window for \(action.request.url?.absoluteString ?? "nothing")")
     let popup = WKWebView(frame: web.frame, configuration: configuration)
+    PlainView.keepAwake(popup)
     popups.append(popup)
     return popup
   }
@@ -257,6 +266,7 @@ final class Folio {
 nonisolated(unsafe) var app: Folio?
 guard CommandLine.arguments.count == 3 else { fail("Usage: check-network.swift <path to Folio.app> <empty work folder>") }
 NSApplication.shared.setActivationPolicy(.prohibited)
+let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Probes with a time limit")
 Task { @MainActor in
   await check(URL(filePath: CommandLine.arguments[1]), URL(filePath: CommandLine.arguments[2]))
 }

@@ -20,10 +20,6 @@ namespace Folio.App.Maui.Views;
 /// </summary>
 internal sealed partial class FolioWindowPage : ContentPage
 {
-    private const double FolderWidth = 260;
-    private const double SearchWidth = 340;
-    private const double HistoryWidth = 300;
-
     private static readonly IValueConverter Exists = new PresentConverter();
 
     private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6) };
@@ -37,6 +33,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private readonly Grid _folder = new() { RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star)], IsVisible = false };
     private readonly ColumnDefinition _folderColumn = new(0);
     private readonly ColumnDefinition _historyColumn = new(0);
+    private readonly ColumnDefinition _problemsColumn = new(0);
     private readonly Grid _root;
     private FolderTree? _tree;
     private SearchPanel? _search;
@@ -54,7 +51,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         _root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
-            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _problemsColumn],
         };
         _root.Add(_folder, 0, 0);
         _root.SetRowSpan(_folder, 4);
@@ -81,10 +78,12 @@ internal sealed partial class FolioWindowPage : ContentPage
         _pages = pages;
         window.PropertyChanged += OnWindowChanged;
         window.RegionFocusRequested += OnRegionFocusRequested;
+        window.ProblemsPanelFocusRequested += OnProblemsFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
         DrawFolder();
+        DrawProblems();
         ShowActive();
     }
 
@@ -93,6 +92,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (_window is not { } window) return;
         window.PropertyChanged -= OnWindowChanged;
         window.RegionFocusRequested -= OnRegionFocusRequested;
+        window.ProblemsPanelFocusRequested -= OnProblemsFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs)
         {
@@ -104,12 +104,14 @@ internal sealed partial class FolioWindowPage : ContentPage
         DrawHistory();
         EndTree();
         EndSearch();
+        EndProblems();
         _window = null;
     }
 
     private void OnWindowChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.ShowsWorkspaceTree)) DrawFolder();
+        if (e.PropertyName is null or nameof(WindowViewModel.IsProblemsPanelOpen)) DrawProblems();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
         DrawTabs();
         ShowActive();
@@ -159,6 +161,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (e.PropertyName is nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.LatexStatusDisplay)) DrawStatus(); // with every move of the caret
         else DrawDocumentState();
         if (e.PropertyName is null or nameof(DocumentTabViewModel.IsHistoryPanelOpen)) DrawHistory();
+        if (e.PropertyName is nameof(DocumentTabViewModel.ViewMode)) FitPanes();
     }
 
     private void OnNoticeChanged(object? sender, PropertyChangedEventArgs e) => DrawNotice();
@@ -277,20 +280,6 @@ internal sealed partial class FolioWindowPage : ContentPage
     /// <summary>The user opened the panel: the list gets the keyboard once it is laid out.</summary>
     private void OnHistoryFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _history?.TakeKeyboard());
 
-    /// <summary>In a narrow window the text keeps at least half of the room.</summary>
-    private void FitPanes()
-    {
-        double left = _window switch
-        {
-            { FindInFiles.IsOpen: true } => Width > 0 ? Math.Min(SearchWidth, Width / 2) : SearchWidth,
-            { IsSidebarVisible: true } => FolderWidth,
-            _ => 0,
-        };
-        _folderColumn.Width = left;
-        double room = Width - _folderColumn.Width.Value;
-        _historyColumn.Width = _history is null ? 0 : room > 0 ? Math.Min(HistoryWidth, room / 2) : HistoryWidth;
-    }
-
     protected override void OnSizeAllocated(double width, double height)
     {
         base.OnSizeAllocated(width, height);
@@ -381,12 +370,14 @@ internal sealed partial class FolioWindowPage : ContentPage
         {
             if (_shown is not null) _pages!.Find(_shown)?.Hide();
             Follow(tab);
+            _tabSwitched = true;
         }
 
         _empty.IsVisible = tab is null;
         DrawDocumentState();
         DrawNotice();
         DrawHistory();
+        FitPanes(); // text and preview side by side need more room than one of them
         if (tab is null)
         {
             _failure.IsVisible = false;

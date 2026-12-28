@@ -23,5 +23,23 @@ public class MacListRulesTests
         });
     }
 
+    /// <summary>The Problems panel first took the keyboard, which chose and showed its first row, and then opened what was under the pointer.</summary>
+    [Fact]
+    public void A_click_finds_its_row_before_the_list_takes_the_keyboard()
+    {
+        string views = Path.Combine(ArchitectureRules.FindRepoRoot(), "src", "Folio.App.Maui", "Views");
+        string[] clicks = Directory.GetFiles(views, "*.cs")
+            .Select(f => Regex.Match(Read(f), @"void OnClick\(UITapGestureRecognizer.*?\n    \}", RegexOptions.Singleline).Value)
+            .Where(m => m.Length > 0).ToArray();
+
+        Assert.NotEmpty(clicks);
+        Assert.All(clicks, click =>
+        {
+            int place = click.IndexOf("LocationInView(this)", StringComparison.Ordinal);
+            int keyboard = click.IndexOf("Keyboard();", StringComparison.Ordinal);
+            Assert.True(place >= 0 && (keyboard < 0 || place < keyboard), click);
+        });
+    }
+
     private static string Read(string path) => File.ReadAllText(path);
 }

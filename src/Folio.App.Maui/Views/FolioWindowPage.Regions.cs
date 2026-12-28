@@ -56,6 +56,7 @@ internal sealed partial class FolioWindowPage
         if (Has(_search)) return FocusRegion.FindInFiles;
         if (Has(_tree)) return FocusRegion.FolderTree;
         if (Has(_history)) return FocusRegion.History;
+        if (Has(_problems)) return FocusRegion.Problems;
         return editor?.RegionOf(holder);
 
         bool Has(View? view) => view?.Handler?.PlatformView is UIView native && holder.IsDescendantOfView(native);
@@ -88,6 +89,9 @@ internal sealed partial class FolioWindowPage
                 return true;
             case FocusRegion.History when _history is { } history:
                 history.TakeKeyboard();
+                return true;
+            case FocusRegion.Problems when _problems is { } problems:
+                problems.TakeKeyboard();
                 return true;
             default:
                 return (region == FocusRegion.Preview || FocusRegions.IsPageRegion(region)) && editor?.Focus(region) == true;

@@ -138,7 +138,7 @@ public sealed class LinkIndexTests
         Assert.Equal(LinkProblemKind.CaseMismatch, note.Kind);
         Assert.True(note.IsNote);
         Assert.Equal("docs/readme.md", note.Target);
-        Assert.Contains("Docs/README.md", note.Message, StringComparison.Ordinal);
+        Assert.Equal("Letter case differs from the file on disk (Docs/README.md): the link works on Windows and on most Macs, but would break on a case-sensitive file system.", note.Message);
         Assert.Equal(2, index.Snapshot.BacklinksTo(Path.Combine(temp.Path, "Docs", "README.md")).Count); // both still link to it
     }
 

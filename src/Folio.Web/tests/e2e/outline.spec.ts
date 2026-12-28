@@ -139,8 +139,13 @@ test.describe('outline panel: availability and content', () => {
     await expect(page.locator('#folio-outline')).toBeHidden();
     await expect(page.locator('#folio-outline-toggle')).toBeVisible();
 
-    // Alt+Shift+O with the caret in the editor.
+    // Alt+Shift+O with the caret in the editor. On a Mac the key is the shell's, and the page leaves it alone.
     await page.locator('#folio-editor').click({ position: { x: 120, y: 40 } });
+    if (OUTLINE === undefined) {
+      await page.keyboard.press('Control+Meta+KeyO');
+      await expect(page.locator('#folio-outline')).toBeHidden();
+      return;
+    }
     await page.keyboard.press(OUTLINE);
     await expect(page.locator('#folio-outline')).toBeVisible();
     await page.keyboard.press(OUTLINE);

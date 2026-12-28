@@ -43,7 +43,6 @@ public static partial class ShortcutPolicy
     /// <summary>Keys of the editor page and the panels that have no command.</summary>
     private static readonly Dictionary<string, string> MacFixed = new(StringComparer.Ordinal)
     {
-        ["Ctrl+Win+O"] = "shows and hides the outline",
         ["Alt+Enter"] = "accepts a change in the comparison view",
         ["Alt+Shift+Enter"] = "accepts all changes in the comparison view",
         ["Ctrl+Enter"] = "shows the changes of a file in the Activity panel and saves a comment in the Comments panel",

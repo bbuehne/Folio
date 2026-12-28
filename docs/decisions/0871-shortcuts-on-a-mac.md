@@ -32,7 +32,7 @@ to its commands. Nothing asks the operating system, so both tables are tested on
 | Move Tab Left, Right | Ctrl+Shift+PageUp, PageDown | ⌃⌘←, ⌃⌘→ |
 | Local History, Activity, Problems, Inbox, Add Comment | Ctrl+Alt+H, Ctrl+Shift+A, M, I, Y | ⌃⌘H, A, M, I, Y |
 | Delete in the folder tree | Delete | ⌘Delete |
-| Outline (the page's own key) | Alt+Shift+O | ⌃⌘O |
+| Outline (the page's own key; on a Mac the command's since ADR 0897) | Alt+Shift+O | ⌃⌘O |
 
 F2, F6 and F8 are the same on both.
 

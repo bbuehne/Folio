@@ -52,6 +52,8 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Links.** A link to a web site in a Markdown document opens in your browser. In an HTML page or a PDF Folio shows the address first and asks.
 
+**Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
+
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
 **Markdown editing.** In the text, Command+B makes bold, Command+I italic, and Command+K a link. **Edit > Format Markdown Table** tidies the table you are in.
@@ -202,6 +204,7 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 | Zoom In | Command+Plus |
 | Zoom Out | Command+Minus |
 | Reset Zoom | Command+0 |
+| Toggle Outline | Control+Command+O |
 | Local History | Control+Command+H |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |

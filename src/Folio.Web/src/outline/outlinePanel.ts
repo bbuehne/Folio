@@ -17,12 +17,13 @@
  */
 import type { DocumentObserver, ObservedDocument } from '../editor/session';
 import { chordOf } from '../editor/keyboard';
-import { isMac, shownKeys } from '../platform';
+import { isMac } from '../platform';
 import { extractOutline, outlineKindFor, type OutlineEntry, type OutlineKind, type OutlineResult } from './extract';
 
 /** The panel's own key: with Option+Shift a Mac types a letter (Ø), so there it is Control+Command+O (ADR 0871). */
-const OUTLINE_KEYS = isMac ? 'Ctrl+Win+O' : 'Alt+Shift+O';
-const OUTLINE_CHORD = isMac ? 'Ctrl+Win+KeyO' : 'Alt+Shift+KeyO';
+// On a Mac the key belongs to the shell's command, which the user can change, and the page has none of its own (ADR 0897).
+const OUTLINE_CHORD = isMac ? undefined : 'Alt+Shift+KeyO';
+const OUTLINE_KEYS = isMac ? '' : ' (Alt+Shift+O)';
 
 export const OUTLINE_STORAGE_KEY = 'folio.outline.open';
 export const OUTLINE_DEBOUNCE_MS = 250;
@@ -85,7 +86,7 @@ export class OutlinePanel implements DocumentObserver {
     this.#close.id = 'folio-outline-close';
     this.#close.className = 'folio-outline-close';
     this.#close.textContent = '×';
-    this.#close.title = `Hide the outline (${shownKeys(OUTLINE_KEYS)})`;
+    this.#close.title = `Hide the outline${OUTLINE_KEYS}`;
     this.#close.setAttribute('aria-label', 'Hide the outline');
     this.#close.addEventListener('click', this.#onToggle);
     title.append(heading, this.#close);
@@ -319,7 +320,7 @@ export class OutlinePanel implements DocumentObserver {
     this.#toggle.hidden = !available || this.#open;
     this.#panel.hidden = !available || !this.#open;
     this.#toggle.setAttribute('aria-expanded', String(available && this.#open));
-    this.#toggle.title = `Show the outline of headings (${shownKeys(OUTLINE_KEYS)})`;
+    this.#toggle.title = `Show the outline of headings${OUTLINE_KEYS}`;
     if (available) this.#host.dataset['folioOutline'] = this.#open ? 'open' : 'closed';
     else delete this.#host.dataset['folioOutline'];
     if (!available) {
@@ -336,11 +337,12 @@ export class OutlinePanel implements DocumentObserver {
     this.setOpen(!this.#open);
   };
 
-  /** Alt+Shift+O, on a Mac Control+Command+O. The host's forwarded chords are handled first (the keyboard router swallows them), so they win. */
+  /** Alt+Shift+O. On a Mac the shell has the key. The host's forwarded chords are handled first (the keyboard router swallows them), so they win. */
   readonly #onWindowKey = (e: KeyboardEvent): void => {
-    if (e.isComposing || chordOf(e) !== OUTLINE_CHORD) return;
+    if (e.isComposing || OUTLINE_CHORD === undefined || chordOf(e) !== OUTLINE_CHORD) return;
     if (this.#doc === undefined || this.#kind === undefined) return;
     e.preventDefault();
+    if (e.repeat) return; // held down: the panel changes once, not back and forth (ADR 0897)
     this.setOpen(!this.#open);
   };
 

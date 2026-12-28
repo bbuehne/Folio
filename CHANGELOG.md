@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- When a LaTeX document is compiled again while you read its PDF, the keyboard stays in the PDF, so Page Down goes on working. Before, you had to click into the PDF again. (folio-kgc.34)
+
 ## [0.13.6] - 2026-12-28
 
 ### Fixed

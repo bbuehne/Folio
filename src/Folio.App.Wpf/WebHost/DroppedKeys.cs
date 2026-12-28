@@ -20,6 +20,8 @@ internal sealed partial class DroppedKeys : IDisposable
     private const int KeyDown = 0x0100;
     private const int KeyUp = 0x0101;
     private const int Char = 0x0102;
+    /// <summary>A key that no keyboard has. WPF ignores characters behind a key that did something (Enter), until the next key.</summary>
+    private const int NoKey = 0xE8;
     private const uint DoNotChangeKeyboardState = 1 << 2;
     private const int Shift = 0x10, Control = 0x11, Alt = 0x12, CapsLock = 0x14, NumLock = 0x90, ScrollLock = 0x91, LeftWindows = 0x5B, RightWindows = 0x5C;
 
@@ -43,7 +45,8 @@ internal sealed partial class DroppedKeys : IDisposable
         UnhookWindowsHookEx(_hook);
         _hook = 0;
         ComponentDispatcher.ThreadFilterMessage -= OnMessage;
-        PutBack();
+        PutBack(_taken);
+        _taken.Clear();
     }
 
     private nint OnTaken(int code, nint wParam, nint lParam)
@@ -78,27 +81,32 @@ internal sealed partial class DroppedKeys : IDisposable
         Key? current = isKey ? _taken.Last() : null;
         Key[] dropped = isKey ? [.. _taken.SkipLast(1)] : [.. _taken];
         _taken.Clear();
-        foreach (Key key in dropped) Put(key);
-        if (current is { Message: KeyDown, Text: not "" } next)
+        if (current is { Message: KeyDown, Text: not "" })
         {
-            Put(next);
+            dropped = [.. dropped, current];
             handled = true;
         }
-    }
 
-    private void PutBack()
-    {
-        while (_taken.TryDequeue(out Key? key)) Put(key);
+        PutBack(dropped);
     }
 
     /// <summary>
     /// A key that types something comes back as its character, because Shift may be up by now. Enter, Backspace, Tab, the arrow keys and
     /// the like come back as keys. A shortcut does not: without its Ctrl or Alt it would be another key.
     /// </summary>
-    private static void Put(Key key)
+    private static void PutBack(IEnumerable<Key> keys)
     {
-        if (key.Message == Char || key.Text is null) PostMessage(key.Window, key.Message, key.WParam, key.LParam);
-        else foreach (char c in key.Text) PostMessage(key.Window, Char, c, key.LParam);
+        bool behindAKey = true;
+        foreach (Key key in keys)
+        {
+            string text = key.Message == Char ? ((char)key.WParam).ToString() : key.Text ?? string.Empty;
+            if (text.Length > 0 && behindAKey) PostMessage(key.Window, KeyDown, NoKey, 1);
+            foreach (char c in text) PostMessage(key.Window, Char, c, key.LParam);
+            if (text.Length > 0) behindAKey = false;
+            if (key.Text is not null || key.Message == Char) continue;
+            PostMessage(key.Window, KeyDown, key.WParam, key.LParam);
+            behindAKey = true;
+        }
     }
 
     /// <summary>What the key types, with the keys that are down at this moment; null when it is not a character, empty when it is to be forgotten.</summary>

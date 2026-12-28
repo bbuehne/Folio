@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
+using Folio.Core.Latex;
 using Folio.Core.Paths;
 
 // Real-process participant for the single-instance tests (Folio.Core.Tests/Ipc/ProcessSingleInstanceTests).
@@ -13,6 +15,34 @@ using Folio.Core.Paths;
 //              stdin "complete <requestId>" completes a wait; stdin "exit" or end of input shuts down.
 //   secondary: forwards an open request for <targetPath> (with --wait if given), then
 //              FORWARD <exitCode>, and exits with that code.
+
+//
+// Also the parent and the children for ExternalProcessRunnerTests:
+//   run-child       runs this program as "linger-tree" through ExternalProcessRunner and passes its lines on
+//   linger-tree     prints "PID <id>", starts "linger" and waits
+//   linger          prints "PID <id>" and waits
+// The waiting ones end by themselves after a minute, so a failing test leaves nothing behind.
+
+if (args is ["run-child"])
+{
+    await ExternalProcessRunner.Instance.RunAsync(
+        new ExternalProcessStart(Environment.ProcessPath!, ["linger-tree"], AppContext.BaseDirectory, new Dictionary<string, string>()),
+        (line, _) => Console.Out.WriteLine(line),
+        CancellationToken.None);
+    return ExitCodes.Success;
+}
+
+if (args is ["linger-tree"] or ["linger"])
+{
+    Console.Out.WriteLine($"PID {Environment.ProcessId}");
+    if (args[0] == "linger-tree")
+    {
+        using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["linger"]) { UseShellExecute = false });
+    }
+
+    await Task.Delay(TimeSpan.FromMinutes(1));
+    return ExitCodes.Success;
+}
 
 if (args.Length < 2)
 {

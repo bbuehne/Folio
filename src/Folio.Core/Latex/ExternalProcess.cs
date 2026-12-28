@@ -31,7 +31,10 @@ public interface IExternalProcessRunner
     Task<ExternalProcessExit> RunAsync(ExternalProcessStart start, Action<string, bool> onOutputLine, CancellationToken cancellationToken);
 }
 
-/// <summary>The real runner: <see cref="Process"/> with redirected output, no window, no shell.</summary>
+/// <summary>
+/// The real runner: <see cref="Process"/> with redirected output, no window, no shell. On Windows the program also ends when Folio is
+/// ended by force (ADR 0889).
+/// </summary>
 public sealed class ExternalProcessRunner : IExternalProcessRunner
 {
     /// <summary>The shared instance.</summary>
@@ -65,6 +68,8 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
 
         using var process = new Process { StartInfo = info };
         process.Start();
+        // However Folio ends, the program ends with it. Its first instructions run before the job has it; TeX starts nothing that early.
+        using ProcessLifetimeJob? job = OperatingSystem.IsWindows() ? ProcessLifetimeJob.TryAttach(process) : null;
         // Nothing is ever typed into TeX: a closed stdin makes an interactive prompt end instead of waiting forever.
         process.StandardInput.Close();
         Task stdout = PumpAsync(process.StandardOutput, line => onOutputLine(line, false));

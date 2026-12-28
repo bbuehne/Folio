@@ -5,6 +5,7 @@ using Folio.App.Maui.WebHost;
 using Folio.Core.Changes;
 using Folio.Core.Paths;
 using Folio.ViewModels;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.History;
@@ -20,6 +21,7 @@ namespace Folio.App.Maui.Views;
 internal sealed class FolioWindowPage : ContentPage
 {
     private const double FolderWidth = 260;
+    private const double SearchWidth = 340;
     private const double HistoryWidth = 300;
 
     private static readonly IValueConverter Exists = new PresentConverter();
@@ -37,6 +39,7 @@ internal sealed class FolioWindowPage : ContentPage
     private readonly ColumnDefinition _historyColumn = new(0);
     private readonly Grid _root;
     private FolderTree? _tree;
+    private SearchPanel? _search;
     private HistoryPanel? _history;
     private HistoryPanelViewModel? _historyModel;
     private WindowViewModel? _window;
@@ -98,12 +101,13 @@ internal sealed class FolioWindowPage : ContentPage
         Follow(null);
         DrawHistory();
         EndTree();
+        EndSearch();
         _window = null;
     }
 
     private void OnWindowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.IsSidebarVisible)) DrawFolder();
+        if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.ShowsWorkspaceTree)) DrawFolder();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
         DrawTabs();
         ShowActive();
@@ -176,10 +180,9 @@ internal sealed class FolioWindowPage : ContentPage
 
     private void DrawFolder()
     {
-        bool shown = _window is { IsSidebarVisible: true };
-        _folder.IsVisible = shown;
-        _folderColumn.Width = shown ? FolderWidth : 0;
-        FitHistory();
+        _folder.IsVisible = _window is { ShowsWorkspaceTree: true };
+        DrawSearch();
+        FitPanes();
         if (ReferenceEquals(_tree?.Workspace, _window?.Workspace)) return;
         EndTree();
         if (_window?.Workspace is not { } workspace) return;
@@ -196,17 +199,51 @@ internal sealed class FolioWindowPage : ContentPage
             Workspace = workspace,
             Rows = new WorkspaceTreeRows(workspace, _pages!.Dispatcher),
             Commands = _pages.Commands,
-            Run = RunInFolder,
+            Run = RunHere,
             Open = OpenFromFolder,
-            TookKeyboard = () =>
-            {
-                Used?.Invoke(this, EventArgs.Empty);
-                ActiveEditor?.LeaveKeyboard();
-            },
+            TookKeyboard = TookKeyboard,
         };
         _folder.Add(name, 0, 0);
         _folder.Add(problem, 0, 1);
         _folder.Add(_tree, 0, 2);
+    }
+
+    /// <summary>
+    /// Find in Files takes the place of the folder's files while it is open (ADR 0507). Closed, it stays: it has the results and the place in
+    /// them for the next time.
+    /// </summary>
+    private void DrawSearch()
+    {
+        bool shown = _window is { FindInFiles.IsOpen: true };
+        if (_search is null)
+        {
+            if (!shown) return;
+            _search = new SearchPanel(_window!.FindInFiles, OpenKeepingKeysAsync, () => RunHere(CommandIds.WorkspaceOpenFolder), TookKeyboard, _pages!.Dispatcher, _pages.Log);
+            _search.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
+            _root.Add(_search, 0, 0);
+            _root.SetRowSpan(_search, 4);
+        }
+
+        bool hadKeyboard = !shown && _search.IsVisible && _search.HasKeyboard;
+        _search.IsVisible = shown;
+        if (!hadKeyboard) return;
+        _search.GiveUpKeyboard();
+        TakeKeyboard();
+    }
+
+    private void EndSearch()
+    {
+        if (_search is not { } search) return;
+        _root.Remove(search);
+        search.Dispose();
+        _search = null;
+    }
+
+    /// <summary>The user went from the document to a panel beside it.</summary>
+    private void TookKeyboard()
+    {
+        Used?.Invoke(this, EventArgs.Empty);
+        ActiveEditor?.LeaveKeyboard();
     }
 
     /// <summary>The versions of the shown tab's file, while the user has them open for that tab.</summary>
@@ -232,21 +269,22 @@ internal sealed class FolioWindowPage : ContentPage
             model.FocusRequested += OnHistoryFocusRequested;
         }
 
-        FitHistory();
-
-        void TookKeyboard()
-        {
-            Used?.Invoke(this, EventArgs.Empty);
-            ActiveEditor?.LeaveKeyboard();
-        }
+        FitPanes();
     }
 
     /// <summary>The user opened the panel: the list gets the keyboard once it is laid out.</summary>
     private void OnHistoryFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _history?.TakeKeyboard());
 
     /// <summary>In a narrow window the text keeps at least half of the room.</summary>
-    private void FitHistory()
+    private void FitPanes()
     {
+        double left = _window switch
+        {
+            { FindInFiles.IsOpen: true } => Width > 0 ? Math.Min(SearchWidth, Width / 2) : SearchWidth,
+            { IsSidebarVisible: true } => FolderWidth,
+            _ => 0,
+        };
+        _folderColumn.Width = left;
         double room = Width - _folderColumn.Width.Value;
         _historyColumn.Width = _history is null ? 0 : room > 0 ? Math.Min(HistoryWidth, room / 2) : HistoryWidth;
     }
@@ -254,7 +292,7 @@ internal sealed class FolioWindowPage : ContentPage
     protected override void OnSizeAllocated(double width, double height)
     {
         base.OnSizeAllocated(width, height);
-        FitHistory();
+        FitPanes();
     }
 
     private void EndTree()
@@ -306,7 +344,7 @@ internal sealed class FolioWindowPage : ContentPage
     }
 
     /// <summary>A command acts on the window used last: that is this one, also when the Mac has not said so yet.</summary>
-    private void RunInFolder(string id)
+    private void RunHere(string id)
     {
         Used?.Invoke(this, EventArgs.Empty);
         MacShell.Current?.RunCommand(id);

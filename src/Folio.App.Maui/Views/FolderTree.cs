@@ -57,6 +57,7 @@ internal sealed class FolderTable : UITableView
         SeparatorStyle = UITableViewCellSeparatorStyle.None;
         BackgroundColor = UIColor.Clear;
         AllowsFocus = false; // the arrow keys are the tree's, not the Mac's way of going from control to control
+        AllowsKeyboardScrolling = false; // else the arrow keys scroll a long list and never move the selection
         AccessibilityIdentifier = "WorkspaceTree";
         AccessibilityLabel = "Files";
         RegisterClassForCellReuse(typeof(FolderRow), FolderRow.Key);

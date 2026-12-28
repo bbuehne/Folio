@@ -17,6 +17,8 @@ public static class MauiProgram
                 handlers.AddHandler<PdfFindField, PdfFindFieldHandler>();
                 handlers.AddHandler<ProblemList, ProblemListHandler>();
                 handlers.AddHandler<FolderTree, FolderTreeHandler>();
+                handlers.AddHandler<SearchField, SearchFieldHandler>();
+                handlers.AddHandler<SearchList, SearchListHandler>();
                 handlers.AddHandler<HistoryList, HistoryListHandler>();
                 handlers.AddHandler<ShortcutList, ShortcutListHandler>();
             });

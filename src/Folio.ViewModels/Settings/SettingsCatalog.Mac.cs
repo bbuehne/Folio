@@ -29,7 +29,7 @@ public static partial class SettingsCatalog
         ["#historyStorage"] = "Kept only on this computer, in Folio's data folder. Moving Folio to the Trash does not remove it; Clear history does.",
         ["#historyExcluded"] = null,
         ["history.exclude"] = null,
-        ["search.excludedFolders"] = "Go to File leaves out folders with these names at any depth, whatever they hold. Takes effect the next time its file list refreshes (a moment after this changes).",
+        ["search.excludedFolders"] = "Find in Files and Go to File leave out folders with these names at any depth, whatever they hold. Takes effect with the next search, and when the file list of Go to File refreshes (a moment after this changes).",
         ["largeFile.previewThresholdBytes"] = null,
         ["editor.wordWrap"] = null,
         ["editor.lineNumbers"] = null,

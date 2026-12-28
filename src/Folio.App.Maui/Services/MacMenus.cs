@@ -32,7 +32,11 @@ internal static class MacMenus
         [CommandIds.LineEndingLf, CommandIds.LineEndingCrLf],
     ];
 
-    private static readonly string[][] Find = [[CommandIds.SearchFind, CommandIds.SearchFindNext, CommandIds.SearchFindPrevious, CommandIds.SearchReplace]];
+    private static readonly string[][] Find =
+    [
+        [CommandIds.SearchFind, CommandIds.SearchFindNext, CommandIds.SearchFindPrevious, CommandIds.SearchReplace],
+        [CommandIds.SearchFindInFiles, CommandIds.SearchReplaceInFiles],
+    ];
 
     private static readonly string[][] View =
     [
@@ -93,8 +97,7 @@ internal static class MacMenus
 
         builder.InsertSiblingMenuAfter(UIMenu.Create("File", [Inline(File[0]), Recent(), .. File[1..].Select(Inline)]), UIMenuIdentifier.Application.GetConstant()!);
         builder.InsertChildMenuAtStart(Inline(Undo[0]), UIMenuIdentifier.Edit.GetConstant()!);
-        builder.InsertChildMenuAtEnd(Inline(Find[0]), UIMenuIdentifier.Edit.GetConstant()!);
-        foreach (string[] group in Convert) builder.InsertChildMenuAtEnd(Inline(group), UIMenuIdentifier.Edit.GetConstant()!);
+        foreach (string[] group in Find.Concat(Convert)) builder.InsertChildMenuAtEnd(Inline(group), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuAfter(Menu("View", View), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Changes", Changes), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);

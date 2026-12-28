@@ -24,6 +24,7 @@
   what was typed there directly. In a new tab whose page is already open, the page enters it as typing.
 - The page takes the keyboard straight from the box. The box keeps it until the page reports that it has it, and what still got into the box
   is entered after that. Before, the page's frame element got the focus first, and a key pressed in those 15 ms was lost (run 52331664669).
+  The page first puts its own focus into the editor and says so: a key that came before that was lost too (run 52333391814, second try).
   If the page does not take it within a second, the frame element is used after all.
 - A page whose tab is hidden never keeps the keyboard: when a late request gives it that, the shell takes it back.
 - When a file is chosen in Go to File, a box of the window has the keyboard until that file is shown, and its text goes into that file. So after

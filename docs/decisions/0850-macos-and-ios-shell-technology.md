@@ -117,7 +117,7 @@ needed beyond the plan above, each found by using the app:
   between the handover and the start of WebKit's text input, and Cmd+V while the page opens.
 
 After it came the rendered view of HTML files (ADR 0820), the folder sidebar and Go to File (ADR 0886), Local History (ADR 0890), the
-Settings window (ADR 0891), export and printing (ADR 0892), the command palette (ADR 0893) and the PDF view of LaTeX files (ADR 0894).
+Settings window (ADR 0891), export and printing (ADR 0892), the command palette (ADR 0893), the PDF view of LaTeX files (ADR 0894) and the user guide (ADR 0895).
 Not in it yet: an installer, signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
 
 **Known limit:** a key pressed while the page does not respond is lost when its tab is then moved to another window with the mouse

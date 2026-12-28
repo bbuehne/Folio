@@ -1,0 +1,212 @@
+# Folio for Mac: user guide
+
+This guide explains how to use Folio on a Mac.
+
+Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+
+A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
+
+**Help > User Guide** (Shift+Command+Slash, the keys of the question mark) opens this guide. It is a copy you can read but not change. If macOS opens the search box of the Help menu instead, choose User Guide below it.
+
+This guide names the shortcuts Folio comes with. You can change them in the settings. The menus show the keys as signs: ⌘ is Command, ⇧ is Shift, ⌥ is Option and ⌃ is Control.
+
+## Open files
+
+- **File > Open File** (Command+O), or **File > Open Folder** for a whole folder.
+- In Finder, Control-click a file and choose Open With.
+- **File > Open Recent** lists the files and folders you used last. Clear Menu there empties the list and touches no file.
+
+A file opens as a new tab in the window you used last. Opening a file that is already open shows its tab.
+
+Folio opens text, Markdown, HTML, LaTeX, CSV, TSV, logs, notebooks, pictures, and code and data files.
+
+A tab says "(edited)" while it has unsaved changes. Closing a tab or a window with unsaved changes asks whether to save. **Tab > Move Tab to New Window** and **Tab > Merge All Windows** move tabs between windows.
+
+**Unsaved text comes back.** Folio keeps a copy of it about a second after you type. When you quit, Folio closes without asking, and the next start brings back your windows, tabs, views and unsaved text. To be asked instead, turn off Restore unsaved changes in the settings.
+
+## Views
+
+Most documents have three views. Change them with the buttons at the right end of the tab row, or in the View menu.
+
+- **Raw** (Command+1) is the text editor.
+- **Rendered** (Command+2) is the finished page.
+- **Split** (Command+3) shows both. The page follows while you type.
+
+What the rendered view shows:
+
+| File | Rendered view |
+|---|---|
+| Markdown | The page, with diagrams, math, charts and maps. A click on a task's checkbox changes the text. |
+| HTML | The page as a browser shows it, with its scripts. |
+| LaTeX | The compiled PDF. |
+| CSV, TSV | A table. Click a column's heading to sort. A big table starts with its first 2,000 rows and says so. |
+| `.log`, `.jsonl`, `.ndjson` | One row for each line. The bar at the top filters by text and by level. |
+| `.ipynb` | The notebook's cells and their outputs. Folio runs nothing. |
+| `.svg` | The drawing. |
+
+Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Folio never changes a picture file.
+
+**Nothing is loaded from the internet.** A picture or script that a document takes from a web site stays out, in every kind of document. There is no setting for this.
+
+**HTML.** The bar above the page has Reload and Turn Scripts Off. Scripts run by default; you can change that in the settings.
+
+**Links.** A link to a web site in a Markdown document opens in your browser. In an HTML page or a PDF Folio shows the address first and asks.
+
+**Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
+
+**Markdown editing.** In the text, Command+B makes bold, Command+I italic, and Command+K a link. **Edit > Format Markdown Table** tidies the table you are in.
+
+**The line at the bottom** says where the cursor is, how many words the document has, its encoding, its line endings and how Folio watches the file. **File > Reopen with Encoding**, **File > Save with Encoding**, **Edit > Convert Line Endings to LF** and **Edit > Convert Line Endings to CRLF** change these. Folio never changes them unless you ask.
+
+## LaTeX
+
+The rendered view of a `.tex` file is its PDF. Folio compiles the document when you open that view, when you save, and when the file or a file it reads changes. It writes nothing next to your files.
+
+- **The first time**, Folio asks before it downloads the LaTeX engine, Tectonic. Not Now keeps the text. The first compile also downloads the packages that the document uses, so it takes longer than later ones.
+- **When a compile fails**, the last good PDF stays and is marked as old. The problems are listed below it. Press one to go to its line.
+- **Build** above the PDF compiles now.
+- **View > Jump to PDF** (Shift+Command+J) shows the place of the cursor in the PDF. A double-click in the PDF goes to the text.
+- Documents that need to run other programs (shell escape, as the `minted` package does) do not compile in Folio.
+
+## When another program changes a file
+
+Folio watches the files you have open.
+
+**Without unsaved changes** Folio loads the new text by itself, keeps your place and marks what changed.
+
+**With unsaved changes** Folio keeps your text and asks in a bar above it:
+
+- **Show Changes** compares the file with your text.
+- **Reload** takes the file's text and drops yours, after asking.
+- **Keep Mine** keeps your text. Folio then asks before a save replaces the other version.
+
+If the file was deleted, the bar offers to keep the text as an unsaved document or to close the tab.
+
+Folio also compares before every save, and asks before it replaces a version you have not seen. If another program writes at the very moment you save, a message says where the other version was kept.
+
+The **Changes** menu:
+
+- **Changes > Watch for Changes: Live** is the way described above. With **Changes > Watch for Changes: Monitored** Folio tells you about a new version and waits for you to choose Reload. With **Changes > Watch for Changes: Static** it does not look at the file until you save.
+- **Changes > Hold Updates** keeps the text you are reading while the file goes on changing. Resume shows the newest version.
+- **Changes > Follow End** keeps the end of a growing file in view. It is on for logs. Scrolling up pauses it.
+- **Changes > Next Change** (F8) and **Changes > Previous Change** (Shift+F8) go to the marked places. The keys work while the document has the keyboard. On many keyboards you also hold the fn key.
+- **Changes > Clear Change Marks** removes the marks.
+- **Changes > Show What Changed** compares the text from before the last change by another program with yours. **Revert change** puts one place back, and **Revert all** all of them. The file changes only when you save.
+
+## Local history
+
+Folio keeps earlier versions of the files you open: when you open one, when you save it, and each time another program changes it. It only knows what happened while Folio was running. The versions stay on this Mac.
+
+**View > Local History** (Control+Command+H) lists them beside the document, the newest first.
+
+- **Choose one version** to read it in place of the text. Choose two, with Command or Shift held down, to compare them.
+- **Compare with Current** (or Return) compares the version with your text. **Compare with Previous** compares it with the version before it.
+- **Restore** puts the version into the tab as an unsaved change. Command+Z takes it back, and the file changes only when you save.
+- **Clear This File's History** removes the versions of this file, after asking.
+- Escape closes the list. Tab goes to the text.
+
+The settings say how long versions are kept, how many, and how much space they may use.
+
+## Folders
+
+**File > Open Folder** shows a folder in a sidebar. A double-click opens a file. **View > Toggle Sidebar** hides and shows it.
+
+With the keyboard in the sidebar, the arrow keys move, Return opens, F2 renames, and Command+Delete moves a file to the Trash after asking.
+
+The **Folder** menu makes files and folders, renames, deletes, shows a file in Finder and copies its path. It also chooses whether hidden files, ignored files and files Folio cannot show are listed.
+
+**File > Go to File** (Command+P) finds a file of the folder by part of its name.
+
+## Find and replace
+
+- **Edit > Find** (Command+F) searches the document in the view you are in. In a log it goes to the filter.
+- **Edit > Find Next** (Command+G) and **Edit > Find Previous** (Shift+Command+G) go through the matches.
+- **Edit > Replace** (Option+Command+F) replaces in the text. From the rendered view it changes to Split first.
+
+## Export, print and copy
+
+- **File > Export to HTML** writes one file with everything in it. It is there for Markdown and HTML.
+- **File > Export to PDF** writes a PDF of a Markdown, HTML or LaTeX document. Paper size, orientation, margins and colours are in the settings. A LaTeX document is saved exactly as it was compiled.
+- **File > Print** (Control+Command+P) opens the Mac's print panel.
+- **Edit > Copy as Rich Text** copies the selected part of a rendered page with its formatting, for a mail or a text document.
+
+## Settings
+
+**Folio > Settings** (Command+Comma) opens the settings. A change applies at once. The search box finds a setting on any page. Changed settings have a Reset button.
+
+| Page | What is on it |
+|---|---|
+| **Appearance** | Light, dark or as the Mac is set. The size of documents. |
+| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, folders that Go to File leaves out, and the limit for large files. |
+| **Editor** | Word wrap, line numbers, font size, minimap. |
+| **Preview** | Your own stylesheet for rendered Markdown and CSV. |
+| **Privacy and security** | Scripts in HTML files, and the sites whose links open without asking. |
+| **Print and PDF** | Paper size, orientation, margins, colours, header and footer. |
+| **Keyboard** | The commands and their shortcuts. |
+| **About** | The version, and the settings file. |
+
+**To change a shortcut**, choose a command on the Keyboard page, choose Change and press the new keys. Folio says so when another command has them.
+
+**Your own stylesheet:** put CSS in `preview.css` in the folder `styles` of the settings folder (see below), and turn it on under Preview.
+
+## Keyboard shortcuts
+
+**Help > Keyboard Shortcuts** lists all commands that have one, with your own changes.
+
+| Command | Keys |
+|---|---|
+| New File | Command+N |
+| New Window | Shift+Command+N |
+| Open File | Command+O |
+| Go to File | Command+P |
+| Save | Command+S |
+| Save As | Shift+Command+S |
+| Save All | Option+Command+S |
+| Close Tab | Command+W |
+| Close Window | Shift+Command+W |
+| Copy Path | Shift+Command+C |
+| Print | Control+Command+P |
+| Undo | Command+Z |
+| Redo | Shift+Command+Z |
+| Find | Command+F |
+| Find Next | Command+G |
+| Find Previous | Shift+Command+G |
+| Replace | Option+Command+F |
+| Show Command Palette | Shift+Command+P |
+| Raw View | Command+1 |
+| Rendered View | Command+2 |
+| Split View | Command+3 |
+| Cycle View Mode | Shift+Command+V |
+| Jump to PDF | Shift+Command+J |
+| Zoom In | Command+Plus |
+| Zoom Out | Command+Minus |
+| Reset Zoom | Command+0 |
+| Local History | Control+Command+H |
+| Next Change | F8 |
+| Previous Change | Shift+F8 |
+| Next Tab | Control+Tab |
+| Previous Tab | Control+Shift+Tab |
+| Move Tab Left | Control+Command+Left |
+| Move Tab Right | Control+Command+Right |
+| Settings | Command+Comma |
+| User Guide | Shift+Command+Slash |
+
+## Where Folio keeps its files
+
+| What | Where |
+|---|---|
+| Settings, your stylesheet, unsaved text, local history | `~/Library/Application Support/Folio` |
+| Logs | `~/Library/Logs/Folio` |
+| What Folio can make or download again, with the LaTeX engine and compiled PDFs | `~/Library/Caches/Folio` |
+
+The `Library` folder is hidden. In Finder, choose Go > Go to Folder and type the path.
+
+Folio changes your documents only when you save, or when you turned on saving by itself. Moving Folio to the Trash does not remove these folders.
+
+If the page of a tab stops working, Folio loads it again and keeps your text. If that happens several times in a short time, Folio stops and offers **Try Again**. Save and Close still work.
+
+## What has not been tried yet
+
+Folio for Mac is new. Nobody has used it with VoiceOver, on a Mac with an Intel processor, or on a macOS older than 27, and nobody has printed on paper with it. Dictation has not been tried either.
+
+Text from an input method (Chinese, Japanese, Korean) is not supported: the first word can arrive wrong.

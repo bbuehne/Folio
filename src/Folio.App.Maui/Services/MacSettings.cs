@@ -15,6 +15,7 @@ internal sealed class MacSettings(Application application, ILogger log) : ISetti
     private static readonly HashSet<string> ForDocuments = new(StringComparer.Ordinal)
     {
         CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen, CommandIds.FileOpenRecent, CommandIds.WorkspaceOpenFolder, CommandIds.WorkspaceOpenRecentFolder,
+        CommandIds.HelpUserGuide,
     };
 
     private SettingsWindow? _window;

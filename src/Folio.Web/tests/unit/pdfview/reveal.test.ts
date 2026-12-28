@@ -226,8 +226,30 @@ describe('the keyboard when a rebuilt PDF is swapped in', () => {
     expect(document.activeElement).toBe(slot(root, 2));
   });
 
+  it('is on the new PDF when a key arrives without a focus event', async () => {
+    const { root } = await swap(false);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    expect(document.activeElement).toBe(slot(root, 2));
+  });
+
+  it('is on the first PDF when the page had it before there was one', async () => {
+    const { view, root, posted } = makeView();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    await openRevision(view, posted, 1);
+    expect(document.activeElement).toBe(slot(root, 1));
+  });
+
+  it('is not moved to the first PDF while the text has it', async () => {
+    const { view, posted } = makeView();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await openRevision(view, posted, 1);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it('is not taken when the PDF did not have the focus', async () => {
     const { view, posted } = makeView();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     await openRevision(view, posted, 1);
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');

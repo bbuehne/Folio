@@ -366,7 +366,8 @@ export class PdfView {
 
     // Swap: the new document takes the old one's place in one step, already at the reader's position.
     const old = this.active;
-    const hadKeyboard = old?.container.contains(document.activeElement) === true;
+    // The host may have given this page the keyboard before there was a PDF to focus.
+    const hadKeyboard = old === null ? document.activeElement === document.body : old.container.contains(document.activeElement);
     this.pending = null;
     this.active = slot;
     slot.container.classList.remove('folio-pdf-slot-pending');
@@ -390,15 +391,23 @@ export class PdfView {
   }
 
   /**
-   * The document that had the keyboard is replaced by `slot`. The page remembers its focused element while the editor, the folder tree or
-   * the find box has the keyboard, so `slot` gets it at once only when the page has it, else when the page gets it back.
+   * `slot` is the first document, or replaces the one that had the keyboard. The page remembers its focused element while the editor, the folder tree or
+   * the find box has the keyboard, so `slot` gets it at once only when the page has it, else when the page gets it back: with
+   * the focus, or with the first key (WebKit sends no focus event for a window that was behind another one the whole time).
    */
   private keepKeyboard(slot: Slot): void {
+    if (document.hasFocus()) {
+      slot.container.focus({ preventScroll: true });
+      return;
+    }
+
+    const back = new AbortController();
     const take = (): void => {
+      back.abort();
       if (slot === this.active && document.activeElement === document.body) slot.container.focus({ preventScroll: true });
     };
-    if (document.hasFocus()) slot.container.focus({ preventScroll: true });
-    else window.addEventListener('focus', take, { once: true });
+    window.addEventListener('focus', take, { signal: back.signal });
+    window.addEventListener('keydown', take, { signal: back.signal, capture: true });
   }
 
   /** Gives `slot` a worker where pdf.js cannot make one. The promise fails when that worker does not start: pdf.js would wait for good. */

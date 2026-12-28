@@ -33,18 +33,19 @@
   marked, so this has to be looked at again with the installer. Folio takes nothing away and works around nothing.
 - **What changes on Windows:** (1) When a rebuilt PDF replaces the one that has the keyboard, the new one gets it, so Page Down goes on
   working. When the editor, the folder tree or the find box has the keyboard, the page takes nothing; the new PDF gets it when the user
-  comes back to the page. (2) `main.ts` finds WebView2 through `host.ts`; the messages are the same. (3) Nothing else: the build of pdf.js
+  comes back to the page. The first PDF gets it too, when the page had the keyboard before there was a PDF. (2) `main.ts` finds WebView2 through `host.ts`; the messages are the same. (3) Nothing else: the build of pdf.js
   and the way it makes its worker stay as they were.
 - Tested by hand on macOS with a test copy: the question, Not now, Download, Cancel during the download (nothing stays but the lock file);
   the first compile (303 files, 94 s) and later ones (about 0.5 s); a document of two files with a picture; search with matches on pages not
-  drawn yet; Page Down; Jump to PDF; an error with its list, the old PDF marked as stale, a press on the error, the repair; a link inside
+  drawn yet; Page Down, also in the first PDF of a document that opens in the rendered view, and after a rebuilt PDF came in; Jump to PDF; an error with its list, the old PDF marked as stale, a press on the error, the repair; a link inside
   the PDF; Export to PDF (the same bytes); the print panel, cancelled; dark theme; the end of the page's process, after which the PDF came
   back; quitting during a compile (no process stays).
 - A link to a web site reached Folio and was refused when a script had clicked it (ADR 0403).
 - **Not tested:** a real mouse in the PDF, and so the question before a web link, the jump from the PDF to the text by double-click, and
-  zoom with the wheel; Page Down right after a rebuilt PDF came in; Escape, Tab and the arrow keys in the find bar and the list; VoiceOver; macOS 14, 15 and 26; an Intel Mac.
+  zoom with the wheel; Page Down after a menu command chosen by hand; Escape, Tab and the arrow keys in the find bar and the list; VoiceOver; macOS 14, 15 and 26; an Intel Mac.
 - WebKit's process ends when a helper program presses a link of the page while Folio is in the background. The crash is in macOS's own code
-  (`_synthesizeMouseClick`), and Folio draws the PDF again.
+  (`_synthesizeMouseClick`), and Folio draws the PDF again. After the same program chose a menu command in the background, keys sometimes reached neither the PDF
+  nor the text editor until the next press of a button. The PDF had the keyboard all that time, so this looks like an effect of the program.
 - `PdfViewWebKitTests` and `host.node.test.ts` cover the address and the channel, `reveal.test.ts` the keyboard at a swap. No automated test covers the Mac views.
 
 ## Platforms

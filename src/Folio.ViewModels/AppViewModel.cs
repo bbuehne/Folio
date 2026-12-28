@@ -790,7 +790,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         await Dialogs.ShowErrorAsync(
             "Help unavailable",
-            "This copy of Folio could not show its help document. Installed copies carry it in the docs folder beside Folio.exe.").ConfigureAwait(true);
+            "This copy of Folio could not show its help document."
+                + (_commands.Platform == ShortcutPlatform.Mac ? string.Empty : " Installed copies carry it in the docs folder beside Folio.exe.")).ConfigureAwait(true);
         return false;
     }
 

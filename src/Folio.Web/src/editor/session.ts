@@ -456,7 +456,7 @@ export class EditorSession {
   setOptions(payload: DocSetOptionsPayload): void {
     const doc = this.#doc;
     if (doc?.docId !== payload.docId) return;
-    const { docId, languageId, readOnly, eol, ...rest } = payload;
+    const { docId, languageId, readOnly, eol, displayName, ...rest } = payload;
     if (doc.docId !== docId) return;
     if (languageId !== undefined) {
       doc.model.setLanguage(resolveLanguageId(languageId));
@@ -471,6 +471,7 @@ export class EditorSession {
       this.#notify(() => this.#observer?.readOnlyChanged?.(observed(doc)));
     }
 
+    if (displayName !== undefined) doc.displayName = displayName;
     if (eol !== undefined) this.#setEol(doc, eol);
     if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
     doc.overrides = { ...doc.overrides, ...rest };

@@ -470,6 +470,16 @@ describe('EditorSession options, theme, zoom and view state', () => {
     expect(editor.options?.readOnly).toBe(false);
   });
 
+  it('takes a new name, for screen readers and for exports', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    session.setOptions({ docId: 'd1', displayName: 'renamed.md' });
+    expect(editor.options?.ariaLabel).toBe('renamed.md (editor)');
+    expect(session.exportSnapshot('d1').displayName).toBe('renamed.md');
+    session.setOptions({ docId: 'd1', wordWrap: true });
+    expect(editor.options?.ariaLabel).toBe('renamed.md (editor)');
+  });
+
   it('applies settings, with doc.setOptions overrides winning, and the zoom on top of the font size', () => {
     const { editor, session } = setup();
     session.open(openPayload);

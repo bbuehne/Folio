@@ -9,6 +9,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - Letters typed while a new tab is still opening are kept and entered in it. Before, some of them were lost. (folio-uli7)
 - Letters typed right after the shortcut for New File, Go to File or the command palette, or after choosing a file in Go to File, no longer end up in the document you are leaving. They go into the new tab, the search box or the chosen file. (folio-uli7)
+- After a rename or Save As, a screen reader reads the document's new name in the editor, and an HTML export gets it as its title. Before, both kept the old name until the document was opened again. (folio-529q)
 
 ## [0.13.5] - 2026-12-27
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
@@ -173,6 +174,35 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         await _page.WaitForAsync("content.policy");
         Assert.Equal(ExpectedBase(other), _page.LastEvent(BridgeMessages.ContentPolicy)!.Policy.ResourceBase);
         Assert.Equal(DocumentFolderHost.Normalize(other), _target.Applied.Last().Policy.Folder);
+    }
+
+    /// <summary>The page names the document to a screen reader and titles an export with it: it has to follow (folio-529q).</summary>
+    [Fact]
+    public async Task A_rename_and_save_as_tell_the_page_the_new_name()
+    {
+        await StartAsync();
+        string renamed = Path.Combine(_dir.Path, "renamed.md");
+        await _ui.RunAsync(() =>
+        {
+            File.Move(Tab.FilePath!, renamed);
+            Tab.FollowMove(renamed);
+            return Task.CompletedTask;
+        });
+        Assert.Equal(["renamed.md"], await NamesAsync(1));
+
+        _dialogs.SaveAsAnswers.Enqueue(Path.Combine(_dir.Path, "copy.md"));
+        await _ui.RunAsync(async () => Assert.True(await Tab.SaveAsAsync(TestContext.Current.CancellationToken)));
+        Assert.Equal(["renamed.md", "copy.md"], await NamesAsync(2));
+        Assert.Equal(1, _page.Count("doc.open")); // the page keeps its document
+
+        async Task<string[]> NamesAsync(int count)
+        {
+            await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Names().Length >= count, "the new name"));
+            return Names();
+        }
+
+        string[] Names() => [.. _page.Received.Where(e => e.Type == "doc.setOptions")
+            .Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocSetOptionsPayload)!.DisplayName).OfType<string>()];
     }
 
     [Fact]

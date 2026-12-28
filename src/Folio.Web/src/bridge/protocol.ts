@@ -382,6 +382,8 @@ export interface DocSetOptionsPayload {
   readOnly?: boolean;
   /** The EOL Monaco writes for typed breaks and clipboard text; sent after "Change Line Endings" (ADR 0221). */
   eol?: EolKind;
+  /** The document's new name after a rename or Save As, for screen readers and exports. */
+  displayName?: string;
 }
 
 // ---- M1: view --------------------------------------------------------------------------------

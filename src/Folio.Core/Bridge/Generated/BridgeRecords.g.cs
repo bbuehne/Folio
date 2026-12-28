@@ -594,6 +594,12 @@ public sealed record DocSetOptionsPayload
     /// </summary>
     [JsonPropertyName("eol")]
     public EolKind? Eol { get; init; }
+
+    /// <summary>
+    /// The document's new name after a rename or Save As, for screen readers and exports.
+    /// </summary>
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; init; }
 }
 
 /// <summary>

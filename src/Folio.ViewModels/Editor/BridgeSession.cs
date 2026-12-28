@@ -575,6 +575,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _sentOpen = (document, version);
         _sentReadOnly = _tab.IsReadOnly;
         _sentLanguageId = _tab.Format.LanguageId;
+        _sentName = _tab.Title;
         _documentOpen = false;
         _pageDocument = document;
         _sentImage = null;
@@ -586,7 +587,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         return new DocOpenPayload
         {
             DocId = DocId,
-            DisplayName = _tab.Title,
+            DisplayName = _sentName,
             LanguageId = _sentLanguageId,
             // The model EOL only decides what Monaco writes for typed breaks; Core re-terminates them (ADR 0120).
             // The protocol has no CR: a CR-dominant document opens as LF.
@@ -1528,6 +1529,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             _issuesSent = false;
             SendIssues();
+        }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.Title) && _documentOpen)
+        {
+            // Renamed, or saved under another name: the page's name for screen readers and the title of an export follow.
+            Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, DisplayName = _tab.Title });
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {

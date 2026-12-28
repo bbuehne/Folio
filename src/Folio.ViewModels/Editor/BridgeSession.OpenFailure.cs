@@ -36,6 +36,7 @@ public sealed partial class BridgeSession
 
     private bool _sentReadOnly;
     private string _sentLanguageId = string.Empty;
+    private string _sentName = string.Empty;
     private Task<PageTextState>? _takingPageText;
 
     /// <summary>What a read of the page's text found.</summary>
@@ -375,19 +376,21 @@ public sealed partial class BridgeSession
         return _earlyEdits.Count > 0 ? OpenState.Unknown : OpenState.CoreIsAll;
     }
 
-    /// <summary>The read-only state or the language changed while the page was loading the <c>doc.open</c> that carried the old one.</summary>
+    /// <summary>The read-only state, the language or the name changed while the page was loading the <c>doc.open</c> that carried the old one.</summary>
     private void SendChangedOpenOptions()
     {
         bool readOnly = _tab.IsReadOnly;
         string language = _tab.Format.LanguageId;
         bool languageChanged = !string.Equals(language, _sentLanguageId, StringComparison.Ordinal);
-        if (readOnly != _sentReadOnly || languageChanged)
+        bool nameChanged = !string.Equals(_tab.Title, _sentName, StringComparison.Ordinal);
+        if (readOnly != _sentReadOnly || languageChanged || nameChanged)
         {
             Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload
             {
                 DocId = DocId,
                 ReadOnly = readOnly != _sentReadOnly ? readOnly : null,
                 LanguageId = languageChanged ? language : null,
+                DisplayName = nameChanged ? _tab.Title : null,
             });
         }
     }

@@ -807,6 +807,10 @@
         "eol": {
           "$ref": "#/definitions/EolKind",
           "description": "The EOL Monaco writes for typed breaks and clipboard text; sent after \"Change Line Endings\" (ADR 0221)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "The document's new name after a rename or Save As, for screen readers and exports."
         }
       },
       "required": [

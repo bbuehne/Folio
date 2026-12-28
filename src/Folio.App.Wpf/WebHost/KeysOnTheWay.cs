@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Folio.App.Wpf.WebHost;
 
 /// <summary>
-/// The characters that arrive while the keyboard goes from a box for early keys to the page (ADR 0886). Only then does the shell know that
+/// The characters that arrive while the keyboard goes from a box for early keys to the page (ADR 0887). Only then does the shell know that
 /// they belong into the text: at other times the page's find box or its rendered view may be what gets the keyboard. UI thread only.
 /// </summary>
 internal sealed class KeysOnTheWay

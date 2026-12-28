@@ -118,6 +118,39 @@ public sealed class DocumentTabViewModelTests
     }
 
     [Fact]
+    public async Task An_overtaken_attribute_read_ends_only_when_the_newest_one_has_set_the_state()
+    {
+        // Whoever waits for a read (Revert, for one) goes on with the state it left. A newer read that nobody waits for, as when
+        // the tab becomes active, must not make it return early.
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        var releaseOlder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseNewer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.AttributeReader = _ =>
+        {
+            releaseOlder.Task.Wait(TestContext.Current.CancellationToken);
+            return true;
+        };
+        Task older = tab.RefreshFileAttributesAsync();
+        tab.AttributeReader = _ =>
+        {
+            releaseNewer.Task.Wait(TestContext.Current.CancellationToken);
+            return true;
+        };
+        Task newer = tab.RefreshFileAttributesAsync();
+
+        releaseOlder.SetResult();
+        await Task.WhenAny(older, Task.Delay(TimeSpan.FromMilliseconds(300), Ct));
+        Assert.False(older.IsCompleted);
+
+        releaseNewer.SetResult();
+        await older.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.True(tab.IsReadOnly);
+        await newer.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+    }
+
+    [Fact]
     public async Task Content_read_only_still_blocks_Save_As_and_the_attribute_does_not_hide_it()
     {
         using var dir = new TempDir();

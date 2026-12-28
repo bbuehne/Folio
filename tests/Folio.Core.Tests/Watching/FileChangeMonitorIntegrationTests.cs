@@ -20,6 +20,17 @@ public sealed class FileChangeMonitorIntegrationTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(1200);
 
+    /// <summary>
+    /// For tests that write a file in place. Such a write first makes the file empty and then fills it; when the machine stalls in
+    /// between for longer than the default 75 ms, the monitor rightly reports the empty file first. These tests are about a write
+    /// inside one quiet period, so they use a quiet period no usual stall reaches, still shorter than <see cref="Quiet"/>.
+    /// </summary>
+    private static readonly FileChangeMonitorOptions InPlaceWrite = new()
+    {
+        QuietPeriod = TimeSpan.FromMilliseconds(600),
+        MaxDelay = TimeSpan.FromSeconds(5),
+    };
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static string Hash(byte[] bytes) => ContentHash.Compute(bytes);
@@ -112,7 +123,7 @@ public sealed class FileChangeMonitorIntegrationTests
         // between the delete and the write, and the monitor then rightly reported Deleted (main CI 49840749294). A grace no stall
         // reaches keeps the premise; what is checked (one Changed with the new bytes, nothing after) is unchanged.
         (TempDirectory temp, string path, FileChangeMonitor monitor, IDisposable watch) =
-            await StartAsync(new FileChangeMonitorOptions { DeleteConfirmDelay = TimeSpan.FromSeconds(5) });
+            await StartAsync(InPlaceWrite with { DeleteConfirmDelay = TimeSpan.FromSeconds(5) });
         using TempDirectory _ = temp;
         await using FileChangeMonitor __ = monitor;
         using IDisposable ___ = watch;
@@ -158,7 +169,7 @@ public sealed class FileChangeMonitorIntegrationTests
     [Fact]
     public async Task SelfSave_ThroughDocumentFile_IsNotReported_ButAnExternalWriteRightAfterIs()
     {
-        (TempDirectory temp, string path, FileChangeMonitor monitor, IDisposable watch) = await StartAsync();
+        (TempDirectory temp, string path, FileChangeMonitor monitor, IDisposable watch) = await StartAsync(InPlaceWrite);
         using TempDirectory _ = temp;
         await using FileChangeMonitor __ = monitor;
         using IDisposable ___ = watch;

@@ -251,8 +251,9 @@ internal sealed class HistoryTable : UITableView
 
     private void OnClick(UITapGestureRecognizer gesture)
     {
+        NSIndexPath? path = IndexPathForRowAtPoint(gesture.LocationInView(this)); // before anything can move the list
         TakeKeyboard();
-        if (IndexPathForRowAtPoint(gesture.LocationInView(this)) is not { } path || ItemAt(path) is not { } item) return;
+        if (path is null || ItemAt(path) is not { } item) return;
         if (gesture.ModifierFlags.HasFlag(UIKeyModifierFlags.Command)) _selection.Toggle(item);
         else if (gesture.ModifierFlags.HasFlag(UIKeyModifierFlags.Shift)) _selection.ExtendTo(item);
         else _selection.Choose(item);

@@ -111,9 +111,15 @@ internal sealed class LinkTable : UITableView
         }
     }
 
+    /// <summary>By a key or a command: the user must see where the keyboard is, so a row is chosen.</summary>
     public void TakeKeyboard()
     {
         if (SelectedIndex < 0) Choose(0);
+        HoldKeyboard();
+    }
+
+    private void HoldKeyboard()
+    {
         if (IsFirstResponder) return;
         BecomeFirstResponder();
         _view.TookKeyboard();
@@ -181,8 +187,10 @@ internal sealed class LinkTable : UITableView
 
     private void OnClick(UITapGestureRecognizer gesture)
     {
-        TakeKeyboard();
-        if (IndexPathForRowAtPoint(gesture.LocationInView(this)) is { } path && ItemAt(path) is { } row) Press(row);
+        // The row first, and no other row chosen: that would scroll a long list away from under the pointer.
+        NSIndexPath? path = IndexPathForRowAtPoint(gesture.LocationInView(this));
+        HoldKeyboard();
+        if (path is not null && ItemAt(path) is { } row) Press(row);
     }
 
     private void Press(object row)

@@ -4,6 +4,7 @@ using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
 using Folio.Core.Diagnostics;
 using Folio.Core.Documents;
+using Folio.Core.Help;
 using Folio.Core.History;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
@@ -16,6 +17,7 @@ using Folio.Core.Watching;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
+using Folio.ViewModels.Help;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 using Foundation;
@@ -115,6 +117,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _panels = new MacPanels(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.Panels"));
         app.AttachQuickOpen(_panels);
         app.AttachCommandPalette(_panels);
+        app.AttachHelp(new HelpViewer(new HelpDocuments(paths, NSBundle.MainBundle.ResourcePath!), async path => await app.OpenPathsAsync([path], newWindow: false).ConfigureAwait(true)));
 
         _latex = new MacLatex(paths, _dispatcher, logging.LoggerFactory);
         _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));

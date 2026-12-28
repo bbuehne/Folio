@@ -73,7 +73,7 @@ internal static class MacMenus
         [CommandIds.WindowMergeAll],
     ];
 
-    private static readonly string[][] Help = [[CommandIds.HelpKeyboardShortcuts]];
+    private static readonly string[][] Help = [[CommandIds.HelpUserGuide, CommandIds.HelpKeyboardShortcuts]];
 
     /// <summary>
     /// The commands of the menu bar, for the command palette and the Keyboard settings page: a line or a key for a command this version cannot carry out would be a promise

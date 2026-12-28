@@ -9,7 +9,8 @@ namespace Folio.UiTests;
 
 /// <summary>
 /// A tab that is shown takes the keyboard with it (folio-uli7, ADR 0885): text typed after New File, after choosing a file in Quick Open
-/// or after closing a tab goes into the tab on screen, and none of it into the one that was active before.
+/// or after closing a tab goes into the tab on screen, and none of it into the one that was active before. That holds for text typed right
+/// behind the shortcut too, with nothing lost while the keyboard moves (ADR 0887).
 /// <para>Real key presses, so opt-in like <see cref="RegionFocusTests"/>: runs only on the CI runner, never locally.</para>
 /// </summary>
 public class KeyboardFollowsTabTests
@@ -17,7 +18,7 @@ public class KeyboardFollowsTabTests
     private const string NeedsOptIn = "Takes the foreground and types: runs only with FOLIO_REAL_FOCUS_TESTS=1 (set by CI, never locally).";
 
     /// <summary>Cases that start in the editor of another file.</summary>
-    private const int Cases = 3;
+    private const int Cases = 7;
 
     private const ushort ScanCodeControl = 0x1D;
     private const ushort ScanCodeN = 0x31;
@@ -99,6 +100,42 @@ public class KeyboardFollowsTabTests
         TypeOnceOpen("words in an opened file ");
         Expect("File opened from Quick Open", "words in an opened file Existing text.", before);
 
+        // The same without a wait. A key pressed while the keyboard went from one place to the next used to be lost or to change the old
+        // document, about every second time: so the case at a normal typing pace is tried more than once.
+        typedAfter = TimeSpan.Zero;
+        before = StartInTheEditorOf(4);
+        NewFile();
+        Keyboard.Type("all of these words at once");
+        Expect("New File, typed at once", "all of these words at once", before);
+
+        for (int number = 5; number <= 6; number++)
+        {
+            before = StartInTheEditorOf(number);
+            NewFile();
+            TypeSlowly("words typed at a normal pace");
+            Expect($"New File, typed at a normal pace, before{number}", "words typed at a normal pace", before);
+        }
+
+        // Typed behind Ctrl+P: the box of Quick Open gets it. Behind Enter there: the chosen file, whose tab is open already.
+        before = StartInTheEditorOf(7);
+        PressWithControl(ScanCodeP);
+        TypeSlowly("later");
+        AutomationElement again = QuickOpenTests.FindQuickOpen(window, FolioApp.Timeout) ?? throw new TimeoutException("Quick Open did not appear again.");
+        AutomationElement search = FolioApp.WaitForElement(again, "QuickOpenQuery");
+        string typed = string.Empty;
+        if (!Retry.WhileFalse(() => (typed = search.Patterns.Value.Pattern.Value.ValueOrDefault ?? string.Empty) == "later", TimeSpan.FromSeconds(10), Poll).Result)
+        {
+            problems.Add($"Quick Open, typed behind Ctrl+P: the box has '{typed}' instead of 'later'.");
+        }
+
+        FolioApp.WaitForElement(again, "QuickOpen_later.md");
+        Assert.True(
+            Retry.WhileFalse(() => again.FindFirstDescendant(cf => cf.ByAutomationId("QuickOpen_before7.md")) is null, FolioApp.Timeout, Poll).Result,
+            "Quick Open still offers before7.md.");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        TypeSlowly("and more typed at once ");
+        Expect("Open file chosen in Quick Open", "words in an opened file and more typed at once Existing text.", before);
+
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine + Environment.NewLine, problems));
 
         AutomationElement WaitForTab(string name) =>
@@ -177,6 +214,16 @@ public class KeyboardFollowsTabTests
     }
 
     private static void NewFile() => PressWithControl(ScanCodeN);
+
+    /// <summary>About 25 keys a second, so the keys are spread over the whole time a tab needs to open.</summary>
+    private static void TypeSlowly(string text)
+    {
+        foreach (char c in text)
+        {
+            Keyboard.Type(c);
+            Thread.Sleep(40);
+        }
+    }
 
     /// <summary>
     /// Ctrl and a key as the keyboard sends them, by scan code. The editor page tells shortcuts by the physical key

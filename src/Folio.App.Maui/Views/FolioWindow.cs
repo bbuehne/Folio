@@ -28,6 +28,7 @@ internal sealed class FolioWindow : Window
         MinimumWidth = 520;
         MinimumHeight = 360;
         Page = _page;
+        _page.Used += (_, _) => BecameKey?.Invoke(this, EventArgs.Empty);
         Activated += (_, _) => _ = TakeNativeWindowAsync();
         Destroying += (_, _) => StopObserving();
     }
@@ -51,6 +52,15 @@ internal sealed class FolioWindow : Window
         Title = window.Title;
         _page.Bind(window, editors);
     }
+
+    /// <summary>A panel over the window gets the keyboard.</summary>
+    public void LeaveKeyboard() => _page.ActiveEditor?.LeaveKeyboard();
+
+    /// <summary>The text gets the keyboard back.</summary>
+    public void TakeKeyboard() => _page.TakeKeyboard();
+
+    /// <inheritdoc cref="FolioWindowPage.OpenKeepingKeysAsync"/>
+    public Task OpenKeepingKeysAsync(Func<Task> open, string path) => _page.OpenKeepingKeysAsync(open, path);
 
     public void Release()
     {

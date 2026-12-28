@@ -23,9 +23,11 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
     public EditorPages Editors { get; set; } = null!;
 
     /// <summary>The window that shows questions: the most recently used one, else any.</summary>
-    public UIWindow? FrontWindow =>
-        (_app?.MostRecentWindow is { } recent && _windows.TryGetValue(recent, out FolioWindow? window) ? window : _windows.Values.FirstOrDefault() ?? _empty.FirstOrDefault())
-            ?.Handler?.PlatformView as UIWindow;
+    public UIWindow? FrontWindow => (Front ?? _empty.FirstOrDefault())?.Handler?.PlatformView as UIWindow;
+
+    /// <summary>The same, when it shows a Folio window.</summary>
+    public FolioWindow? Front =>
+        _app?.MostRecentWindow is { } recent && _windows.TryGetValue(recent, out FolioWindow? window) ? window : _windows.Values.FirstOrDefault();
 
     public void Attach(AppViewModel app) => _app = app;
 

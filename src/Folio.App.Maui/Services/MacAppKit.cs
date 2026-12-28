@@ -31,6 +31,26 @@ internal static partial class MacAppKit
         return [.. urls.Select(u => u?.Path).OfType<string>()];
     }
 
+    public static async Task<string?> PickFolderAsync(string? folder)
+    {
+        using NSObject kept = Keep(Send(Class.GetHandle("NSOpenPanel"), "openPanel"));
+        nint panel = kept.Handle;
+        SendBool(panel, "setCanChooseFiles:", false);
+        SendBool(panel, "setCanChooseDirectories:", true);
+        SendBool(panel, "setAllowsMultipleSelection:", false);
+        SendBool(panel, "setCanCreateDirectories:", true);
+        SetFolder(panel, folder);
+        return await RunAsync(panel).ConfigureAwait(true) == ResponseOk ? UrlOf(Send(panel, "URL"))?.Path : null;
+    }
+
+    /// <summary>A Finder window with the item selected.</summary>
+    public static void RevealInFinder(string path)
+    {
+        using NSUrl url = NSUrl.CreateFileUrl(path, Directory.Exists(path), null);
+        using NSArray items = NSArray.FromNSObjects(url);
+        SendPointer(Send(Class.GetHandle("NSWorkspace"), "sharedWorkspace"), "activateFileViewerSelectingURLs:", items.Handle);
+    }
+
     public static async Task<string?> PickSaveFileAsync(string? title, string name, string? folder)
     {
         using NSObject kept = Keep(Send(Class.GetHandle("NSSavePanel"), "savePanel"));

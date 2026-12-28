@@ -48,18 +48,67 @@ internal sealed class MacDialogs(Func<UIWindow?> window) : IDialogService, ISett
 
     public Task ShowErrorAsync(string title, string message) => AskAsync(title, message, [("OK", UIAlertActionStyle.Default)], cancel: 0);
 
+    /// <summary>One line of text; the button stays off, and the reason is shown, while the text cannot be used.</summary>
+    public async Task<string?> PromptTextAsync(TextPromptRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (TopController() is not { } top) return null;
+        var answer = new TaskCompletionSource<string?>();
+        UIAlertController alert = UIAlertController.Create(request.Title, request.Message, UIAlertControllerStyle.Alert);
+        UITextField? box = null;
+        UIAlertAction confirm = UIAlertAction.Create(request.ConfirmText, UIAlertActionStyle.Default, _ => answer.TrySetResult(box?.Text ?? string.Empty));
+        alert.AddTextField(field =>
+        {
+            box = field;
+            field.Text = request.InitialText;
+            field.AccessibilityLabel = request.Message;
+            field.AutocorrectionType = UITextAutocorrectionType.No;
+            field.AutocapitalizationType = UITextAutocapitalizationType.None;
+            field.SmartQuotesType = UITextSmartQuotesType.No;
+            field.SmartDashesType = UITextSmartDashesType.No;
+            field.EditingChanged += (_, _) => Check();
+        });
+        alert.AddAction(confirm);
+        alert.AddAction(UIAlertAction.Create("Cancel", UIAlertActionStyle.Cancel, _ => answer.TrySetResult(null)));
+        alert.PreferredAction = confirm;
+        Check();
+        top.PresentViewController(alert, true, () =>
+        {
+            if (box is not { } field) return;
+            field.BecomeFirstResponder();
+            int length = request.SelectionLength < 0 ? request.InitialText.Length : Math.Min(request.SelectionLength, request.InitialText.Length);
+            if (field.GetPosition(field.BeginningOfDocument, length) is { } end) field.SelectedTextRange = field.GetTextRange(field.BeginningOfDocument, end);
+        });
+        string? result = await answer.Task.ConfigureAwait(true);
+        await Task.Yield();
+        return result;
+
+        void Check()
+        {
+            string? problem = request.Validate?.Invoke(box?.Text ?? string.Empty);
+            confirm.Enabled = problem is null;
+            // The text as it was offered is not the user's mistake.
+            alert.Message = problem is null || box?.Text == request.InitialText ? request.Message : $"{request.Message}\n\n{problem}";
+        }
+    }
+
     public void Show(SettingsViewModel viewModel) =>
         _ = ShowErrorAsync("Settings", "The Mac version has no Settings window yet. Folio follows the settings.json file in its data folder.");
 
     /// <summary>True while a question is open in the window in use: a menu command must wait for the answer.</summary>
     public bool IsAsking => window()?.RootViewController?.PresentedViewController is UIAlertController { IsBeingDismissed: false };
 
-    /// <summary>The index of the button pressed; <paramref name="cancel"/> when no window can show the question.</summary>
-    private async Task<int> AskAsync(string title, string message, (string Text, UIAlertActionStyle Style)[] buttons, int cancel, int? preferred = 0)
+    private UIViewController? TopController()
     {
         UIViewController? top = window()?.RootViewController;
         while (top?.PresentedViewController is { IsBeingDismissed: false } shown) top = shown;
-        if (top is null) return cancel;
+        return top;
+    }
+
+    /// <summary>The index of the button pressed; <paramref name="cancel"/> when no window can show the question.</summary>
+    private async Task<int> AskAsync(string title, string message, (string Text, UIAlertActionStyle Style)[] buttons, int cancel, int? preferred = 0)
+    {
+        if (TopController() is not { } top) return cancel;
 
         var answer = new TaskCompletionSource<int>();
         UIAlertController alert = UIAlertController.Create(title, message, UIAlertControllerStyle.Alert);

@@ -52,11 +52,20 @@ internal sealed class EarlyKeys : UITextView
         return text;
     }
 
-    /// <summary>The page has its document: this never takes the keyboard again.</summary>
+    /// <summary>What was typed before all that is here.</summary>
+    public void Prepend(string text) => Text = text + Text;
+
+    /// <summary>The page has its document, and takes keys itself.</summary>
     public void End()
     {
         _wanted = false;
         RemoveFromSuperview();
+    }
+
+    /// <summary>The page opens its document, for the first time or again after it was lost.</summary>
+    public void Begin(UIView page)
+    {
+        if (Superview is null) page.AddSubview(this);
     }
 
     public override void MovedToWindow()

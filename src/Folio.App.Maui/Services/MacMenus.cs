@@ -13,10 +13,10 @@ internal static class MacMenus
 {
     private static readonly string[][] File =
     [
-        [CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen],
+        [CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen, CommandIds.WorkspaceOpenFolder, CommandIds.AppQuickOpen],
         [CommandIds.FileSave, CommandIds.FileSaveAs, CommandIds.FileSaveAll, CommandIds.FileRevert],
         [CommandIds.FileCopyPath],
-        [CommandIds.FileClose, CommandIds.FileCloseWindow],
+        [CommandIds.FileClose, CommandIds.FileCloseWindow, CommandIds.WorkspaceCloseFolder],
     ];
 
     private static readonly string[][] Undo = [[CommandIds.EditUndo, CommandIds.EditRedo]];
@@ -28,6 +28,22 @@ internal static class MacMenus
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
         [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic, CommandIds.ViewHoldUpdates],
+        [CommandIds.WorkspaceToggleSidebar],
+    ];
+
+    /// <summary>Also the menu of a row in the sidebar.</summary>
+    public static readonly string[][] FolderRow =
+    [
+        [CommandIds.WorkspaceNewFile, CommandIds.WorkspaceNewFolder],
+        [CommandIds.WorkspaceRename, CommandIds.WorkspaceDelete],
+        [CommandIds.WorkspaceRevealInExplorer, CommandIds.WorkspaceCopyPath],
+        [CommandIds.WorkspaceRefresh, CommandIds.WorkspaceCollapseAll],
+    ];
+
+    private static readonly string[][] Folder =
+    [
+        .. FolderRow,
+        [CommandIds.WorkspaceToggleHidden, CommandIds.WorkspaceToggleSupportedOnly, CommandIds.WorkspaceToggleIgnored],
     ];
 
     private static readonly string[][] Tab =
@@ -48,6 +64,7 @@ internal static class MacMenus
         builder.InsertChildMenuAtStart(Inline(Undo[0]), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertChildMenuAtEnd(Inline(Find[0]), UIMenuIdentifier.Edit.GetConstant()!);
         builder.InsertSiblingMenuAfter(Menu("View", View), UIMenuIdentifier.Edit.GetConstant()!);
+        builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
 
         // Quit asks about unsaved text first; the system's would not.
@@ -61,7 +78,9 @@ internal static class MacMenus
         {
             if (!commands.TryGet(id, out FolioCommand? command)) return null;
             var tag = new NSString(id);
-            return MacMenuKey.FromGesture(command!.ShownShortcut) is { } key
+            // The keys of the folder tree work in the tree only: from the menu bar, Command+Delete would also delete a file while the user types.
+            bool treeOnly = command!.GestureScope == FolioCommand.FolderTreeScope;
+            return !treeOnly && MacMenuKey.FromGesture(command.ShownShortcut) is { } key
                 ? UIKeyCommand.Create(command.DisplayName, null, run, InputOf(key), ModifiersOf(key), tag)
                 : UICommand.Create(command.DisplayName, null, run, tag);
         }

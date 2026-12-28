@@ -50,6 +50,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private FileChangeMonitor? _monitor;
     private FolderEntryWatcher? _servedFiles;
     private UserStyleStore? _userStyle;
+    private MacLatex? _latex;
     private bool _ended;
 
     /// <summary>The shell of this process; null until it is known to be the only copy.</summary>
@@ -115,10 +116,12 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         app.AttachQuickOpen(_panels);
         app.AttachCommandPalette(_panels);
 
+        _latex = new MacLatex(paths, _dispatcher, logging.LoggerFactory);
         _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
         var context = new EditorHostContext(ThemeOf(_theme.Current), _settings.Current, app.Commands, clipboard: clipboard)
         {
             ServedFiles = _servedFiles,
+            Latex = _latex.Services,
             ExternalLauncher = new MacExternalLauncher(logging.LoggerFactory.CreateLogger("Folio.Links")),
             // A link of an HTML document leaves Folio only after the user agreed (ADR 0857).
             LinkConsent = new ExternalLinkConsent(dialogs, site => ExternalLinkSites.Remember(_settings, site)),
@@ -266,6 +269,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _persistence?.Dispose(); // writes what PushNow handed over
         if (_recent?.Flush() == false) _log.LogWarning("The recent list could not be written at the end");
         _app?.Dispose();
+        Bounded(() => _latex?.EndAsync() ?? Task.CompletedTask, 5, "LaTeX"); // ends a running compile and a download
         Bounded(() => _servedFiles?.DisposeAsync().AsTask() ?? Task.CompletedTask, 2, "the watch on pictures");
         _monitor?.Dispose();
         _userStyle?.Dispose();
@@ -315,7 +319,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
                 Dispatcher = _dispatcher,
                 Log = logging.LoggerFactory.CreateLogger("Folio.Editor"),
             };
-            app.AttachPrinting(new MacDocumentPrinter(Windows.Editors.UserWeb, () => Windows.FrontWindow, logging.LoggerFactory.CreateLogger("Folio.Print")), compilesLatex: false);
+            app.AttachPrinting(new MacDocumentPrinter(Windows.Editors.UserWeb, () => Windows.FrontWindow, logging.LoggerFactory.CreateLogger("Folio.Print")));
         }
         catch (Exception ex)
         {
@@ -345,6 +349,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         Watch(_userStyle!.StartWatching, "the preview stylesheet");
         await _session!.ShowNoticesAsync(restored).ConfigureAwait(true);
         _history!.RequestMaintenance();
+        _latex!.StartPruning();
     }
 
     private void Watch(Action start, string what)

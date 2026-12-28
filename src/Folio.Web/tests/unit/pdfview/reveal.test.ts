@@ -1,7 +1,7 @@
 /**
  * Jump to PDF and double-click in the PDF view (folio-7kw.5, ADR 0848), with pdf.js replaced by a small fake: a reveal scrolls the
  * shown revision to the box and highlights it for a moment, a reveal for a revision still opening waits for it, one for another
- * revision is dropped, and a double-click reports a top-down point.
+ * revision is dropped, and a double-click reports a top-down point. Also where the keyboard is after a rebuilt PDF is swapped in (ADR 0894).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageMessage } from '../../../src/pdfview/protocol';
@@ -131,6 +131,7 @@ function slot(root: HTMLElement, revision: number): HTMLDivElement {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
 
@@ -192,6 +193,46 @@ describe('reveal', () => {
 
     expect(root.querySelectorAll('.page[data-page-number="2"] .folio-sync-highlight')).toHaveLength(1);
     expect(slot(root, 2).scrollTop).toBe(PAGE_H + GAP + 400 - VIEW_H / 3);
+  });
+});
+
+describe('the keyboard when a rebuilt PDF is swapped in', () => {
+  /** Opens revision 1, puts the focus on it, and swaps in revision 2 while the page has the keyboard or not. */
+  async function swap(pageHasKeyboard: boolean): Promise<{ root: HTMLElement; focused: () => boolean }> {
+    const { view, root, posted } = makeView();
+    await openRevision(view, posted, 1);
+    slot(root, 1).focus();
+    expect(document.activeElement).toBe(slot(root, 1));
+    vi.spyOn(document, 'hasFocus').mockReturnValue(pageHasKeyboard);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await openRevision(view, posted, 2);
+    return { root, focused: () => focus.mock.calls.length > 0 };
+  }
+
+  it('stays in the PDF when it was there', async () => {
+    const { root } = await swap(true);
+    expect(document.activeElement).toBe(slot(root, 2));
+  });
+
+  it('is not moved into the page when the editor, the folder tree or the find box has it', async () => {
+    const { focused } = await swap(false);
+    expect(focused()).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('is on the new PDF when the page gets it back', async () => {
+    const { root } = await swap(false);
+    window.dispatchEvent(new Event('focus'));
+    expect(document.activeElement).toBe(slot(root, 2));
+  });
+
+  it('is not taken when the PDF did not have the focus', async () => {
+    const { view, posted } = makeView();
+    await openRevision(view, posted, 1);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await openRevision(view, posted, 2);
+    expect(focus).not.toHaveBeenCalled();
   });
 });
 

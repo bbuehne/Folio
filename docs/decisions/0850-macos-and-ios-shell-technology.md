@@ -116,8 +116,9 @@ needed beyond the plan above, each found by using the app:
   Tested with real key presses at about 5 a second. Not tested: faster typing, where a key could be lost in the few milliseconds
   between the handover and the start of WebKit's text input, and Cmd+V while the page opens.
 
-The rendered view of HTML files (ADR 0820), the folder sidebar and Go to File (ADR 0886) came after it. Not in it yet: the rendered view of LaTeX files, history and settings windows, export, printing, an installer,
-signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
+After it came the rendered view of HTML files (ADR 0820), the folder sidebar and Go to File (ADR 0886), Local History (ADR 0890), the
+Settings window (ADR 0891), export and printing (ADR 0892), the command palette (ADR 0893) and the PDF view of LaTeX files (ADR 0894).
+Not in it yet: an installer, signing, updates. Not tried: dictation, inserting from the emoji picker (the picker opens), an Intel Mac, a macOS older than 27.
 
 **Known limit:** a key pressed while the page does not respond is lost when its tab is then moved to another window with the mouse
 (seen with the page process stopped on purpose). Likely cause, not proven: Mac Catalyst inserts a letter only after the page has

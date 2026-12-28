@@ -38,6 +38,7 @@ internal static class MacMenus
     [
         [CommandIds.AppCommandPalette],
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
+        [CommandIds.ViewShowInPdf],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
         [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewHistory],
     ];

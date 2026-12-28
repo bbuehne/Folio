@@ -38,6 +38,8 @@
 - A fast typist can press Ctrl+N or Ctrl+P and type on.
 - **Not covered:** Next Tab, Previous Tab, Close and Open File. With a single tab, or after a question to the user, the keyboard stays or goes
   elsewhere, and the page cannot know. A letter typed at once behind them can still go into the tab that is left.
+- **Known:** a tool that sends many keys within a few milliseconds right behind the shortcut can lose one or two of them (folio-1eob). At about 25
+  keys a second, 15 of 15 tries were whole (run 52335487962).
 - When the command fails, what was typed in that second is lost.
 - An input method (Chinese, Japanese) that starts to compose in that moment still composes in the old page.
 

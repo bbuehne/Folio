@@ -4378,5 +4378,5 @@ opened, the window says why; "Try Again" is offered only for a page that crashed
 
 **Built on Windows.** Behind New File, Go to File and the command palette the page that is left holds typed keys and the shell puts them into
 the new tab or the search box. After a choice in Go to File the window keeps them until the file is shown.
-**Known.** Behind Next Tab, Previous Tab and Close, a letter typed at once can still go into the tab that is left (ADR 0887). Folio for Mac
+**Known.** A tool that sends many keys at once behind the shortcut can lose one or two (folio-1eob). Behind Next Tab, Previous Tab and Close, a letter typed at once can still go into the tab that is left (ADR 0887). Folio for Mac
 does not ask its page to hold keys yet.

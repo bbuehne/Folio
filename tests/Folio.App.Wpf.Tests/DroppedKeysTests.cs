@@ -7,9 +7,9 @@ using Folio.App.Wpf.WebHost;
 namespace Folio.App.Wpf.Tests;
 
 /// <summary>
-/// ADR 0904 (folio-1eob): keys that something else than WPF's message loop takes from the queue and throws away come back, in order. Windows
-/// itself does that only with real key presses, which a test must not send on the owner's computer. So here the test takes them away, from
-/// a window nobody sees. The real keys are typed in KeyboardFollowsTabTests, on the CI runner.
+/// ADR 0904 (folio-1eob): keys that are taken out of the queue in the middle of a wait come back, in order. COM asks for that only with real
+/// key presses, which a test must not send on the owner's computer. So here the test asks, for a window nobody sees. The real keys are
+/// typed in KeyboardFollowsTabTests, on the CI runner.
 /// </summary>
 public sealed class DroppedKeysTests
 {
@@ -20,12 +20,12 @@ public sealed class DroppedKeysTests
     private const int Finished = NativeMethods.WmApp + 0x52;
 
     [Fact]
-    public void Keys_that_were_thrown_away_come_back_in_front_of_the_next_one()
+    public void Keys_that_were_saved_come_back_in_front_of_the_next_one()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             Press(window, 'A', 'B', 'C');
-            ThrowAwayKeys();
+            keys.SaveKeys();
             Press(window, 'D');
         });
         Assert.Equal("abcd", got);
@@ -34,10 +34,10 @@ public sealed class DroppedKeysTests
     [Fact]
     public void They_come_back_when_nothing_is_typed_after_them()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             Press(window, 'A', 'B');
-            ThrowAwayKeys();
+            keys.SaveKeys();
         });
         Assert.Equal("ab", got);
     }
@@ -45,10 +45,10 @@ public sealed class DroppedKeysTests
     [Fact]
     public void Enter_comes_back_as_a_key()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             Press(window, 'A', Enter, 'B');
-            ThrowAwayKeys();
+            keys.SaveKeys();
         });
         Assert.Equal("a<Enter>b", got);
     }
@@ -56,10 +56,10 @@ public sealed class DroppedKeysTests
     [Fact]
     public void A_character_that_was_on_its_way_keeps_its_place()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             NativeMethods.PostMessage(window, KeyDown, 'A', 0);
-            ThrowAwayKeys();
+            keys.SaveKeys();
             NativeMethods.PostMessage(window, Char, 'x', 0);
             Press(window, 'B');
         });
@@ -69,13 +69,13 @@ public sealed class DroppedKeysTests
     [Fact]
     public void Shift_counts_as_it_was_when_the_key_was_pressed()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             var shift = new byte[256];
             shift[0x10] = 0x80;
             SetKeyboardState(shift);
             Press(window, 'A');
-            ThrowAwayKeys();
+            keys.SaveKeys();
             SetKeyboardState(new byte[256]);
             Press(window, 'B');
         });
@@ -85,13 +85,13 @@ public sealed class DroppedKeysTests
     [Fact]
     public void A_shortcut_does_not_come_back()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             var control = new byte[256];
             control[0x11] = 0x80;
             SetKeyboardState(control);
             Press(window, 'V');
-            ThrowAwayKeys();
+            keys.SaveKeys();
             SetKeyboardState(new byte[256]);
             Press(window, 'B');
         });
@@ -102,34 +102,35 @@ public sealed class DroppedKeysTests
     [Fact]
     public void A_letter_behind_Enter_has_a_key_in_front_of_it()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
             Press(window, Enter, 'B', 'C');
-            ThrowAwayKeys();
+            keys.SaveKeys();
         }, noKey: "|");
         Assert.Equal("<Enter>|bc", got);
     }
 
     [Fact]
-    public void Keys_that_were_not_thrown_away_are_entered_once()
+    public void Keys_that_were_not_saved_are_entered_once()
     {
-        string got = Typed(window => Press(window, 'A', 'B', 'C'));
+        string got = Typed((window, _) => Press(window, 'A', 'B', 'C'));
         Assert.Equal("abc", got);
     }
 
     [Fact]
-    public void Nothing_comes_back_once_the_box_has_lost_the_keyboard()
+    public void What_was_saved_comes_back_when_the_box_loses_the_keyboard()
     {
-        string got = Typed(window =>
+        string got = Typed((window, keys) =>
         {
-            Press(window, 'A');
-            ThrowAwayKeys();
-        }, watched: false);
-        Assert.Equal(string.Empty, got);
+            Press(window, 'A', 'B');
+            keys.SaveKeys();
+            keys.Dispose();
+        });
+        Assert.Equal("ab", got);
     }
 
     /// <summary>What a window gets: characters, and Enter as a key. <paramref name="type"/> runs on the window's thread, between two messages.</summary>
-    private static string Typed(Action<nint> type, bool watched = true, string noKey = "")
+    private static string Typed(Action<nint, DroppedKeys> type, string noKey = "")
     {
         string got = string.Empty;
         Exception? failure = null;
@@ -152,8 +153,7 @@ public sealed class DroppedKeysTests
                 {
                     Assert.True(SetKeyboardState(new byte[256])); // no Shift or Caps Lock, for this thread only
                     watch = new DroppedKeys();
-                    if (!watched) watch.Dispose();
-                    type(window.Handle);
+                    type(window.Handle, watch);
                     // Behind the keys that are still in the queue, and once more behind those that came back.
                     window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => NativeMethods.PostMessage(window.Handle, Finished, 0, 0));
                 });
@@ -181,17 +181,7 @@ public sealed class DroppedKeysTests
         }
     }
 
-    /// <summary>As the wait for a lock does it with real keys: takes them from the queue and does nothing with them.</summary>
-    private static void ThrowAwayKeys()
-    {
-        while (PeekMessage(out _, 0, KeyDown, KeyUp, 1)) { }
-    }
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetKeyboardState(byte[] state);
-
-    [DllImport("user32.dll", EntryPoint = "PeekMessageW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PeekMessage(out MSG message, nint window, uint first, uint last, uint remove);
 }

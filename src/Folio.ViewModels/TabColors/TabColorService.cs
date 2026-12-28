@@ -171,12 +171,22 @@ public sealed class TabColorService
         lock (_gate)
         {
             _repositoryOfFolder[folder] = found;
-            _pendingLookups.Remove(folder);
         }
 
-        if (found is not null)
+        try
         {
-            RepositoriesFound?.Invoke(this, EventArgs.Empty);
+            if (found is not null)
+            {
+                RepositoriesFound?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        finally
+        {
+            // Last: a search is over only when what it found was announced (RepositorySearchesIdle).
+            lock (_gate)
+            {
+                _pendingLookups.Remove(folder);
+            }
         }
     }
 

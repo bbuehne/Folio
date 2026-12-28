@@ -34,7 +34,7 @@
 - Follow mode shows another file only while the user is not typing (ADR 0835). If it does, later keys go to the file on screen.
 - **Still open:** the page that is left has the keyboard until the shell has run the command. Measured on the CI runner: at about 25 keys
   a second one letter after Ctrl+N and three after Enter in Quick Open still go into the old document; keys sent all at once go there
-  whole. In that run (52319626749) every key arrived in one of the two documents. Folio-uli7 stays open for it.
+  whole. In that run (52319626749) every key arrived in one of the two documents. ADR 0886 solves this for New File, Go to File and the palette.
 
 ## Platforms
 

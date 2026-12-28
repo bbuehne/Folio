@@ -537,6 +537,26 @@ public sealed class TabColorTests
     }
 
     [Fact]
+    public async Task A_repository_search_is_over_only_after_what_it_found_was_announced()
+    {
+        using var announcing = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var service = new TabColorService(TabColorStore.InMemory()) { AutomaticEnabled = true, MarkerExists = _ => true };
+        service.RepositoriesFound += (_, _) =>
+        {
+            announcing.Set();
+            goOn.Wait(TimeSpan.FromSeconds(30));
+        };
+
+        service.Resolve(null, Path.Combine(Path.GetTempPath(), "alpha", "a.md"));
+        Assert.True(announcing.Wait(TimeSpan.FromSeconds(30), Ct));
+        Task idle = service.RepositorySearchesIdle();
+        Assert.False(idle.IsCompleted);
+        goOn.Set();
+        await idle.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+    }
+
+    [Fact]
     public async Task Automatic_colors_are_never_saved_and_a_new_run_assigns_afresh()
     {
         (TestApp t, string _, string repoB) = await TwoReposAsync();

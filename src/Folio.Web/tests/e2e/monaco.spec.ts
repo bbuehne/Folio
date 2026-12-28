@@ -243,6 +243,29 @@ test.describe('editor page with a host', () => {
     await expect(page.locator('.find-widget.visible')).toBeVisible();
   });
 
+  test('typing behind a shortcut that takes the keyboard away goes to the host, not into the document (ADR 0886)', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'one' }), 1);
+    await focusEditor(page);
+    await page.keyboard.press(DOCUMENT_START);
+    await page.evaluate(() => window.__folioHost.emit('shortcuts.changed', { forwardedShortcuts: [{ chord: 'Ctrl+KeyJ', commandId: 'file.new', holdTyping: true }] }));
+    const text = async (): Promise<unknown> => (await request(page, 'doc.getText', { docId: 'd1' })).payload;
+    const before = await text();
+    await page.keyboard.press('ControlOrMeta+J');
+    await page.keyboard.type('a B');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => page.evaluate(() => window.__folioHost.events('command.typedAhead'))).toEqual(
+      ['a', ' ', 'B', '\n', '\b'].map((key) => ({ commandId: 'file.new', text: key })),
+    );
+    expect(await text()).toEqual(before);
+
+    // The page lost the keyboard and has it again: it takes typing as always.
+    await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    await page.keyboard.type('x');
+    expect(await text()).not.toEqual(before);
+  });
+
   test('shortcuts.changed takes effect in an open page, and the old chord is the editor\'s again (ADR 0866)', async ({ page }) => {
     const env = await openEditorPage(page);
     await open(page, docOpen({ content: 'one\ntwo\nthree\n' }), 1);

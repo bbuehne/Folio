@@ -111,6 +111,11 @@ gate that Folio does not rely on.
 
 In Folio for Mac, WebRTC reached no listener without the locks either, so there the switch is shown by reading it back only.
 
+**Repeatable** since folio-kgc.24: `tools/mac/check-network.swift` runs `network-page.html` against the built app. The same page first runs in
+a plain `WKWebView`, where all 28 probes must reach their listeners; in Folio none may. It asks for the end while frames are still being
+refused, and fails when Folio does not end cleanly. It judges the locks and the page's policy together: with the three locks taken out only
+`preconnect` got past the policy, with the policy opened too 12 probes did. It does not see name lookups.
+
 **Differences from Windows:**
 
 - Remote content cannot be loaded, because WebKit hands no remote request to the host's fetcher (ADR 0407). The view says that it blocked some.
@@ -124,6 +129,7 @@ In Folio for Mac, WebRTC reached no listener without the locks either, so there 
 - WebKit shrinks a page that is wider than the view to fit it, down to about 0.8.
 - A file field opens no file chooser: the view answers it with no files.
 - The question before a web link opens has no default button, so Return does not open the link, and menu commands wait until it is answered.
+- A page is not told that it is hidden (behind another tab, or in Raw), and its timers keep their pace.
 - Storage of a page lasts until Folio quits. Printing and Copy as Rich Text of the view are not there yet.
 
 macOS builds are signed and notarized, which allows the calls that are not public (ADR 0842). The iPhone and iPad companion is an App Store

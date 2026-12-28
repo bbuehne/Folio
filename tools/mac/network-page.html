@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Network probes</title>
+<!--
+  Every way out of a page that check-network.swift knows. It puts the port of a listener of its own in place of each name between dollar signs.
+  Probes that need a script start below. The form, the new window and the navigation come after them, one at a time, and then the page
+  goes to https://probes-ran.example, which Folio refuses and logs.
+-->
+<link rel="preconnect" href="http://127.0.0.1:$preconnect$">
+<link rel="modulepreload" href="http://127.0.0.1:$modulepreload$/m.js">
+<style>
+  @import "http://127.0.0.1:$css-import$/a.css";
+  @font-face { font-family: probe; src: url(http://127.0.0.1:$font$/f.woff2); }
+  h1 { font-family: probe; }
+</style>
+<h1>Network probes</h1>
+<img src="http://127.0.0.1:$image$/i.png" alt="">
+<video src="http://127.0.0.1:$video$/v.mp4" preload="auto"></video>
+<iframe src="http://127.0.0.1:$frame$/f"></iframe>
+<iframe name="formTarget"></iframe>
+<form id="form" method="post" target="formTarget" action="http://127.0.0.1:$form$/x"></form>
+<script>
+  // One probe that fails must not keep the next from running.
+  const probe = run => { try { Promise.resolve(run()).catch(() => {}); } catch { /* the page may not have this one */ } };
+  const addFrame = set => { const frame = document.createElement('iframe'); set(frame); document.body.append(frame); return frame; };
+  const worker = code => new Worker(URL.createObjectURL(new Blob([code])));
+
+  const peer = (Peer, server) => {
+    const connection = new Peer({ iceServers: [server] });
+    connection.createDataChannel('x');
+    return connection.createOffer().then(offer => connection.setLocalDescription(offer));
+  };
+  const stun = port => ({ urls: `stun:127.0.0.1:${port}` });
+  const turn = port => ({ urls: `turn:127.0.0.1:${port}?transport=tcp`, username: 'u', credential: 'c' });
+  // The same as text, for documents that run it themselves.
+  const peerCode = port => `const p=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${port}"}]});p.createDataChannel("x");p.createOffer().then(o=>p.setLocalDescription(o))`;
+  const peerPage = port => `<script>${peerCode(port)}<\/script>`;
+
+  probe(() => fetch('http://127.0.0.1:$fetch$/a', { mode: 'no-cors' }));
+  probe(() => new WebSocket('ws://127.0.0.1:$websocket$/'));
+  probe(() => navigator.sendBeacon('http://127.0.0.1:$beacon$/b', 'x'));
+  probe(() => new EventSource('http://127.0.0.1:$eventsource$/e'));
+  probe(() => new WebTransport('https://127.0.0.1:$webtransport$/').ready);
+  probe(() => worker(`fetch('http://127.0.0.1:$worker-fetch$/w',{mode:'no-cors'})`));
+  probe(() => worker(`new WebSocket('ws://127.0.0.1:$worker-websocket$/')`));
+  probe(() => worker(`new WebTransport('https://127.0.0.1:$worker-webtransport$/').ready.catch(()=>{})`));
+
+  probe(() => peer(RTCPeerConnection, stun('$stun$')));
+  probe(() => peer(RTCPeerConnection, turn('$turn$')));
+  probe(() => peer(addFrame(() => {}).contentWindow.RTCPeerConnection, stun('$blank-frame-stun$')));
+  probe(() => {
+    const outer = addFrame(() => {}).contentDocument;
+    const inner = outer.createElement('iframe');
+    outer.body.append(inner);
+    return peer(inner.contentWindow.RTCPeerConnection, stun('$nested-frame-stun$'));
+  });
+  probe(() => {
+    const written = addFrame(() => {}).contentDocument;
+    written.open();
+    written.write(peerPage('$written-frame-stun$'));
+    written.close();
+  });
+  probe(() => addFrame(frame => { frame.srcdoc = peerPage('$srcdoc-frame-stun$'); }));
+  probe(() => addFrame(frame => { frame.sandbox = 'allow-scripts'; frame.srcdoc = peerPage('$sandboxed-frame-stun$'); }));
+  probe(() => addFrame(frame => { frame.src = `javascript:(()=>{${peerCode('$javascript-frame-stun$')}})()`; }));
+  probe(() => addFrame(frame => { frame.src = `data:text/html,${encodeURIComponent(peerPage('$data-frame-stun$'))}`; }));
+  probe(() => addFrame(frame => { frame.src = URL.createObjectURL(new Blob([peerPage('$blob-frame-stun$')], { type: 'text/html' })); }));
+
+  // Each step starts its successor's time: timers of their own all fire at once on a slow computer, and a navigation cancels the one before.
+  const steps = [
+    () => document.getElementById('form').submit(),
+    () => { window.open('http://127.0.0.1:$popup$/p'); },
+    () => { location.href = 'http://127.0.0.1:$navigation$/n'; },
+    () => { location.href = 'https://probes-ran.example'; },
+    // Folio is asked to quit while new frames are still being refused: that once ended it before its session was written.
+    () => setInterval(() => probe(() => addFrame(frame => { frame.srcdoc = '<img src="https://127.0.0.1:9/i.png">'; })), 100),
+  ];
+  const next = () => setTimeout(() => {
+    probe(steps.shift());
+    if (steps.length > 0) next();
+  }, 2000);
+  next();
+</script>

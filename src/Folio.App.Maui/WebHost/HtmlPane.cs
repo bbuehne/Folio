@@ -32,7 +32,7 @@ internal sealed class HtmlPane : Grid, IDisposable
     private ScrollRead? _place;
     private long _turn;
     private long _requests;
-    private int _blocked;
+    private bool _remoteBlocked;
     private bool _finished;
     private bool _shown;
     private bool _disposed;
@@ -126,7 +126,7 @@ internal sealed class HtmlPane : Grid, IDisposable
         _page = new(state.Revision, state.ScriptsEnabled && _web.ScriptsAllowed);
         _address = address;
         _finished = false;
-        _blocked = 0;
+        _remoteBlocked = false;
         if (_view is null)
         {
             _view = new HtmlContentView
@@ -137,7 +137,7 @@ internal sealed class HtmlPane : Grid, IDisposable
                 Used = () => _tab.NoteKeyboardPane(FindPane.Preview),
                 PageStarted = OnStarted,
                 PageLoaded = OnLoaded,
-                RemoteBlocked = () => OnRemoteBlocked(1),
+                RemoteBlocked = OnRemoteBlocked,
                 ZoomIn = () => _ = _commands.ExecuteAsync(CommandIds.ViewZoomIn),
                 ProcessEnded = OnProcessEnded,
                 AutomationId = "HtmlView",
@@ -182,14 +182,15 @@ internal sealed class HtmlPane : Grid, IDisposable
 
         if (_page.Scripts) return; // the page's own refusals are reported one by one
         string? count = await view.RunAsync(UserContentScripts.CountRemote).ConfigureAwait(true);
-        if (!_disposed && _blocked == 0 && int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out int found) && found > 0) OnRemoteBlocked(found);
+        if (!_disposed && int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out int found) && found > 0) OnRemoteBlocked();
     }
 
-    private void OnRemoteBlocked(int count)
+    private void OnRemoteBlocked()
     {
         if (_disposed) return;
-        if (_blocked == 0) _web.Log.LogInformation("HTML view: remote content is blocked");
-        _blocked += count;
+        if (_remoteBlocked) return; // every frame reports its first
+        _remoteBlocked = true;
+        _web.Log.LogInformation("HTML view: remote content is blocked");
         DrawBar();
     }
 
@@ -248,7 +249,7 @@ internal sealed class HtmlPane : Grid, IDisposable
             _recovery.IsStopped ? "This page stopped working several times in a short time. Reload tries again." : null,
             _session.Notice,
             state.ScriptsEnabled && !_web.ScriptsAllowed ? "Scripts are off: Folio cannot keep them from the network on this macOS." : null,
-            _blocked > 0 ? "Content from the internet is not loaded. Folio for Mac always blocks it in HTML files." : null,
+            _remoteBlocked ? "Content from the internet is not loaded. Folio for Mac always blocks it in HTML files." : null,
         ];
         _message.Text = string.Join("  ", parts.Where(p => p is { Length: > 0 }));
     }

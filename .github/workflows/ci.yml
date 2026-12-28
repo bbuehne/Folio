@@ -3,7 +3,7 @@
 # toolchains and one set of caches serve both halves. Every step that can fail is its own named step so a
 # red run says which stage broke (web checks, Playwright, build, unit tests, UI tests, tools). A second job, "macos", builds
 # the libraries every platform shares and runs their tests on a Mac (folio-kgc.11). A third job, "mac-app",
-# builds Folio for Mac and starts it once (folio-kgc.22). A fourth job, "package",
+# builds Folio for Mac, starts it once (folio-kgc.22) and checks that an HTML page gets nowhere (folio-kgc.24). A fourth job, "package",
 # builds the Velopack package as an artifact on pushes to main and manual runs (never publishes; see release.yml).
 #
 # Pin policy: every action is pinned to a full commit SHA (version in the trailing comment).
@@ -308,7 +308,7 @@ jobs:
           retention-days: 14
 
   # Folio for Mac (src/Folio.App.Maui, ADR 0850) is not in Folio.slnx: it needs Xcode and the MAUI workload. This job builds it, so a
-  # change made on Windows cannot break it unseen, and starts it once with a temporary data folder. It publishes nothing.
+  # change made on Windows cannot break it unseen, and starts it twice with a temporary data folder. It publishes nothing.
   # The workload set and Xcode belong together (10.0.405.2 already wants Xcode 27.3): change both here and in docs/BUILDING_MAC.md.
   mac-app:
     name: Mac app (build and start)
@@ -362,6 +362,10 @@ jobs:
 
       - name: Start the app, open a document, quit
         run: bash tools/mac/check-start.sh src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-start"
+
+      # Also proves that its probes work: without Folio's locks each of them must get out (ADR 0820).
+      - name: A page in the HTML view reaches nothing on the network
+        run: swift tools/mac/check-network.swift src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-network"
 
       - name: Upload a picture of the window
         if: ${{ !cancelled() }}

@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-27
+
 ### Changed
 - Opening a file that is already open in another window now brings that window to the front. (folio-kgc.21)
 
@@ -421,6 +423,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.5]: https://github.com/bbuehne/Folio/releases/tag/v0.13.5
 [0.13.4]: https://github.com/bbuehne/Folio/releases/tag/v0.13.4
 [0.13.3]: https://github.com/bbuehne/Folio/releases/tag/v0.13.3
 [0.13.2]: https://github.com/bbuehne/Folio/releases/tag/v0.13.2

@@ -32,8 +32,8 @@ public interface IExternalProcessRunner
 }
 
 /// <summary>
-/// The real runner: <see cref="Process"/> with redirected output, no window, no shell. On Windows the program also ends when Folio is
-/// ended by force (ADR 0889).
+/// The real runner: <see cref="Process"/> with redirected output, no window. On Windows and macOS the program also ends when Folio
+/// is ended by force (ADR 0889). On macOS a shell script watches over it; the program and its arguments are never part of that script.
 /// </summary>
 public sealed class ExternalProcessRunner : IExternalProcessRunner
 {
@@ -45,17 +45,16 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(onOutputLine);
-        var info = new ProcessStartInfo(start.FileName)
-        {
-            WorkingDirectory = start.WorkingDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-            StandardErrorEncoding = System.Text.Encoding.UTF8,
-        };
+        bool guarded = MacProcessGuard.Covers(start.FileName);
+        ProcessStartInfo info = guarded ? MacProcessGuard.StartInfo(start.FileName) : new ProcessStartInfo(start.FileName);
+        info.WorkingDirectory = start.WorkingDirectory;
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        info.RedirectStandardInput = true;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
+        info.StandardOutputEncoding = System.Text.Encoding.UTF8;
+        info.StandardErrorEncoding = System.Text.Encoding.UTF8;
         foreach (string argument in start.Arguments)
         {
             info.ArgumentList.Add(argument);
@@ -71,7 +70,13 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
         // However Folio ends, the program ends with it. Its first instructions run before the job has it; TeX starts nothing that early.
         using ProcessLifetimeJob? job = OperatingSystem.IsWindows() ? ProcessLifetimeJob.TryAttach(process) : null;
         // Nothing is ever typed into TeX: a closed stdin makes an interactive prompt end instead of waiting forever.
-        process.StandardInput.Close();
+        // The macOS guard gives the program an empty one, and takes the end of its own as the sign to end the program.
+        using StreamWriter input = process.StandardInput;
+        if (!guarded)
+        {
+            input.Close();
+        }
+
         Task stdout = PumpAsync(process.StandardOutput, line => onOutputLine(line, false));
         Task stderr = PumpAsync(process.StandardError, line => onOutputLine(line, true));
         bool killed = false;
@@ -82,6 +87,13 @@ public sealed class ExternalProcessRunner : IExternalProcessRunner
         catch (OperationCanceledException)
         {
             killed = true;
+            if (guarded)
+            {
+                input.Close();
+                using var limit = new CancellationTokenSource(MacProcessGuard.StopTime);
+                await process.WaitForExitAsync(limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
             try
             {
                 // Only the tree this runner started.

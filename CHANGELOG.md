@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-28
+
 ### Fixed
 - Letters typed while a new tab is still opening are kept and entered in it. Before, some of them were lost. (folio-uli7)
 - Letters typed right after the shortcut for New File, Go to File or the command palette, or after choosing a file in Go to File, no longer end up in the document you are leaving. They go into the new tab, the search box or the chosen file. (folio-uli7)
@@ -428,6 +430,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.6]: https://github.com/bbuehne/Folio/releases/tag/v0.13.6
 [0.13.5]: https://github.com/bbuehne/Folio/releases/tag/v0.13.5
 [0.13.4]: https://github.com/bbuehne/Folio/releases/tag/v0.13.4
 [0.13.3]: https://github.com/bbuehne/Folio/releases/tag/v0.13.3

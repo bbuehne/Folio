@@ -237,10 +237,12 @@ public sealed class OpenRequestPromptViewModel : ObservableObject, IOpenRequestH
         Folder = file.Folder;
         File = file.Path[(file.Folder.Length + 1)..].Replace('\\', '/');
         _canOpen = false;
-        RaiseAll();
-        _attention?.Flash();
+
+        // Before the question is reported: whoever hears of it may count on the times running.
         using ITimer buttons = _time.CreateTimer(_ => _dispatcher.Post(() => EnableButtons(question)), null, ButtonDelay, Timeout.InfiniteTimeSpan);
         using ITimer limit = _time.CreateTimer(_ => question.TrySetResult(Answer.No), null, AnswerTimeout, Timeout.InfiniteTimeSpan);
+        RaiseAll();
+        _attention?.Flash();
         try
         {
             return await question.Task.ConfigureAwait(true);

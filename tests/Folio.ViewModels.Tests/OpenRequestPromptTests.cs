@@ -272,6 +272,25 @@ public sealed class OpenRequestPromptTests : IDisposable
         Assert.Equal("changed one\ntwo\n", tab.Document.Text);
     }
 
+    [Fact]
+    public async Task TheDelayOfTheButtons_Runs_AsSoonAsTheQuestionIsReported()
+    {
+        _t.Temp.Write("a.md", "a\n");
+        bool canOpen = false;
+        _prompt.PropertyChanged += (_, _) =>
+        {
+            if (_prompt.HasQuestion && !canOpen)
+            {
+                _time.Advance(OpenRequestPromptViewModel.ButtonDelay);
+                canOpen = _prompt.OpenFileCommand.CanExecute(null);
+            }
+        };
+
+        await AskAsync("a.md");
+        Assert.True(canOpen);
+        await AnswerAsync(_prompt.NoCommand);
+    }
+
     private ProjectFileRequest Request(string path, int? line = null) => OpenFileRequestFormat.TryCreate("Minuit", Project, path, line)!;
 
     private void Allow() =>

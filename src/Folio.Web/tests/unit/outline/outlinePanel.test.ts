@@ -118,6 +118,10 @@ describe('outline panel', () => {
     await flush();
     press({ altKey: true, shiftKey: true });
     expect(panel.isOpen).toBe(true);
+    press({ altKey: true, shiftKey: true, repeat: true }); // the keys held down
+    press({ altKey: true, shiftKey: true, repeat: true });
+    press({ altKey: true, shiftKey: true, repeat: true });
+    expect(panel.isOpen).toBe(true);
     press({ altKey: true, shiftKey: true, ctrlKey: true }); // AltGr-style chords are left to the editor
     expect(panel.isOpen).toBe(true);
     press({ altKey: true });

@@ -30,6 +30,7 @@ internal static class MacShortcuts
         // The panels: the letter Windows has, with Control+Command. macOS has Option+Command+H, and offers Shift+Command+A, M and Y to
         // its services (manual pages in Terminal, Stickies).
         [CommandIds.ViewHistory] = "Ctrl+Win+H",
+        [CommandIds.ViewToggleOutline] = "Ctrl+Win+O", // Windows has none: Alt+Shift+O is the page's own key there (ADR 0534, 0897)
         [CommandIds.ViewActivity] = "Ctrl+Win+A",
         [CommandIds.ViewProblems] = "Ctrl+Win+M",
         [CommandIds.ViewInbox] = "Ctrl+Win+I",

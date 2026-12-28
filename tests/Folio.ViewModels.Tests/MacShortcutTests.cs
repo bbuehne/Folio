@@ -28,7 +28,7 @@ public sealed class MacShortcutTests
             [CommandIds.AppQuickOpen] = "⌘P", [CommandIds.AppCommandPalette] = "⇧⌘P", [CommandIds.AppSettings] = "⌘,", [CommandIds.HelpUserGuide] = "⌘?",
             [CommandIds.ViewRaw] = "⌘1", [CommandIds.ViewRendered] = "⌘2", [CommandIds.ViewSplit] = "⌘3", [CommandIds.ViewCycle] = "⇧⌘V",
             [CommandIds.ViewZoomIn] = "⌘+", [CommandIds.ViewZoomOut] = "⌘-", [CommandIds.ViewZoomReset] = "⌘0", [CommandIds.ViewShowInPdf] = "⇧⌘J",
-            [CommandIds.ViewHistory] = "⌃⌘H", [CommandIds.ViewActivity] = "⌃⌘A", [CommandIds.ViewProblems] = "⌃⌘M", [CommandIds.ViewInbox] = "⌃⌘I",
+            [CommandIds.ViewHistory] = "⌃⌘H", [CommandIds.ViewToggleOutline] = "⌃⌘O", [CommandIds.ViewActivity] = "⌃⌘A", [CommandIds.ViewProblems] = "⌃⌘M", [CommandIds.ViewInbox] = "⌃⌘I",
             [CommandIds.ViewNextChange] = "F8", [CommandIds.ViewPreviousChange] = "⇧F8",
             [CommandIds.TabNext] = "⌃Tab", [CommandIds.TabPrevious] = "⌃⇧Tab", [CommandIds.TabMoveLeft] = "⌃⌘←", [CommandIds.TabMoveRight] = "⌃⌘→",
             [CommandIds.WindowFocusNextRegion] = "F6", [CommandIds.WindowFocusPreviousRegion] = "⇧F6",
@@ -47,8 +47,19 @@ public sealed class MacShortcutTests
         using var windows = new TestApp();
         using var mac = new TestApp(Mac);
         static IEnumerable<string> Shape(TestApp t) => t.App.Commands.Commands.Select(c => $"{c.Id} {c.DefaultGesture is not null} {c.ScopedGesture is not null} {c.GestureScope}");
-        Assert.Equal(Shape(windows), Shape(mac));
+        string outline = $"{CommandIds.ViewToggleOutline} "; // on Windows a key of the page, on a Mac the command's (ADR 0897)
+        Assert.Equal(Shape(windows).Where(c => !c.StartsWith(outline, StringComparison.Ordinal)), Shape(mac).Where(c => !c.StartsWith(outline, StringComparison.Ordinal)));
+        Assert.True(windows.App.Commands.TryGet(CommandIds.ViewToggleOutline, out FolioCommand? command));
+        Assert.Null(command!.DefaultGesture);
         Assert.All(MacShortcuts.All.Keys, id => Assert.True(mac.App.Commands.TryGet(id, out _), id));
+    }
+
+    [Fact]
+    public void A_shortcut_the_user_gave_another_command_wins_over_the_outlines_default()
+    {
+        using var t = new TestApp(Mac);
+        ResolvedShortcuts r = ShortcutResolver.Resolve(t.App.Commands.Commands, ShortcutOverrides.From([new ShortcutOverride(CommandIds.WorkspaceToggleSidebar, "Ctrl+Win+O")]), Mac);
+        Assert.Equal(("Ctrl+Win+O", null), (r.Effective[CommandIds.WorkspaceToggleSidebar], r.Effective[CommandIds.ViewToggleOutline]));
     }
 
     [Fact]
@@ -115,7 +126,6 @@ public sealed class MacShortcutTests
     [InlineData("Ctrl+Space")]
     [InlineData("Ctrl+Shift+4")]
     [InlineData("F11")]
-    [InlineData("Ctrl+Win+O")]
     [InlineData("Alt+Enter")]
     [InlineData("Ctrl+Enter")]
     public void Keys_that_break_typing_or_the_system_are_refused_with_a_reason(string gesture)

@@ -365,6 +365,7 @@ Status meanings:
 | [0894](0894-latex-pdf-view-on-the-mac.md) | The LaTeX PDF view on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0895](0895-user-guide-on-the-mac.md) | A user guide of its own for Folio for Mac | Accepted (revisit) | 2026-12-28 |
 | [0896](0896-find-in-files-on-the-mac.md) | Find in Files and Replace in Files on the Mac | Accepted (revisit) | 2026-12-28 |
+| [0897](0897-outline-on-the-mac.md) | The outline on the Mac: a menu item with a key of its own | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

@@ -33,6 +33,7 @@ internal sealed class HtmlPane : RenderedPane, IHtmlViewPrinting, IShownPage
     private volatile UserPageLoad _page = new(0, false);
     private string? _address;
     private ScrollRead? _place;
+    private int? _heading; // picked in the outline while the page was loading
     private long _turn;
     private long _requests;
     private bool _remoteBlocked;
@@ -154,7 +155,11 @@ internal sealed class HtmlPane : RenderedPane, IHtmlViewPrinting, IShownPage
             return;
         }
 
-        if (address != _address) _place = null;
+        if (address != _address)
+        {
+            _place = null;
+            _heading = null;
+        }
         else if (_finished && _view is { } old)
         {
             Task<string?> read = old.RunAsync(UserContentScripts.ReadScroll);
@@ -215,9 +220,15 @@ internal sealed class HtmlPane : RenderedPane, IHtmlViewPrinting, IShownPage
     {
         if (_view is not { } view) return;
         _finished = true;
-        if (_place is { } place)
+        ScrollRead? kept = _place;
+        _place = null;
+        if (_heading is { } heading)
         {
-            _place = null;
+            _heading = null; // the outline's choice wins over the old place (ADR 0533)
+            await view.RunAsync(UserContentScripts.RevealHeading(heading)).ConfigureAwait(true);
+        }
+        else if (kept is { } place)
+        {
             await view.RunAsync(UserContentScripts.RestoreScroll(place.X, place.Y)).ConfigureAwait(true);
         }
 
@@ -258,7 +269,11 @@ internal sealed class HtmlPane : RenderedPane, IHtmlViewPrinting, IShownPage
     /// <summary>The new page has begun: it gets the tab's zoom before most of it is drawn.</summary>
     private void OnStarted() => OnZoomChanged(this, _session.Zoom);
 
-    private void OnHeadingRevealRequested(object? sender, int heading) => _ = _view?.RunAsync(UserContentScripts.RevealHeading(heading));
+    private void OnHeadingRevealRequested(object? sender, int heading)
+    {
+        if (_finished && _view is { } view) _ = view.RunAsync(UserContentScripts.RevealHeading(heading));
+        else _heading = heading;
+    }
 
     /// <summary>The Mac's own find bar: it searches all frames and needs no script in the page.</summary>
     private void OnFindRequested(object? sender, HtmlFindEventArgs e)

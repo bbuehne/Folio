@@ -8,6 +8,18 @@ public enum MacSpecialKey
     Right,
     Up,
     Down,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
 }
 
 /// <summary>
@@ -45,7 +57,7 @@ public sealed record MacMenuKey(string Character, MacSpecialKey Special, bool Co
         string character = string.Empty;
         if (key.Length == 1) character = key.ToLowerInvariant();
         else if (Characters.TryGetValue(key, out string? named)) character = named;
-        else if (!Enum.TryParse(key, out special) || special == MacSpecialKey.None) return null;
+        else if (!Enum.TryParse(key, out special) || !Enum.IsDefined(special) || special == MacSpecialKey.None) return null;
         return new MacMenuKey(
             character, special, modifiers.Contains("Ctrl"), modifiers.Contains("Shift"), modifiers.Contains("Alt"), modifiers.Contains("Win"));
     }

@@ -137,6 +137,8 @@ internal sealed class SearchPanel : Grid, IDisposable
     /// <summary>A box or a list of the panel, not the document, has the keyboard.</summary>
     public bool HasKeyboard => Boxes.Any(b => b.HasKeyboard) || Lists.Any(l => l.HasKeyboard);
 
+    public void TakeKeyboard() => _query.TakeKeyboard();
+
     private SearchField[] Boxes => [_query, _replacement, _include, _exclude];
 
     private SearchList[] Lists => [_results, _preview, _summary];

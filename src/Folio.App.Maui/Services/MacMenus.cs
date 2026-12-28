@@ -77,6 +77,8 @@ internal static class MacMenus
         [CommandIds.WindowMergeAll],
     ];
 
+    private static readonly string[] Window = [CommandIds.WindowFocusNextRegion, CommandIds.WindowFocusPreviousRegion];
+
     private static readonly string[][] Help = [[CommandIds.HelpUserGuide, CommandIds.HelpKeyboardShortcuts]];
 
     /// <summary>
@@ -84,7 +86,7 @@ internal static class MacMenus
     /// it does not keep.
     /// </summary>
     public static IReadOnlySet<string> Offered { get; } =
-        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab, Help }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
+        new[] { File, Undo, Convert, Find, View, Changes, Folder, Tab, [Window], Help }.SelectMany(menu => menu).SelectMany(group => group).Append(CommandIds.AppSettings).ToHashSet(StringComparer.Ordinal);
 
     public static void Build(IUIMenuBuilder builder, AppViewModel app, Selector run, Selector clearRecent, Selector quit)
     {
@@ -102,6 +104,8 @@ internal static class MacMenus
         builder.InsertSiblingMenuBefore(Menu("Changes", Changes), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Folder", Folder), UIMenuIdentifier.Window.GetConstant()!);
         builder.InsertSiblingMenuBefore(Menu("Tab", Tab), UIMenuIdentifier.Window.GetConstant()!);
+
+        builder.InsertChildMenuAtEnd(Inline(Window), UIMenuIdentifier.Window.GetConstant()!);
 
         builder.InsertSiblingMenuAfter(Inline([CommandIds.AppSettings]), UIMenuIdentifier.About.GetConstant()!);
 
@@ -150,6 +154,18 @@ internal static class MacMenus
         MacSpecialKey.Right => UIKeyCommand.RightArrow.ToString(),
         MacSpecialKey.Up => UIKeyCommand.UpArrow.ToString(),
         MacSpecialKey.Down => UIKeyCommand.DownArrow.ToString(),
+        MacSpecialKey.F1 => UIKeyCommand.F1.ToString(),
+        MacSpecialKey.F2 => UIKeyCommand.F2.ToString(),
+        MacSpecialKey.F3 => UIKeyCommand.F3.ToString(),
+        MacSpecialKey.F4 => UIKeyCommand.F4.ToString(),
+        MacSpecialKey.F5 => UIKeyCommand.F5.ToString(),
+        MacSpecialKey.F6 => UIKeyCommand.F6.ToString(),
+        MacSpecialKey.F7 => UIKeyCommand.F7.ToString(),
+        MacSpecialKey.F8 => UIKeyCommand.F8.ToString(),
+        MacSpecialKey.F9 => UIKeyCommand.F9.ToString(),
+        MacSpecialKey.F10 => UIKeyCommand.F10.ToString(),
+        MacSpecialKey.F11 => UIKeyCommand.F11.ToString(),
+        MacSpecialKey.F12 => UIKeyCommand.F12.ToString(),
         _ => throw new ArgumentOutOfRangeException(nameof(key)),
     };
 

@@ -18,7 +18,7 @@ namespace Folio.App.Maui.Views;
 /// What a window shows: the tabs, the view buttons, the notice about the file on disk, the editors on top of each other (one visible)
 /// and the status line. The view models hold every state; this only draws it and passes clicks on.
 /// </summary>
-internal sealed class FolioWindowPage : ContentPage
+internal sealed partial class FolioWindowPage : ContentPage
 {
     private const double FolderWidth = 260;
     private const double SearchWidth = 340;
@@ -80,6 +80,7 @@ internal sealed class FolioWindowPage : ContentPage
         _window = window;
         _pages = pages;
         window.PropertyChanged += OnWindowChanged;
+        window.RegionFocusRequested += OnRegionFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
@@ -91,6 +92,7 @@ internal sealed class FolioWindowPage : ContentPage
     {
         if (_window is not { } window) return;
         window.PropertyChanged -= OnWindowChanged;
+        window.RegionFocusRequested -= OnRegionFocusRequested;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs)
         {

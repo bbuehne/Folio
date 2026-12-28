@@ -9,7 +9,6 @@ export const DOCUMENT_END = mac ? 'Meta+ArrowDown' : 'Control+End';
 export const REDO = mac ? 'Meta+Shift+Z' : 'Control+Y';
 /** Monaco's own key for its replace box. */
 export const EDITOR_REPLACE = mac ? 'Alt+Meta+f' : 'Control+h';
-/** Shows and hides the outline. */
 /** The page's own key. On a Mac the shell's command has the key and the page has none (ADR 0897). */
 export const OUTLINE = mac ? undefined : 'Alt+Shift+KeyO';
 

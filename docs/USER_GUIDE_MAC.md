@@ -54,6 +54,8 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 
+**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline and the history. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
+
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
 **Markdown editing.** In the text, Command+B makes bold, Command+I italic, and Command+K a link. **Edit > Format Markdown Table** tidies the table you are in.
@@ -91,7 +93,7 @@ The **Changes** menu:
 - **Changes > Watch for Changes: Live** is the way described above. With **Changes > Watch for Changes: Monitored** Folio tells you about a new version and waits for you to choose Reload. With **Changes > Watch for Changes: Static** it does not look at the file until you save.
 - **Changes > Hold Updates** keeps the text you are reading while the file goes on changing. Resume shows the newest version.
 - **Changes > Follow End** keeps the end of a growing file in view. It is on for logs. Scrolling up pauses it.
-- **Changes > Next Change** (F8) and **Changes > Previous Change** (Shift+F8) go to the marked places. The keys work while the document has the keyboard. On many keyboards you also hold the fn key.
+- **Changes > Next Change** (F8) and **Changes > Previous Change** (Shift+F8) go to the marked places. On many keyboards you also hold the fn key.
 - **Changes > Clear Change Marks** removes the marks.
 - **Changes > Show What Changed** compares the text from before the last change by another program with yours. **Revert change** puts one place back, and **Revert all** all of them. The file changes only when you save.
 
@@ -208,6 +210,8 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 | Local History | Control+Command+H |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |
+| Focus Next Region | F6 |
+| Focus Previous Region | Shift+F6 |
 | Next Tab | Control+Tab |
 | Previous Tab | Control+Shift+Tab |
 | Move Tab Left | Control+Command+Left |

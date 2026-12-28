@@ -27,6 +27,15 @@ internal sealed class FolderTree : View
 
     /// <summary>The user went from the document to the tree.</summary>
     public required Action TookKeyboard { get; init; }
+
+    /// <summary>Gives the tree the keyboard, with a row selected so that the user sees where it is.</summary>
+    public void TakeKeyboard()
+    {
+        if (Rows.SelectedIndex < 0) Rows.SelectEdge(last: false);
+        if (Handler is not FolderTreeHandler { PlatformView: { } table }) return;
+        table.TakeKeyboard();
+        KeyboardFrame.Draw(table);
+    }
 }
 
 internal sealed class FolderTreeHandler() : ViewHandler<FolderTree, FolderTable>(Mapper)
@@ -137,11 +146,17 @@ internal sealed class FolderTable : UITableView
         _view.Open(item);
     }
 
-    private void TakeKeyboard()
+    public void TakeKeyboard()
     {
         if (IsFirstResponder) return;
         BecomeFirstResponder();
         _view.TookKeyboard();
+    }
+
+    public override bool ResignFirstResponder()
+    {
+        KeyboardFrame.Remove(this);
+        return base.ResignFirstResponder();
     }
 
     private WorkspaceTreeRow? RowAt(NSIndexPath path) => path.Row < _view.Rows.Rows.Count ? _view.Rows.Rows[path.Row] : null;

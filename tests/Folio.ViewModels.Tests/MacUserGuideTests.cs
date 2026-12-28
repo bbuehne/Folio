@@ -18,7 +18,7 @@ public sealed partial class MacUserGuideTests : IDisposable
 
     public void Dispose() => _t.Dispose();
 
-    [GeneratedRegex(@"\*\*(?:File|Edit|View|Changes|Folder|Tab|Help|Folio) > (?<name>[^*]+)\*\*(?: \((?<keys>[^),]+)[,)])?")]
+    [GeneratedRegex(@"\*\*(?:File|Edit|View|Changes|Folder|Tab|Window|Help|Folio) > (?<name>[^*]+)\*\*(?: \((?<keys>[^),]+)[,)])?")]
     private static partial Regex MenuItem();
 
     [GeneratedRegex(@"^\| (?<name>[^|]+) \| (?<keys>(?:(?:Control|Option|Shift|Command)\+|F\d)[^|]*) \|\r?$", RegexOptions.Multiline)]

@@ -28,12 +28,20 @@ public sealed class MacMenuKeyTests
         Assert.Equal(new MacMenuKey(string.Empty, key, Command: true, Shift: false, Option: true, Control: false), MacMenuKey.FromGesture(gesture));
 
     [Theory]
+    [InlineData("F3", MacSpecialKey.F3, false)]
+    [InlineData("F6", MacSpecialKey.F6, false)]
+    [InlineData("Shift+F6", MacSpecialKey.F6, true)]
+    [InlineData("Shift+F10", MacSpecialKey.F10, true)]
+    public void A_function_key_is_named(string gesture, MacSpecialKey key, bool shift) =>
+        Assert.Equal(new MacMenuKey(string.Empty, key, Command: false, shift, Option: false, Control: false), MacMenuKey.FromGesture(gesture));
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("Ctrl+")]
     [InlineData("not a shortcut")]
-    [InlineData("F3")]
-    [InlineData("Shift+F10")]
+    [InlineData("Home")]
+    [InlineData("Shift+PageDown")]
     public void What_a_menu_cannot_show_has_no_menu_key(string? gesture) => Assert.Null(MacMenuKey.FromGesture(gesture));
 
     [Fact]

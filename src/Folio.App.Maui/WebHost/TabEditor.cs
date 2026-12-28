@@ -157,6 +157,39 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
         });
     }
 
+    /// <summary>The part of this tab that <paramref name="holder"/>, the view with the keyboard, is in. The page itself has to say which of its parts.</summary>
+    public FocusRegion? RegionOf(UIKit.UIView holder) =>
+        Holds(_rendered, holder) ? FocusRegion.Preview : Holds(View, holder) ? FocusRegion.Editor : null;
+
+    /// <summary>The page is shown and has its document.</summary>
+    public bool IsPageLive => _shown && View.IsVisible && Session is { IsDocumentOpen: true, OpenFailure: null } && _takesKeys.Task.IsCompleted;
+
+    /// <summary>Focus Next Region came to <paramref name="region"/> of this tab (ADR 0821). False when it cannot have the keyboard now.</summary>
+    public bool Focus(FocusRegion region)
+    {
+        if (!_shown || _disposed) return false;
+        if (region == FocusRegion.Preview && _rendered is { IsVisible: true } pane)
+        {
+            LeaveKeyboard();
+            pane.TakeKeyboard();
+            Tab.NoteKeyboardPane(FindPane.Preview);
+            return true;
+        }
+
+        if (!IsPageLive || View.Web is not { } web) return false;
+        _elsewhere = false;
+        Tab.NoteKeyboardPane(FindPane.Editor);
+        web.BecomeFirstResponder();
+        // As in TakeKeyboard: a field that still has the focus would lose every key.
+        web.EvaluateJavaScript("document.activeElement?.blur()", (_, _) =>
+        {
+            if (_shown && !_elsewhere && !_disposed) Session.FocusPageRegion(region);
+        });
+        return true;
+    }
+
+    private static bool Holds(View? view, UIKit.UIView holder) => view?.Handler?.PlatformView is UIKit.UIView native && holder.IsDescendantOfView(native);
+
     /// <summary>Enters what the user typed for this document before it was shown. In the rendered view nobody types.</summary>
     public async void TypeFirst(string text)
     {

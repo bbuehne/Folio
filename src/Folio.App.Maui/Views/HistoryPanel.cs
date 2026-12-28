@@ -76,7 +76,12 @@ internal sealed class HistoryPanel : Grid, IDisposable
     /// <summary>The list, not the document, has the keyboard.</summary>
     public bool HasKeyboard => (_list.Handler as HistoryListHandler)?.PlatformView.IsFirstResponder == true;
 
-    public void TakeKeyboard() => (_list.Handler as HistoryListHandler)?.PlatformView.TakeKeyboard();
+    public void TakeKeyboard()
+    {
+        if (_list.Handler is not HistoryListHandler { PlatformView: { } table }) return;
+        table.TakeKeyboard();
+        KeyboardFrame.Draw(table);
+    }
 
     public void Dispose()
     {
@@ -209,6 +214,12 @@ internal sealed class HistoryTable : UITableView
         if (IsFirstResponder) return;
         BecomeFirstResponder();
         _view.TookKeyboard();
+    }
+
+    public override bool ResignFirstResponder()
+    {
+        KeyboardFrame.Remove(this);
+        return base.ResignFirstResponder();
     }
 
     [Export(KeyAction)]

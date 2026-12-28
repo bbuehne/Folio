@@ -24,7 +24,8 @@ public sealed class ReplacePreviewFileViewModel : ObservableObject
         string? reason,
         FileReplacePlan? diskPlan,
         DocumentTabViewModel? tab,
-        TextDocument? plannedDocument)
+        TextDocument? plannedDocument,
+        string? linkTarget = null)
     {
         Owner = owner;
         FullPath = fullPath;
@@ -36,14 +37,16 @@ public sealed class ReplacePreviewFileViewModel : ObservableObject
         DiskPlan = diskPlan;
         Tab = tab;
         PlannedDocument = plannedDocument;
+        LinkTarget = linkTarget;
+        bool ticked = linkTarget is null;
         var matches = new ReplacePreviewMatchViewModel[edits.Count];
         for (int i = 0; i < matches.Length; i++)
         {
-            matches[i] = new ReplacePreviewMatchViewModel(this, edits[i]);
+            matches[i] = new ReplacePreviewMatchViewModel(this, edits[i], ticked);
         }
 
         Matches = matches;
-        _checkedCount = matches.Length;
+        _checkedCount = ticked ? matches.Length : 0;
     }
 
     internal ReplaceInFilesViewModel Owner { get; }
@@ -72,8 +75,16 @@ public sealed class ReplacePreviewFileViewModel : ObservableObject
     /// <summary>True when the file is open in a tab: its buffer is changed, not the file on disk.</summary>
     public bool IsOpenInTab => Tab is not null;
 
-    /// <summary>"open in a tab: the tab is changed, not the file" for open files; empty otherwise.</summary>
-    public string Note => IsOpenInTab ? "open in a tab: the tab is changed, not the file" : string.Empty;
+    /// <summary>
+    /// Where the file really is, when it is a link to a place outside the open folder; null otherwise. Such a file starts unticked.
+    /// Always null for a file open in a tab, which is not written here.
+    /// </summary>
+    public string? LinkTarget { get; }
+
+    /// <summary>"open in a tab: the tab is changed, not the file", or where a link leads; empty for any other file.</summary>
+    public string Note => IsOpenInTab ? "open in a tab: the tab is changed, not the file"
+        : LinkTarget is not null ? $"a link to {LinkTarget}, outside this folder"
+        : string.Empty;
 
     /// <summary>The planned replacements, in file order.</summary>
     public IReadOnlyList<ReplacePreviewMatchViewModel> Matches { get; }
@@ -115,7 +126,7 @@ public sealed class ReplacePreviewFileViewModel : ObservableObject
 
     /// <summary>The accessible name of the row (and its check box).</summary>
     public string Name => CanReplace
-        ? $"{RelativePath}, {FindInFilesViewModel.Count(Matches.Count, "replacement", "replacements")}{(IsOpenInTab ? ", open in a tab" : string.Empty)}"
+        ? $"{RelativePath}, {FindInFilesViewModel.Count(Matches.Count, "replacement", "replacements")}{(IsOpenInTab ? ", open in a tab" : LinkTarget is not null ? ", " + Note : string.Empty)}"
         : $"{RelativePath}, not changed: {Reason}";
 
     /// <summary>Whether the replacements are shown. Default true.</summary>
@@ -169,13 +180,14 @@ public sealed class ReplacePreviewFileViewModel : ObservableObject
 /// <summary>One planned replacement in the preview: its line before and after, and its check box.</summary>
 public sealed class ReplacePreviewMatchViewModel : ObservableObject
 {
-    private bool _isChecked = true;
+    private bool _isChecked;
     private bool _isSelected;
     private bool _isExpanded;
     private ReplacePreviewWindow? _window;
 
-    internal ReplacePreviewMatchViewModel(ReplacePreviewFileViewModel file, ReplaceEdit edit)
+    internal ReplacePreviewMatchViewModel(ReplacePreviewFileViewModel file, ReplaceEdit edit, bool ticked)
     {
+        _isChecked = ticked;
         File = file;
         Edit = edit;
     }
@@ -224,7 +236,7 @@ public sealed class ReplacePreviewMatchViewModel : ObservableObject
     /// <summary>The tooltip and help text: the line before and after on two lines, whole (as far as the preview holds it).</summary>
     public string Tooltip => $"{File.RelativePath}, line {Line}\nBefore: {Edit.Preview.Before}\nAfter:  {Edit.Preview.After}";
 
-    /// <summary>Whether this replacement is made. Default true.</summary>
+    /// <summary>Whether this replacement is made. True at first, unless the file is a link to a place outside the folder.</summary>
     public bool IsChecked
     {
         get => _isChecked;

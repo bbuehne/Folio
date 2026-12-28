@@ -214,6 +214,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
             work[i] = new PlanItem(file.FullPath, file.RelativePath, file.ContentSha256, tab, tab?.Document, tab?.IsReadOnly ?? false);
         }
 
+        string? root = _host.Root;
         using var cts = new CancellationTokenSource();
         _planning = cts;
         _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -229,7 +230,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
                     var planned = new PlanResult[work.Length];
                     Parallel.For(0, work.Length, new ParallelOptions { MaxDegreeOfParallelism = MaxDegreeOfParallelism, CancellationToken = cts.Token }, i =>
                     {
-                        planned[i] = PlanOne(planner!, work[i], cts.Token);
+                        planned[i] = PlanOne(planner!, work[i], root, cts.Token);
                         int count = Interlocked.Increment(ref done);
                         if (count % ProgressEvery == 0)
                         {
@@ -270,7 +271,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         foreach (PlanResult result in results)
         {
             PlanItem item = result.Item;
-            rows.Add(new ReplacePreviewFileViewModel(this, item.FullPath, item.RelativePath, result.Edits, result.Reason, result.DiskPlan, item.Tab, item.Document));
+            rows.Add(new ReplacePreviewFileViewModel(this, item.FullPath, item.RelativePath, result.Edits, result.Reason, result.DiskPlan, item.Tab, item.Document, result.LinkTarget));
         }
 
         // Files with replacements first, then the ones left alone; each group in the results' path order.
@@ -283,6 +284,12 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         Note = tabs == 0
             ? "Nothing is written until you choose Replace. Files keep their encoding and line endings."
             : $"Nothing is written until you choose Replace. {FindInFilesViewModel.Count(tabs, "file is", "files are")} open in a tab: the tab is changed ({UndoKey} undoes it), not the file.";
+        int links = rows.Count(r => r.CanReplace && r.LinkTarget is not null);
+        if (links > 0)
+        {
+            Note += $" {FindInFilesViewModel.Count(links, "file is a link", "files are links")} to a place outside this folder, and not ticked.";
+        }
+
         ProgressText = string.Empty;
         OnCheckedChanged();
         Stage = ReplaceStage.Preview;
@@ -575,7 +582,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         return done;
     }
 
-    private static PlanResult PlanOne(ReplacePlanner planner, PlanItem item, CancellationToken cancellationToken)
+    private static PlanResult PlanOne(ReplacePlanner planner, PlanItem item, string? root, CancellationToken cancellationToken)
     {
         if (item.Tab is not null)
         {
@@ -596,7 +603,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
         }
 
         FileReplacePlan plan = planner.PlanFile(item.FullPath, item.RelativePath, item.SearchedSha256, cancellationToken);
-        return new PlanResult(item, plan.Edits, plan.Status == ReplaceFileStatus.Ready ? null : plan.Reason, plan);
+        return new PlanResult(item, plan.Edits, plan.Status == ReplaceFileStatus.Ready ? null : plan.Reason, plan, root is null ? null : LinkOut.TargetOutside(item.FullPath, root));
     }
 
     private async Task<ReplaceSummaryItem> ApplyToTabAsync(ReplacePreviewFileViewModel row)
@@ -693,5 +700,5 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
 
     private sealed record PlanItem(string FullPath, string RelativePath, string? SearchedSha256, DocumentTabViewModel? Tab, TextDocument? Document, bool TabReadOnly);
 
-    private sealed record PlanResult(PlanItem Item, IReadOnlyList<ReplaceEdit> Edits, string? Reason, FileReplacePlan? DiskPlan);
+    private sealed record PlanResult(PlanItem Item, IReadOnlyList<ReplaceEdit> Edits, string? Reason, FileReplacePlan? DiskPlan, string? LinkTarget = null);
 }

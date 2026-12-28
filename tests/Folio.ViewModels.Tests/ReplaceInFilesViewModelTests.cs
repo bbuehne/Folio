@@ -113,6 +113,52 @@ public sealed class ReplaceInFilesViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_out_of_the_folder_says_where_it_leads_and_is_changed_only_when_ticked()
+    {
+        string outside = _t.Temp.Write("elsewhere/real.md", "a fox\n");
+        string inside = Write("inside.md", "b fox\n");
+        Link("out.md", outside);
+        Link("docs/in.md", inside);
+        (_, FindInFilesViewModel vm) = await SearchAsync("fox");
+        await PreviewAsync(vm, "cat");
+
+        ReplaceInFilesViewModel r = vm.Replace;
+        Assert.Equal(["docs/in.md", "inside.md", "out.md"], r.PreviewFiles.Select(f => f.RelativePath));
+        ReplacePreviewFileViewModel link = r.PreviewFiles[2];
+        Assert.Equal(false, link.IsChecked);
+        Assert.False(link.Matches[0].IsChecked);
+        Assert.True(link.CanReplace);
+        Assert.EndsWith(Path.Combine("elsewhere", "real.md"), link.LinkTarget, StringComparison.Ordinal);
+        Assert.Equal($"a link to {link.LinkTarget}, outside this folder", link.Note);
+        Assert.Equal($"out.md, 1 replacement, {link.Note}", link.Name);
+        Assert.EndsWith(" 1 file is a link to a place outside this folder, and not ticked.", r.Note, StringComparison.Ordinal);
+        Assert.Equal("2 replacements in 2 files", r.TotalsText);
+        Assert.All(r.PreviewFiles.Take(2), f => Assert.Equal((true, string.Empty), (f.IsChecked, f.Note)));
+
+        r.PreviewFiles[0].IsChecked = false; // the same file as inside.md
+        link.IsChecked = true;
+        Assert.Equal("a fox\n", Read(outside));
+        await r.ApplyAsync().WaitAsync(Bound, Ct);
+        Assert.Equal("a cat\n", Read(outside));
+        Assert.Equal("b cat\n", Read(inside));
+        Assert.NotNull(new FileInfo(Path.Combine(_root, "out.md")).LinkTarget); // still a link
+    }
+
+    private void Link(string relative, string target)
+    {
+        string path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Creating symlinks needs Developer Mode or elevation here: " + ex.Message);
+        }
+    }
+
+    [Fact]
     public async Task Ticking_updates_the_file_box_and_the_totals_and_only_ticked_matches_are_written()
     {
         string a = Write("a.md", "one fox\ntwo fox\nthree fox\n");

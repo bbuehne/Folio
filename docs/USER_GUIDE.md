@@ -410,6 +410,8 @@ Folio only reads: it never writes to a repository, starts no program and downloa
 
 Only the matched text changes. The file keeps its encoding, byte order mark, line endings and final newline exactly. A file that is open in a tab is changed in the tab, not on disk: the tab shows unsaved changes, and one Ctrl+Z in the tab undoes the whole replace. With a regular expression, `$1` or `${name}` put in what a group matched, and `$$` a dollar sign.
 
+A file in the folder can be a link to a file somewhere else. Folio then shows where that file is and leaves it unticked. Tick it if you want to change it there.
+
 Folio leaves a file alone, and says why, when it changed since the search (an agent may have rewritten it: search again), is read-only, cannot be saved exactly as it was read, looks binary, or is too large. If one file cannot be written, the others still are. The summary lists every file as changed, skipped or failed; Enter or a double click opens it.
 
 **Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes. It does not change open tabs: use Ctrl+Z in each tab. So after a replace that changed only open tabs there is no such button. If a replace changed nothing, because every file was skipped for example, the one before it can still be undone, and the button says **Undo previous Replace in Files**.

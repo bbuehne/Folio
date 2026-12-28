@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio on a Mac.
 
-Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
 
 A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
 
@@ -54,7 +54,7 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 
-**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline and the history. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
+**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history and the problems. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
 
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
@@ -146,6 +146,23 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 
 **Undo Replace in Files**, shown with the result, puts back the files as they were, except those that changed again since. It undoes the last replace only, and only until Folio is quit.
 
+## Broken links and backlinks
+
+**View > Problems** (Control+Command+M) checks the links between the Markdown and HTML files of the open folder and lists them at the right of the document:
+
+- **Broken link**: the file or folder does not exist.
+- **Missing image**: the picture does not exist.
+- **Missing anchor**: the part after `#` names no heading and no id.
+- **Note**: the link works here but not everywhere, for example because upper and lower case differ from the file's name.
+
+A click on a row, or Return, opens the file at the link. A document in Rendered changes to Split, so that you see the line. The arrow keys move, Tab goes to the text and Escape closes the panel.
+
+**View > Backlinks** lists the places in other files of the folder that link to the document you are in. The two buttons at the top of the panel change between the lists.
+
+The lists follow when you or another program saves, renames or deletes files. Folio reads the files as they were saved, not unsaved text. Links to web sites are not checked, and Folio does not go online for this. Files that `.gitignore` names are not read, and neither are files over 1 MB.
+
+When the window is too narrow for everything beside the text, the panel you opened first closes.
+
 ## Export, print and copy
 
 - **File > Export to HTML** writes one file with everything in it. It is there for Markdown and HTML.
@@ -208,6 +225,7 @@ Folio leaves a file alone, and says why, when it changed since the search, is re
 | Reset Zoom | Command+0 |
 | Toggle Outline | Control+Command+O |
 | Local History | Control+Command+H |
+| Problems | Control+Command+M |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |
 | Focus Next Region | F6 |

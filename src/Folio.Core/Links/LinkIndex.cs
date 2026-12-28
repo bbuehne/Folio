@@ -612,7 +612,7 @@ public sealed class LinkIndex : IDisposable
             {
                 string onDisk = actual![(Root.Length + 1)..].Replace('\\', '/');
                 Report(source, link, LinkProblemKind.CaseMismatch,
-                    $"Letter case differs from the file on disk ({onDisk}): the link works on Windows but would break on a case-sensitive file system.");
+                    $"Letter case differs from the file on disk ({onDisk}): the link works on Windows and on most Macs, but would break on a case-sensitive file system.");
             }
 
             if (!PathPolicy.Comparer.Equals(targetPath, source.FullPath))

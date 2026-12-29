@@ -88,10 +88,8 @@ async function fontsOfFirstRender(page: Page, collectGarbage: boolean): Promise<
         }),
       name,
     );
-  if (collectGarbage) {
-    await cdp.send('HeapProfiler.collectGarbage');
-    await mark('test-collected');
-  }
+  if (collectGarbage) await cdp.send('HeapProfiler.collectGarbage');
+  await mark('test-editor-drawn');
   await page.evaluate((words) => {
     // See the top.
     performance.mark('test-line-start');

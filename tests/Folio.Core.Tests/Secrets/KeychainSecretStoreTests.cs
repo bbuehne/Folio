@@ -96,6 +96,67 @@ public sealed class KeychainSecretStoreTests : IDisposable
         Assert.Null(store.Read("shared"));
     }
 
+    private const int NotFound = -25300;
+    private const int Duplicate = -25299;
+    private const int InvalidRecord = -67701;
+
+    /// <summary>Runs the rule for a new try with these answers of the Keychain, in order. A call without an answer left fails the test.</summary>
+    private static (int Status, string Calls) Save(int[] updates, int[] adds)
+    {
+        var update = new Queue<int>(updates);
+        var add = new Queue<int>(adds);
+        var calls = new StringBuilder();
+        int status = KeychainSecretStore.Save(
+            () =>
+            {
+                calls.Append('u');
+                return update.Dequeue();
+            },
+            () =>
+            {
+                calls.Append('a');
+                return add.Dequeue();
+            },
+            () => calls.Append('-'));
+        return (status, calls.ToString());
+    }
+
+    [Fact]
+    public void A_secret_is_replaced_or_else_added_in_one_try()
+    {
+        Assert.Equal((0, "u"), Save([0], []));
+        Assert.Equal((0, "ua"), Save([NotFound], [0]));
+    }
+
+    [Fact]
+    public void After_another_writer_was_in_between_it_starts_again_from_the_update()
+    {
+        Assert.Equal((0, "u-u"), Save([InvalidRecord, 0], []));
+        Assert.Equal((0, "ua-u"), Save([NotFound, 0], [Duplicate]));
+        Assert.Equal((0, "u-ua-ua"), Save([InvalidRecord, NotFound, NotFound], [Duplicate, 0]));
+    }
+
+    [Fact]
+    public void It_gives_up_after_four_tries_with_the_last_status()
+    {
+        Assert.Equal((InvalidRecord, "u-u-u-u"), Save([.. Enumerable.Repeat(InvalidRecord, 4)], []));
+        Assert.Equal((Duplicate, "ua-ua-ua-ua"), Save([.. Enumerable.Repeat(NotFound, 4)], [.. Enumerable.Repeat(Duplicate, 4)]));
+        Assert.Equal((Duplicate, "u-u-u-ua"), Save([InvalidRecord, InvalidRecord, InvalidRecord, NotFound], [Duplicate]));
+    }
+
+    [Theory]
+    [InlineData(-25308)] // macOS may not ask the person
+    [InlineData(-25293)] // refused
+    [InlineData(Duplicate)] // from an update
+    public void Any_other_error_is_final(int error)
+    {
+        Assert.Equal((error, "u"), Save([error], []));
+        if (error != Duplicate)
+        {
+            Assert.Equal((error, "ua"), Save([NotFound], [error]));
+        }
+    }
+
     [Fact]
     public void Elsewhere_it_cannot_be_made()
     {

@@ -17,6 +17,13 @@ public sealed partial class KeychainSecretStore : ISecretStore
     private const int Success = 0;
     private const int DuplicateItem = -25299;
     private const int ItemNotFound = -25300;
+    private const int InvalidRecord = -67701; // errSecInvalidRecord
+
+    private const int Tries = 4;
+    private static readonly TimeSpan PauseBetweenTries = TimeSpan.FromMilliseconds(20);
+
+    // One change at a time in this process, also with several stores: see Save.
+    private static readonly Lock Changing = new();
 
     private const uint Utf8 = 0x08000100; // kCFStringEncodingUTF8
 
@@ -78,14 +85,10 @@ public sealed partial class KeychainSecretStore : ISecretStore
         try
         {
             data = CFDataCreateWithBytesNoCopy(0, Marshal.UnsafeAddrOfPinnedArrayElement(plain, 0), secret.Length, Constant.NoDeallocator);
-            int status = Update(name, data);
-            if (status == ItemNotFound)
+            int status;
+            lock (Changing)
             {
-                status = Add(name, data);
-                if (status == DuplicateItem)
-                {
-                    status = Update(name, data); // another process added it in between
-                }
+                status = Save(() => Update(name, data), () => Add(name, data), () => Thread.Sleep(PauseBetweenTries));
             }
 
             if (status != Success)
@@ -108,10 +111,44 @@ public sealed partial class KeychainSecretStore : ISecretStore
     {
         using var query = new Query();
         AddItem(query, name);
-        int status = SecItemDelete(query.Handle);
+        int status;
+        lock (Changing)
+        {
+            status = SecItemDelete(query.Handle);
+        }
+
         if (status is not (Success or ItemNotFound))
         {
             throw new IOException($"The secret could not be deleted (Keychain error {status}).");
+        }
+    }
+
+    /// <summary>Replaces the secret or adds it, and gives the last status.</summary>
+    /// <remarks>
+    /// In a keychain file macOS finds an entry and changes it in two steps. When another writer replaces the entry in between, the update
+    /// fails with <see cref="InvalidRecord"/>, or finds nothing and the add after it finds a duplicate. Inside this process
+    /// <see cref="Changing"/> prevents that. Another process can still do it, so those two cases start again from the update, a fixed number of
+    /// times; every other error is final. Whether this is enough between two processes that share a keychain file is not known: in a small trial
+    /// the second one's updates mostly failed with <see cref="DuplicateItem"/>, which is not tried again.
+    /// </remarks>
+    internal static int Save(Func<int> update, Func<int> add, Action pause)
+    {
+        for (int tried = 1; ; tried++)
+        {
+            int status = update();
+            bool collided = status == InvalidRecord;
+            if (status == ItemNotFound)
+            {
+                status = add();
+                collided = status == DuplicateItem;
+            }
+
+            if (!collided || tried == Tries)
+            {
+                return status;
+            }
+
+            pause();
         }
     }
 

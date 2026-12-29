@@ -27,8 +27,9 @@
     <MauiIcon Include="..\..\assets\brand\folio-app.svg" Link="folioapp.svg" />
     <!-- The pages, built for WebKit (ADR 0884): pnpm run build:webkit in src/Folio.Web. -->
     <BundleResource Include="..\Folio.Web\dist-webkit\**" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
-    <!-- Help > User Guide (ADR 0895). HelpDocuments looks for this name. -->
+    <!-- Help > User Guide and Getting Started (ADR 0895). HelpDocuments looks for these names. -->
     <BundleResource Include="..\..\docs\USER_GUIDE_MAC.md" LogicalName="docs/USER_GUIDE.md" />
+    <BundleResource Include="..\..\docs\GETTING_STARTED_MAC.md" LogicalName="docs/GETTING_STARTED.md" />
   </ItemGroup>
 
   <ItemGroup>

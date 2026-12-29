@@ -8,6 +8,8 @@ A **tab** is one open file. The **command palette** (Shift+Command+P) lists what
 
 **Help > User Guide** (Shift+Command+Slash, the keys of the question mark) opens this guide. It is a copy you can read but not change. If macOS opens the search box of the Help menu instead, choose User Guide below it.
 
+**Help > Getting Started** is a single page for a quick start.
+
 This guide names the shortcuts Folio comes with. You can change them in the settings. The menus show the keys as signs: ⌘ is Command, ⇧ is Shift, ⌥ is Option and ⌃ is Control.
 
 ## Open files

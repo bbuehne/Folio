@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Folio.App.Maui.WebHost;
+using Folio.Core.Paths;
 using Folio.ViewModels;
 using Folio.ViewModels.Activity;
 using Folio.ViewModels.Documents;
@@ -189,7 +190,7 @@ internal sealed partial class FolioWindowPage
         try
         {
             await row.ShowChangesCommand.ExecuteAsync(null).ConfigureAwait(true);
-            if (_shown is { IsDiffViewOpen: true } tab && tab.FilePath == row.FullPath) TakeKeyboard();
+            if (_shown is { IsDiffViewOpen: true } tab && PathIdentity.Equals(tab.FilePath, row.FullPath)) TakeKeyboard();
         }
         catch (Exception ex)
         {

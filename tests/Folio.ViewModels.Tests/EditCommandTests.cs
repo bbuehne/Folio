@@ -100,7 +100,7 @@ public sealed class EditCommandTests
         (TestApp t, DocumentTabViewModel tab, _) = await OpenAsync();
         using TestApp app = t;
         // Through the reader: opening the tab reads the attribute in the background, and only the newest read counts.
-        tab.AttributeReader = static _ => true;
+        tab.AttributeReader = static _ => FileProtection.ReadOnly;
         await tab.RefreshFileAttributesAsync();
         tab.NotePageEditState(State(canUndo: true));
         Assert.False(Enabled(t, CommandIds.EditCut));

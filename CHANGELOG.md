@@ -13,6 +13,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - The right-click menu, the find box and the hints of the raw text and the comparison have round corners and a clear edge again: a border, and a shadow outside high contrast. (folio-kgc.41)
 - The button that shows the outline has its icon in Windows high contrast. Before, the button was empty. (folio-744v)
 - After Dismiss in the What changed bar, the arrow keys go on scrolling the rendered page. (folio-u9nm)
+- When you make a file read-only, or writable again, in File Explorer and go back to Folio, its tab follows at once. Before, you had to switch tabs first. (folio-kgc.56)
 
 ## [0.13.7] - 2026-12-29
 

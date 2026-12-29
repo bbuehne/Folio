@@ -66,7 +66,7 @@ internal static class SaveBatch
 
         string? answer = await dialogs.PickChoiceAsync(new ChoiceRequest(
             "Read-only files cannot be saved",
-            $"{(SystemWords.IsMac ? "You do not have permission to write to these files" : "These files have the read-only attribute")}, so Folio did not write to them:\n{names}\n\nSave As writes a copy under a new name. {consequence}",
+            $"{(SystemWords.IsMac ? "These files are read-only or locked" : "These files have the read-only attribute")}, so Folio did not write to them:\n{names}\n\nSave As writes a copy under a new name. {consequence}",
             options)).ConfigureAwait(true);
 
         switch (answer)

@@ -66,7 +66,7 @@ public sealed partial class DocumentTabViewModel
     /// True when "Save with Encoding" can run: no I/O running and the file does not have the read-only attribute. A document
     /// whose bytes could not be read as text qualifies: converting it is the explicit way out of read-only (ADR 0016, 0220).
     /// </summary>
-    public bool CanChangeEncoding => IsText && !_fileReadOnly && !_isBusy;
+    public bool CanChangeEncoding => IsText && !IsReadOnlyFile && !_isBusy;
 
     /// <summary>True when "Reopen with Encoding" can run: the tab has a text file to re-decode and no I/O is running.</summary>
     public bool CanReopenWithEncoding => IsText && _filePath is not null && !_isBusy;

@@ -27,6 +27,13 @@ The attribute is about the file, can change at any time, and does not make the t
 - A tab with unsaved edits whose file becomes read-only locks the editor until the attribute is cleared; Save As keeps the text safe.
 - Tests copy to a temp dir before setting attributes.
 
+## Later
+
+- 2026-12-29 (folio-kgc.56): the file is also looked at again when its window comes to the front, so a change made in File Explorer or
+  Finder is noticed on return. Coming to the front never starts a second read of the same file beside one under way; one more follows it.
+- On a Mac "Locked" in Finder counts too (`FileProtection.Locked`). It is a file flag that neither the permissions nor .NET's
+  attributes show, so before this only the save failed. Folio reads the flag and never clears it.
+
 ## References
 
 - ADR 0016, 0031; Beads folio-72m.21

@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using Folio.Core.Documents;
 using Folio.Core.IO;
+using Folio.Core.Search;
 using Folio.Core.Tests.Documents;
 using Folio.Core.Text;
 using Folio.Core.Workspace;
@@ -197,6 +198,53 @@ public sealed class MacFileSystemTests
     }
 
     [Fact]
+    public void ALockedFile_IsSeenAsLocked_AlsoThroughALink_AndOnlyWhileItIs()
+    {
+        Assert.SkipUnless(MacFileSystem.IsSupported, MacOnly);
+        using var temp = new TempDirectory();
+        string path = temp.File("a.md");
+        string link = temp.File("link.md");
+        File.WriteAllText(path, "a\n");
+        File.CreateSymbolicLink(link, path);
+        Assert.Equal(FileProtection.None, FileProtections.Read(path));
+        Run("/usr/bin/chflags", "uchg", path); // "Locked" in Finder
+        try
+        {
+            Assert.Equal(FileProtection.Locked, FileProtections.Read(path));
+            Assert.Equal(FileProtection.Locked, FileProtections.Read(link));
+        }
+        finally
+        {
+            Run("/usr/bin/chflags", "nouchg", path);
+        }
+
+        Assert.Equal(FileProtection.None, FileProtections.Read(path));
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        Assert.Equal(FileProtection.ReadOnly, FileProtections.Read(path));
+        Assert.Throws<FileNotFoundException>(() => FileProtections.Read(temp.File("gone.md")));
+    }
+
+    [Fact]
+    public void ReplaceInFiles_LeavesALockedFileAlone()
+    {
+        Assert.SkipUnless(MacFileSystem.IsSupported, MacOnly);
+        using var temp = new TempDirectory();
+        string path = temp.File("a.md");
+        File.WriteAllText(path, "fox\n");
+        Run("/usr/bin/chflags", "uchg", path);
+        try
+        {
+            var query = new FindInFilesQuery { Root = temp.Path, Pattern = "fox" };
+            Assert.True(ReplacePlanner.TryCreate(query, "cat", new FindInFilesLimits(), out ReplacePlanner? planner, out _));
+            Assert.Equal(ReplaceFileStatus.ReadOnlyFile, planner!.PlanFile(path, "a.md", null, Ct).Status);
+        }
+        finally
+        {
+            Run("/usr/bin/chflags", "nouchg", path);
+        }
+    }
+
+    [Fact]
     public async Task Save_OfALockedFile_IsRefused_AndLeavesNothingBehind()
     {
         Assert.SkipUnless(MacFileSystem.IsSupported, MacOnly);
@@ -207,7 +255,8 @@ public sealed class MacFileSystemTests
         try
         {
             DocumentSaveException ex = await Assert.ThrowsAsync<DocumentSaveException>(() => WriteAsync(path, "b\n", new SaveGuard([Hash("a\n")], null)));
-            Assert.Equal(SaveFailureReason.AccessDenied, ex.Reason);
+            Assert.Equal(SaveFailureReason.TargetReadOnly, ex.Reason);
+            Assert.Contains("Clear Locked in Finder", ex.Message, StringComparison.Ordinal);
             Assert.ThrowsAny<UnauthorizedAccessException>(() => AtomicFile.WriteAllBytes(path, "b\n"u8, transientPause: _ => { }));
         }
         finally

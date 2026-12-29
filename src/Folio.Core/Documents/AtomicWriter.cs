@@ -59,10 +59,12 @@ internal static class AtomicWriter
                 throw new DocumentSaveException(SaveFailureReason.TargetExists, target, $"'{target}' already exists.");
             }
 
-            if (File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly))
+            if (FileProtections.Read(target) is not FileProtection.None and var protection)
             {
-                throw new DocumentSaveException(
-                    SaveFailureReason.TargetReadOnly, target, $"'{target}' is read-only. {(SystemWords.IsMac ? "Allow writing in Finder's Get Info" : "Clear the read-only attribute")} or use Save As.");
+                string advice = protection == FileProtection.Locked ? "is locked. Clear Locked in Finder's Get Info"
+                    : SystemWords.IsMac ? "is read-only. Allow writing in Finder's Get Info"
+                    : "is read-only. Clear the read-only attribute";
+                throw new DocumentSaveException(SaveFailureReason.TargetReadOnly, target, $"'{target}' {advice} or use Save As.");
             }
 
             method = FileLinks.GetLinkCount(target) > 1

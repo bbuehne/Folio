@@ -138,7 +138,7 @@ public sealed partial class WindowViewModel : ObservableObject
                 if (value is { FilePath: not null })
                 {
                     // The file's read-only attribute may have changed since the tab was last in front (ADR 0180).
-                    _ = value.RefreshFileAttributesAsync();
+                    value.NoteFileMayHaveChanged();
                 }
 
                 if (value?.FilePath is { } shown && _workspace is { } workspace)
@@ -707,9 +707,9 @@ public sealed partial class WindowViewModel : ObservableObject
         }
 
         // Read before the tab is shown, so a read-only file never appears editable first (ADR 0180).
-        if (await Task.Run(() => DocumentTabViewModel.ReadsAsReadOnly(fullPath)).ConfigureAwait(true) is true)
+        if (await Task.Run(() => DocumentTabViewModel.ReadProtection(fullPath)).ConfigureAwait(true) is { } protection)
         {
-            tab.SetFileReadOnly(true);
+            tab.SetFileProtection(protection);
         }
 
         if (_isClosed)

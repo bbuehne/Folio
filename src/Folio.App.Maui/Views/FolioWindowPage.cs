@@ -48,6 +48,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private EditorPages? _pages;
     private DocumentTabViewModel? _shown;
     private EarlyKeys? _between;
+    private EarlyKeys? _held; // for the shown tab, while its earlier page is still closing
     private DocumentTabViewModel? _revealed; // the tab last brought into view in the row of tabs
     private bool _textTakesKeyboard; // the shown tab's, once it is there
 
@@ -308,6 +309,18 @@ internal sealed partial class FolioWindowPage : ContentPage
     private void TookKeyboard()
     {
         if (HasMacKeyboard()) Used?.Invoke(this, EventArgs.Empty);
+        LeaveKeyboard();
+    }
+
+    /// <summary>The user went on to a view of the Mac's own. A page that is not there yet will not take the keyboard from it.</summary>
+    public void LeaveKeyboard()
+    {
+        if (_held is { } held)
+        {
+            _textTakesKeyboard = false;
+            held.Release();
+        }
+
         ActiveEditor?.LeaveKeyboard();
     }
 
@@ -361,6 +374,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     {
         if (_between is not null) return;
         _textTakesKeyboard = true;
+        _held?.Take();
         ActiveEditor?.TakeKeyboard();
     }
 
@@ -390,9 +404,12 @@ internal sealed partial class FolioWindowPage : ContentPage
             string text = keys.TakeText();
             keys.End();
             _between = null;
-            TabEditor? editor = ActiveEditor;
-            editor?.TakeKeyboard();
-            if (text.Length > 0 && editor?.Tab.FilePath is { } opened && PathIdentity.Equals(opened, path)) editor.TypeFirst(text);
+            TakeKeyboard();
+            if (text.Length > 0 && _shown?.FilePath is { } opened && PathIdentity.Equals(opened, path))
+            {
+                if (_held is { } held) held.Prepend(text);
+                else ActiveEditor?.TypeFirst(text);
+            }
         }
     }
 
@@ -421,6 +438,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private void Follow(DocumentTabViewModel? tab)
     {
         if (_shown is not null) _shown.ExternalChange.PropertyChanged -= OnNoticeChanged;
+        if (!ReferenceEquals(tab, _shown)) DropHeldKeys(); // they were meant for the tab the user left
         _shown = tab;
         if (tab is not null) tab.ExternalChange.PropertyChanged += OnNoticeChanged;
     }
@@ -449,8 +467,48 @@ internal sealed partial class FolioWindowPage : ContentPage
             return;
         }
 
-        TabEditor? editor = await _pages!.ShowAsync(tab, _editors, OnFailureChanged, () => ReferenceEquals(_shown, tab), () => _textTakesKeyboard).ConfigureAwait(true);
-        if (editor is not null) DrawFailure(editor);
+        Task<TabEditor?> showing = _pages!.ShowAsync(tab, _editors, OnFailureChanged, () => ReferenceEquals(_shown, tab), () => _textTakesKeyboard);
+        if (!showing.IsCompleted) HoldKeys();
+        TabEditor? editor = await showing.ConfigureAwait(true);
+        if (editor is null || !ReferenceEquals(_shown, tab)) return;
+        if (_held is { } held)
+        {
+            string text = held.TakeText();
+            DropHeldKeys();
+            if (text.Length > 0) editor.TypeFirst(text);
+        }
+
+        DrawFailure(editor);
+    }
+
+    /// <summary>
+    /// The tab has no page until its earlier one, here or in another window, has handed over its last edits: without this, what the user
+    /// types meanwhile would be lost (ADR 0905).
+    /// </summary>
+    private void HoldKeys()
+    {
+        if (_held is not null) return;
+        _held = new EarlyKeys();
+        PlaceHeldKeys();
+        if (_textTakesKeyboard && _between is null) _held.Take();
+    }
+
+    /// <summary>A new window shows its first tab before it has a view of the Mac's own. That tab may have come from another window.</summary>
+    private void PlaceHeldKeys()
+    {
+        if (Handler?.PlatformView is UIKit.UIView room) _held?.Begin(room);
+    }
+
+    protected override void OnHandlerChanged()
+    {
+        base.OnHandlerChanged();
+        PlaceHeldKeys();
+    }
+
+    private void DropHeldKeys()
+    {
+        _held?.End();
+        _held = null;
     }
 
     private void OnFailureChanged(TabEditor editor)

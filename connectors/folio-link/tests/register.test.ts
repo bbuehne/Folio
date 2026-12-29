@@ -447,7 +447,9 @@ test('on a Mac the program inside Folio.app is started, in the home folder', WIT
   const it = world($, on, { env: { HOME: '/Users/x' } })
   await it.start()
   expect(it.last().argv).toEqual(['/Applications/Folio.app/Contents/MacOS/Folio.App.Maui', 'bridge', '--no-start'])
-  expect(it.last().cwd).toBe('/Users/x')
+  // On Windows the test kit writes the folder as C:\Users\x. Elsewhere it must come back as it was given.
+  const cwd = LOCAL === '/Local' ? it.last().cwd : it.last().cwd?.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  expect(cwd).toBe('/Users/x')
 })
 
 test('no folio anywhere', { ...WITH, options: { folioPath: 'D:\\none\\folio.exe' } }, async ($, on) => {

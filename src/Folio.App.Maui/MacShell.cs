@@ -16,6 +16,7 @@ using Folio.Core.Search;
 using Folio.Core.Session;
 using Folio.Core.SessionBridge;
 using Folio.Core.Settings;
+using Folio.Core.TabColors;
 using Folio.Core.Watching;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
@@ -58,6 +59,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private FileChangeMonitor? _monitor;
     private FolderEntryWatcher? _servedFiles;
     private UserStyleStore? _userStyle;
+    private TabColorStore? _tabColors;
     private ReplaceUndoStore? _replaceUndo;
     private MacTextInputEditing? _textInputs;
     private MacLatex? _latex;
@@ -121,6 +123,9 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _replaceUndo = new ReplaceUndoStore(paths.ReplaceInFilesUndoDirectory) { KeptVersions = keptVersions };
         app.AttachReplaceUndoStore(_replaceUndo);
         app.TextInputEditing = _textInputs = new MacTextInputEditing();
+        _tabColors = new TabColorStore(paths, new TabColorStoreOptions { BackgroundFailure = ex => _log.LogWarning(ex, "Tab color rules background write failed") });
+        foreach (TabColorDiagnostic diagnostic in _tabColors.Diagnostics) _log.LogWarning("Tab colors: {Diagnostic}", diagnostic.Code);
+        app.AttachTabColors(_tabColors);
         app.AttachSettings(_settings, _settingsWindow);
         app.OffersCommand = MacMenus.Offered.Contains;
         app.DescribeSettingsWindow(windowsIntegrationApplies: false, AppInfo.VersionString, Path.Combine(paths.StylesDirectory, UserStyleStore.FileName));
@@ -135,9 +140,10 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         app.AttachComments(CommentStore.For(paths, loggerFactory: logging.LoggerFactory), logging.LoggerFactory.CreateLogger("Folio.Comments"));
 
         app.AttachWorkspaceServices(new MacWorkspaceShell(dialogs), new MacTrash());
-        _panels = new MacPanels(() => Windows.Front, logging.LoggerFactory.CreateLogger("Folio.Panels"));
+        _panels = new MacPanels(() => Windows.Front, Windows.WindowOf, logging.LoggerFactory.CreateLogger("Folio.Panels"));
         app.AttachQuickOpen(_panels);
         app.AttachCommandPalette(_panels);
+        app.AttachTabColorDialog(_panels);
         app.AttachHelp(new HelpViewer(new HelpDocuments(paths, NSBundle.MainBundle.ResourcePath!), async path => await app.OpenPathsAsync([path], newWindow: false).ConfigureAwait(true)));
 
         _latex = new MacLatex(paths, _dispatcher, logging.LoggerFactory);
@@ -312,6 +318,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _persistence?.Dispose(); // writes what PushNow handed over
         if (_recent?.Flush() == false) _log.LogWarning("The recent list could not be written at the end");
         _app?.Dispose();
+        _tabColors?.Dispose(); // writes the last change; the app listens to it until it is gone
         _textInputs?.Dispose();
         _replaceUndo?.Dispose(); // the originals of the last Replace in Files, for Undo until now
         Bounded(() => _latex?.EndAsync() ?? Task.CompletedTask, 5, "LaTeX"); // ends a running compile and a download

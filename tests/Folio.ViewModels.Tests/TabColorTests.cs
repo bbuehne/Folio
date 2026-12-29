@@ -177,6 +177,7 @@ public sealed class TabColorTests
         Assert.Equal("None", d.SelectedSwatch.Name);
         Assert.Contains("repository root", d.SelectedSegment.AccessibleName, StringComparison.Ordinal);
         Assert.Contains($"level {d.AnchorIndex + 1} of {d.Segments.Count}", d.SelectedSegment.AccessibleName, StringComparison.Ordinal);
+        Assert.StartsWith(d.Segments[0].Label == "/" ? "Folder /, level 1" : "Drive ", d.Segments[0].AccessibleName, StringComparison.Ordinal);
 
         d.Expand();
         Assert.False(d.CanExpand);

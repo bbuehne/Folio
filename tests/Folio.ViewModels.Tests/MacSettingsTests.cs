@@ -89,13 +89,13 @@ public sealed class MacSettingsTests : IDisposable
     [Fact]
     public async Task Resetting_a_page_leaves_settings_the_window_does_not_show()
     {
-        _settings.Store.Update(s => s with { Theme = ThemeMode.Dark, Display = s.Display with { ColorTabsByRepository = !s.Display.ColorTabsByRepository } });
-        bool colored = _settings.Store.Current.Display.ColorTabsByRepository;
+        _settings.Store.Update(s => s with { Theme = ThemeMode.Dark, Display = s.Display with { FollowWindowsTextSize = !s.Display.FollowWindowsTextSize } });
+        bool follows = _settings.Store.Current.Display.FollowWindowsTextSize;
         SettingsViewModel vm = Open();
         _t.Dialogs.ConfirmAnswers.Enqueue(true);
         await vm.ResetPageCommand.ExecuteAsync(null);
         Assert.Equal(ThemeMode.System, _settings.Store.Current.Theme);
-        Assert.Equal(colored, _settings.Store.Current.Display.ColorTabsByRepository);
+        Assert.Equal(follows, _settings.Store.Current.Display.FollowWindowsTextSize);
     }
 
     [Fact]

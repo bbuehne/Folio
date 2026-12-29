@@ -129,7 +129,7 @@ public sealed partial class TabColorSegmentViewModel : ObservableObject
     {
         get
         {
-            string kind = IsFile ? "File" : Level == 1 ? "Drive" : "Folder";
+            string kind = IsFile ? "File" : Level == 1 && Label != "/" ? "Drive" : "Folder"; // "/" is where every path of a Mac starts
             var parts = new List<string> { $"{kind} {Label}", $"level {Level} of {LevelCount}" };
             if (IsRepositoryRoot)
             {

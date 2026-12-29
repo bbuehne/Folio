@@ -375,6 +375,7 @@ Status meanings:
 | [0903](0903-inbox-panel-on-the-mac.md) | The Inbox panel on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0905](0905-keys-while-a-page-closes-on-the-mac.md) | Keys typed while a tab's earlier page closes (Mac) | Accepted | 2026-12-28 |
 | [0906](0906-git-status-on-the-mac.md) | Git status and changes since the last commit on the Mac | Accepted (revisit) | 2026-12-29 |
+| [0907](0907-tab-colors-on-the-mac.md) | Tab colors on the Mac: a stripe below the tab, one panel with every color by name | Accepted | 2026-12-29 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

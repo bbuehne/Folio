@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.13.7] - 2026-12-29
+
 ### Fixed
 - When a LaTeX document is compiled again while you read its PDF, the keyboard stays in the PDF, so Page Down goes on working. The first PDF gets the keyboard too when you open the document in the rendered view. Before, you had to click into the PDF each time. (folio-kgc.34)
 - When Folio is ended by force, for example from Task Manager, while it compiles a LaTeX document, the compile now ends too. (folio-swex)
@@ -441,6 +443,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.13.7]: https://github.com/bbuehne/Folio/releases/tag/v0.13.7
 [0.13.6]: https://github.com/bbuehne/Folio/releases/tag/v0.13.6
 [0.13.5]: https://github.com/bbuehne/Folio/releases/tag/v0.13.5
 [0.13.4]: https://github.com/bbuehne/Folio/releases/tag/v0.13.4

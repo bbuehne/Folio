@@ -1,3 +1,4 @@
+import './editor/monacoSizes.css';
 import './editor/editor.css';
 import './editor/diff.css';
 import './history/history.css';

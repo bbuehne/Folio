@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- The right-click menu, the find box and the hints of the raw text and the comparison have round corners and a clear edge again: a border, and a shadow outside high contrast. (folio-kgc.41)
+
 ## [0.13.7] - 2026-12-29
 
 ### Fixed

@@ -220,9 +220,16 @@ test.describe('editor page with a host', () => {
     await page.keyboard.press(EDITOR_REPLACE);
     const find = page.locator('.find-widget textarea[aria-label="Find"]');
     await expect(find).toBeFocused();
-    await page.locator('.find-widget [aria-label^="Use Regular Expression"]').click();
+    // The box slides in after it has the keyboard. A click while it moves can press one thing and let go over another.
+    const box = page.locator('.find-widget.visible');
+    await expect(box).toBeVisible();
+    await box.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+    const regex = page.locator('.find-widget [aria-label^="Use Regular Expression"]');
+    await regex.click();
+    await expect(regex).toBeChecked();
     await find.fill('(\\w+) (\\d+)');
     await page.locator('.find-widget textarea[aria-label="Replace"]').fill('$2:$1');
+    await expect(find).toHaveValue('(\\w+) (\\d+)');
     await expect(page.locator('.find-widget .matchesCount')).toHaveText('1 of 2');
     await page.locator('.find-widget [aria-label^="Replace All"]').click();
     const text = await request(page, 'doc.getText', { docId: 'd1' });

@@ -4,6 +4,7 @@ using System.Windows.Input;
 using Folio.App.Maui.WebHost;
 using Folio.Core.Changes;
 using Folio.Core.Paths;
+using Folio.Core.TabColors;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Documents;
@@ -11,6 +12,7 @@ using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.History;
 using Folio.ViewModels.Workspace;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace Folio.App.Maui.Views;
 
@@ -20,9 +22,11 @@ namespace Folio.App.Maui.Views;
 /// </summary>
 internal sealed partial class FolioWindowPage : ContentPage
 {
+    private const double StripeHeight = 4;
+
     private static readonly IValueConverter Exists = new PresentConverter();
 
-    private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6) };
+    private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6, 8, 2) };
     private readonly ScrollView _tabRow;
     private readonly HorizontalStackLayout _modes = new() { Spacing = 4, Padding = new Thickness(8, 6), HorizontalOptions = LayoutOptions.End };
     private readonly Grid _bar = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
@@ -39,6 +43,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private readonly ColumnDefinition _problemsColumn = new(0);
     private readonly ColumnDefinition _inboxColumn = new(0);
     private readonly Grid _root;
+    private readonly TabMenu _tabMenu;
     private readonly Grid _frame; // the question of a session, and below it everything else
     private FolderTree? _tree;
     private SearchPanel? _search;
@@ -56,6 +61,8 @@ internal sealed partial class FolioWindowPage : ContentPage
     {
         _tabRow = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _tabs };
         _tabRow.SizeChanged += (_, _) => RevealActiveTab();
+        _tabMenu = new TabMenu(TabAt, ShowTabColor);
+        _tabs.HandlerChanged += (_, _) => (_tabs.Handler?.PlatformView as UIKit.UIView)?.AddInteraction(new UIKit.UIContextMenuInteraction(_tabMenu));
         _bar.Add(_tabRow, 0);
         _bar.Add(_modes, 1);
         _root = new Grid
@@ -190,7 +197,7 @@ internal sealed partial class FolioWindowPage : ContentPage
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is null or nameof(DocumentTabViewModel.Title) or nameof(DocumentTabViewModel.IsDirty)) DrawTabs();
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.Title) or nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ColorResolution)) DrawTabs();
         if (!ReferenceEquals(sender, _shown)) return;
         if (e.PropertyName is nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.LatexStatusDisplay)) DrawStatus(); // with every move of the caret
         else DrawDocumentState();
@@ -210,11 +217,22 @@ internal sealed partial class FolioWindowPage : ContentPage
             bool active = ReferenceEquals(tab, window.ActiveTab);
             string name = tab.IsDirty ? tab.Title + " (edited)" : tab.Title;
             Button open = MakeButton(name, () => GoTo(tab), active);
-            SemanticProperties.SetDescription(open, active ? name + ", selected tab" : name + ", tab");
-            ToolTipProperties.SetText(open, tab.TabToolTip);
+            SemanticProperties.SetDescription(open, (active ? name + ", selected tab" : name + ", tab") + (tab.EffectiveColor is { } said ? ", color " + TabColorPalette.Get(said).Name : string.Empty));
+            ToolTipProperties.SetText(open, tab.TabHoverText);
             Button close = MakeButton("✕", () => _ = window.CloseTabAsync(tab), active);
             SemanticProperties.SetDescription(close, "Close " + tab.Title);
-            _tabs.Add(new HorizontalStackLayout { Children = { open, close } });
+            // The stripe is below the tab, on the window's own ground, where every color of the palette can be seen. Its place is kept free
+            // on a tab without one: the text must not move when a tab gets a color.
+            var shown = new Grid { RowDefinitions = [new(GridLength.Auto), new(StripeHeight)], RowSpacing = 2 };
+            shown.Add(new HorizontalStackLayout { Children = { open, close } }, 0, 0);
+            if (tab.EffectiveColor is { } color)
+            {
+                var stripe = new Border { StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = StripeHeight / 2 }, InputTransparent = true };
+                TabColorPaint.Fill(stripe, color);
+                shown.Add(stripe, 0, 1);
+            }
+
+            _tabs.Add(shown);
         }
 
         // Not with every "(edited)": the user may have scrolled the row to look for another tab.
@@ -231,6 +249,21 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (index < 0 || index >= _tabs.Count || _root.Handler?.PlatformView is not UIKit.UIView root) return;
         root.LayoutIfNeeded(); // the tabs were just drawn: without this they have no place yet
         _ = _tabRow.ScrollToAsync((Element)_tabs[index], ScrollToPosition.MakeVisible, animated: false);
+    }
+
+    /// <summary>The tab whose place in the row holds the point.</summary>
+    private DocumentTabViewModel? TabAt(CoreGraphics.CGPoint point)
+    {
+        if (_window is not { } window) return null;
+        int index = _tabs.ToList().FindIndex(t => (t.Handler?.PlatformView as UIKit.UIView)?.Frame.Contains(point) == true);
+        return index >= 0 && index < window.Tabs.Count ? window.Tabs[index] : null;
+    }
+
+    /// <summary>A right click does not bring its window to the front, but the panel needs the keyboard.</summary>
+    private void ShowTabColor(DocumentTabViewModel tab)
+    {
+        if (_window is { } window && !HasMacKeyboard()) MacShell.Current?.Windows.ActivateWindow(window);
+        tab.ShowColorDialog();
     }
 
     /// <summary>A click on the tab that Follow Changes brought to the front selects nothing new, but the user wants to be in it.</summary>

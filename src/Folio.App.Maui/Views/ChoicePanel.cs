@@ -7,22 +7,18 @@ using UIKit;
 namespace Folio.App.Maui.Views;
 
 /// <summary>
-/// A box to type in, and the lines that fit: Go to File and the command palette. It lies over the whole window, so a click beside the panel
-/// comes here and closes it. What is listed and chosen is the matter of the view model behind it. Main thread.
+/// A box to type in, and the lines that fit: Go to File and the command palette. What is listed and chosen is the matter of the view model
+/// behind it. Main thread.
 /// </summary>
-internal abstract class ChoicePanel : UIView
+internal abstract class ChoicePanel : OverlayPanel
 {
-    private const string KeyAction = "folioChoiceKey:";
     private const int PageRows = 8;
 
     private readonly ILogger _log;
-    private readonly UIView _edge = new() { BackgroundColor = UIColor.Separator };
-    private readonly UIView _box = new() { BackgroundColor = UIColor.SystemBackground };
     private readonly UITextField _query = new() { Font = UIFont.SystemFontOfSize(17)!, BorderStyle = UITextBorderStyle.RoundedRect };
     private readonly UITableView _lines = new(CGRect.Empty, UITableViewStyle.Plain);
     private readonly UILabel _status = new() { Font = UIFont.SystemFontOfSize(13)!, TextColor = UIColor.SecondaryLabel, Lines = 2 };
     private readonly UIButton? _button;
-    private bool _closed;
 
     /// <param name="id">The panel's name for automation.</param>
     /// <param name="prompt">What the box is for.</param>
@@ -31,20 +27,9 @@ internal abstract class ChoicePanel : UIView
     /// <param name="button">The title of a button at the foot, or null for none; <see cref="ButtonPressed"/> answers it.</param>
     /// <param name="log">For what goes wrong.</param>
     protected ChoicePanel(string id, string prompt, string hint, string listed, string? button, ILogger log)
-        : base(CGRect.Empty)
+        : base(id)
     {
         _log = log;
-        AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
-        AccessibilityViewIsModal = true;
-        AccessibilityIdentifier = id;
-
-        _box.Layer.CornerRadius = 10;
-        // A shadow cannot be seen in the dark theme; the edge can, and its color follows the theme.
-        _edge.Layer.CornerRadius = 11;
-        _edge.Layer.ShadowOpacity = 0.3f;
-        _edge.Layer.ShadowRadius = 20;
-        _edge.Layer.ShadowOffset = new CGSize(0, 6);
-
         _query.Placeholder = prompt;
         _query.AccessibilityLabel = prompt;
         _query.AccessibilityHint = hint;
@@ -68,20 +53,15 @@ internal abstract class ChoicePanel : UIView
         _lines.SeparatorStyle = UITableViewCellSeparatorStyle.None;
         _lines.AddGestureRecognizer(new UITapGestureRecognizer(OnDoubleClick) { NumberOfTapsRequired = 2, CancelsTouchesInView = false, ShouldRecognizeSimultaneously = (_, _) => true });
 
-        _box.AddSubviews(_query, _lines, _status);
+        Box.AddSubviews(_query, _lines, _status);
         if (button is not null)
         {
             _button = new UIButton(UIButtonType.System);
             _button.SetTitle(button, UIControlState.Normal);
             _button.TouchUpInside += (_, _) => ButtonPressed();
-            _box.AddSubview(_button);
+            Box.AddSubview(_button);
         }
-
-        AddSubviews(_edge, _box);
     }
-
-    /// <summary>The panel is gone. Raised once.</summary>
-    public event Action? Closed;
 
     public override UIKeyCommand[] KeyCommands =>
         [KeyOf(UIKeyCommand.UpArrow), KeyOf(UIKeyCommand.DownArrow), KeyOf(UIKeyCommand.PageUp), KeyOf(UIKeyCommand.PageDown), KeyOf(UIKeyCommand.Escape)];
@@ -100,10 +80,8 @@ internal abstract class ChoicePanel : UIView
     /// <summary>The line under the list.</summary>
     protected abstract string Status { get; }
 
-    public void ShowIn(UIView room)
+    protected override void Appear()
     {
-        Frame = room.Bounds;
-        room.AddSubview(this);
         _lines.Source = new Lines(this);
         LayoutIfNeeded();
         ShowLines();
@@ -112,41 +90,14 @@ internal abstract class ChoicePanel : UIView
         _query.BecomeFirstResponder();
     }
 
-    public void Close()
-    {
-        if (_closed) return;
-        _closed = true;
-        Leave();
-        _query.ResignFirstResponder();
-        RemoveFromSuperview();
-        Closed?.Invoke();
-    }
-
-    /// <summary>The window went away with the panel in it.</summary>
-    public override void MovedToWindow()
-    {
-        base.MovedToWindow();
-        if (Window is null) Close();
-    }
-
-    public override void TouchesBegan(NSSet touches, UIEvent? evt)
-    {
-        if (touches.AnyObject is UITouch touch && !_box.Frame.Contains(touch.LocationInView(this))) Close();
-    }
-
-    public override bool AccessibilityPerformEscape()
-    {
-        Close();
-        return true;
-    }
+    protected override void GiveUpKeyboard() => _query.ResignFirstResponder();
 
     public override void LayoutSubviews()
     {
         base.LayoutSubviews();
         const int Edge = 12;
         nfloat width = NMath.Min(640, Bounds.Width - 40), height = NMath.Min(440, Bounds.Height - 80);
-        _box.Frame = new CGRect((Bounds.Width - width) / 2, NMath.Min(60, (Bounds.Height - height) / 2), width, height);
-        _edge.Frame = _box.Frame.Inset(-1, -1);
+        PlaceBox(new CGRect((Bounds.Width - width) / 2, NMath.Min(60, (Bounds.Height - height) / 2), width, height));
         _query.Frame = new CGRect(Edge, Edge, width - (2 * Edge), 36);
         nfloat button = _button is null ? 0 : 130;
         const int Foot = 40;
@@ -155,12 +106,9 @@ internal abstract class ChoicePanel : UIView
         if (_button is not null) _button.Frame = new CGRect(width - Edge - button, height - Foot, button, Foot);
     }
 
-    [Export(KeyAction)]
-    public void OnKey(UIKeyCommand key)
+    protected override void Press(string input)
     {
-        string? input = key.Input?.ToString();
-        if (input == UIKeyCommand.Escape) Close();
-        else if (input == UIKeyCommand.UpArrow) MoveAndSay(-1);
+        if (input == UIKeyCommand.UpArrow) MoveAndSay(-1);
         else if (input == UIKeyCommand.DownArrow) MoveAndSay(1);
         else if (input == UIKeyCommand.PageUp) MoveAndSay(-PageRows);
         else if (input == UIKeyCommand.PageDown) MoveAndSay(PageRows);
@@ -176,9 +124,6 @@ internal abstract class ChoicePanel : UIView
     protected abstract void Choose();
 
     protected abstract UITableViewCell CellFor(NSIndexPath path);
-
-    /// <summary>The panel closes: lets go of the view model.</summary>
-    protected abstract void Leave();
 
     protected virtual void ButtonPressed()
     {
@@ -203,12 +148,6 @@ internal abstract class ChoicePanel : UIView
         }
     }
 
-    protected static void Say(string text)
-    {
-        // The keyboard stays in the box, so VoiceOver would not say what happens in the list.
-        if (UIAccessibility.IsVoiceOverRunning) UIAccessibility.PostNotification(UIAccessibilityPostNotification.Announcement, new NSString(text));
-    }
-
     protected async void Run(Func<Task> action, string failure)
     {
         try
@@ -227,13 +166,6 @@ internal abstract class ChoicePanel : UIView
         if (row < 0 || row >= Count) return;
         Chosen = row;
         Choose();
-    }
-
-    private static UIKeyCommand KeyOf(NSString input)
-    {
-        UIKeyCommand key = UIKeyCommand.Create(input, 0, new Selector(KeyAction));
-        key.WantsPriorityOverSystemBehavior = true;
-        return key;
     }
 
     private void MoveAndSay(int rows)

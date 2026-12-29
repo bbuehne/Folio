@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio on a Mac.
 
-Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Activity and Follow](#activity-and-follow) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Questions from Claude sessions](#questions-from-claude-sessions) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+Contents: [Open files](#open-files) · [Views](#views) · [Tab colours](#tab-colours) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Activity and Follow](#activity-and-follow) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Questions from Claude sessions](#questions-from-claude-sessions) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
 
 A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
 
@@ -61,6 +61,20 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 **Markdown editing.** In the text, Command+B makes bold, Command+I italic, and Command+K a link. **Edit > Format Markdown Table** tidies the table you are in.
 
 **The line at the bottom** says where the cursor is, how many words the document has, its encoding, its line endings and how Folio watches the file. **File > Reopen with Encoding**, **File > Save with Encoding**, **Edit > Convert Line Endings to LF** and **Edit > Convert Line Endings to CRLF** change these. Folio never changes them unless you ask.
+
+## Tab colours
+
+A colour under a tab shows at a glance what belongs together.
+
+**Tab > Tab Color**, or a right click on a tab, opens a panel. Choose what gets the colour: a folder, for every file in it, or only this file. Then choose the colour and press Return. **None** takes the colour away.
+
+A colour set closer to the file wins over one further up: a file can have its own colour in a folder that has another. Folio remembers the colours. They are kept in Folio's own folder, not in yours.
+
+With the keyboard, Up and Down choose the place, and Left and Right the colour. Escape closes the panel.
+
+**Color tabs by repository automatically**, on the Appearance page of the settings, gives the files of each Git project a colour of their own. These colours are given out anew with every start. A colour you set wins.
+
+Hold the pointer over a tab to read the name of its colour and where it comes from.
 
 ## LaTeX
 
@@ -249,7 +263,7 @@ A session gets only what you choose or type, and only for its own items. It does
 
 | Page | What is on it |
 |---|---|
-| **Appearance** | Light, dark or as the Mac is set. The size of documents. |
+| **Appearance** | Light, dark or as the Mac is set. The size of documents. Colours for the tabs of each Git project. |
 | **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, deleting all comments, folders that Find in Files and Go to File leave out, and the limit for large files. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Your own stylesheet for rendered Markdown and CSV. |

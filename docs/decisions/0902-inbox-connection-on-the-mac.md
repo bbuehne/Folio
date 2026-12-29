@@ -78,7 +78,8 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
 - **With only the Finder there** (a trial on macOS 27.2.1 that hides the other programs): without the rule Folio became active in every run; with it the Finder stayed in front, and Folio had
   its Dock icon and its window. Chosen afterwards, it came to the front with its menu bar. Opened during the start, with and without a file, it came to the front and stayed there; the tenth of
   a second of the known limit was stretched to two seconds for the trial.
-- **Not tried:** the same with an open Finder window, and while a file on the desktop is being renamed; a question that arrives in the tenth of a second in between (read in the code only).
+- **With a Finder window in front and a file being renamed in it** (2026-12-29): Folio, started for a session, stayed behind, and the rest of the name typed meanwhile went into the same box.
+- **Not tried:** the same while a file on the desktop itself is being renamed; a question that arrives in the tenth of a second in between (read in the code only).
 - **By hand:** a start by the bridge with a session of 11 unsaved texts to restore, once by one session and once by two at the same moment: one Folio ran, and all 11 were there afterwards, each once.
 - **Not tried:** refusing another macOS user (needs a second account); a real Claude session with `folio-link` (it comes with the panel, which has the question to answer); an app that is
   signed and downloaded.

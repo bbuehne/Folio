@@ -32,6 +32,9 @@ internal sealed class MacWindowManager(Application application, IUiDispatcher di
     public FolioWindow? Front =>
         _app?.MostRecentWindow is { } recent && _windows.TryGetValue(recent, out FolioWindow? window) ? window : _windows.Values.FirstOrDefault();
 
+    /// <summary>The window that has the tab.</summary>
+    public FolioWindow? WindowOf(DocumentTabViewModel tab) => _windows.FirstOrDefault(w => w.Key.Tabs.Contains(tab)).Value;
+
     public void Attach(AppViewModel app) => _app = app;
 
     public void BeginEnd() => _ending = true;

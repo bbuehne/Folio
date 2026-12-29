@@ -228,6 +228,7 @@ internal sealed class SettingsPage : ContentPage
     {
         "theme" => (Choice(row, _model.ThemeChoices, () => _model.Theme, v => _model.Theme = v), null),
         "editor.zoom" => Number(row, () => _model.ZoomPercentText, v => _model.ZoomPercentText = v, () => _model.ZoomPercentError, null, (text, up) => NumberSteps.NextZoom(text, up)),
+        "display.colorTabsByRepository" => (Toggle(row, () => _model.ColorTabsByRepository, v => _model.ColorTabsByRepository = v), null),
         "watchMode.default" => (Choice(row, _model.WatchModeChoices, () => _model.WatchModeDefault, v => _model.WatchModeDefault = v), null),
         "editor.changeMarks" => (Choice(row, _model.ChangeMarksChoices, () => _model.ChangeMarks, v => _model.ChangeMarks = v), Text(_model.ChangeMarksExplanation, 14)),
         "autosave.enabled" => (Toggle(row, () => _model.AutosaveEnabled, v => _model.AutosaveEnabled = v), null),

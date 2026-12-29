@@ -76,6 +76,7 @@ internal static class MacMenus
     [
         [CommandIds.TabNext, CommandIds.TabPrevious],
         [CommandIds.TabMoveLeft, CommandIds.TabMoveRight, CommandIds.TabMoveToNewWindow],
+        [CommandIds.TabColor],
         [CommandIds.WindowMergeAll],
     ];
 

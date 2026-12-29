@@ -16,6 +16,7 @@ public static partial class SettingsCatalog
     {
         ["theme"] = "System follows the appearance of the Mac.",
         ["editor.zoom"] = null,
+        ["display.colorTabsByRepository"] = null,
         ["watchMode.default"] = null,
         ["editor.changeMarks"] = "How long Folio marks what another program changed. Next Change and Previous Change in the Changes menu step through the marks.",
         ["autosave.enabled"] = null,

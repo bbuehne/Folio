@@ -50,9 +50,9 @@ const NO_SHADOW = /^(none|rgba\(0, 0, 0, 0\) 0px 0px 0px 0px)$/;
 /** VS Code's border color of the menu, and Monaco's contrast border in high contrast. */
 const BORDER: Record<ThemeMode, string> = { light: 'rgb(206, 206, 206)', dark: 'rgb(69, 69, 69)', highContrast: 'rgb(111, 195, 223)', highContrastLight: 'rgb(15, 74, 133)' };
 
-function expectEdge(found: Edge, mode: ThemeMode): void {
+function expectEdge(found: Edge, mode: ThemeMode, borderColor = BORDER[mode]): void {
   expect.soft(found.border, mode).toBe('1px solid');
-  expect.soft(found.borderColor, mode).toBe(BORDER[mode]);
+  expect.soft(found.borderColor, mode).toBe(borderColor);
   expect.soft(found.radius, mode).toBe('8px');
   if (mode.startsWith('highContrast')) expect.soft(found.shadow, mode).toMatch(NO_SHADOW);
   else expect.soft(found.shadow, mode).toBe(SHADOW);
@@ -90,12 +90,24 @@ test('the find box has an edge in every theme', async ({ page }) => {
   }
 });
 
+/** The system's text color where the engine puts the system's colors in place of the page's (Edge), undefined where it does not (WebKit). */
+async function forcedText(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('p'));
+    probe.style.color = 'rgb(1, 2, 3)';
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color === 'rgb(1, 2, 3)' ? undefined : color;
+  });
+}
+
 for (const mode of ['highContrast', 'highContrastLight'] as const) {
   test(`the right-click menu keeps its edge with a contrast theme of the system, ${mode}`, async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active', colorScheme: mode === 'highContrast' ? 'dark' : 'light' });
     await open(page);
     await setTheme(page, mode);
-    expectEdge(await menuEdge(page, '#folio-editor'), mode);
+    const text = await forcedText(page);
+    expectEdge(await menuEdge(page, '#folio-editor'), mode, text);
   });
 }
 

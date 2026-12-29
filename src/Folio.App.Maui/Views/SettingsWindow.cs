@@ -22,16 +22,18 @@ internal sealed class SettingsWindow : Window
     private bool _looking;
     private bool _ended;
 
-    public SettingsWindow(SettingsViewModel model, ILogger log)
+    public SettingsWindow(SettingsViewModel model, MacNotifications notifications, ILogger log)
     {
         _log = log;
         Model = model;
-        _page = new SettingsPage(model);
+        _page = new SettingsPage(model, notifications);
         Title = "Settings";
         MinimumWidth = 720;
         MinimumHeight = 420;
         Page = _page;
         Activated += (_, _) => _ = TakeNativeWindowAsync();
+        BecameKey += (_, _) => notifications.Refresh(); // back from the settings of macOS, perhaps
+        notifications.Refresh();
     }
 
     public SettingsViewModel Model { get; }

@@ -1,15 +1,17 @@
+using System.ComponentModel;
 using Folio.App.Maui.WebHost;
 using Folio.ViewModels;
 using Folio.ViewModels.Activity;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Layout;
+using Folio.ViewModels.Notifications;
 using Microsoft.Extensions.Logging;
 using UIKit;
 
 namespace Folio.App.Maui.Views;
 
 /// <summary>
-/// The Comments, Activity and Problems panels of the window (ADR 0899, 0900, 0901), and how wide the panels beside the document are: <see cref="SidePanelLayoutPlanner"/>
+/// The Comments, Activity, Problems and Inbox panels of the window (ADR 0899, 0900, 0901, 0903), and how wide the panels beside the document are: <see cref="SidePanelLayoutPlanner"/>
 /// decides, as on Windows (ADR 0859).
 /// </summary>
 internal sealed partial class FolioWindowPage
@@ -21,11 +23,15 @@ internal sealed partial class FolioWindowPage
     private const double CommentsWidth = 320;
     private const double ActivityWidth = 320;
     private const double ProblemsWidth = 340;
+    private const double InboxWidth = 340;
 
     private readonly SidePanelOpenOrder _panelOrder = new();
     private CommentsPanel? _comments;
     private ActivityPanel? _activity;
     private ProblemsPanel? _problems;
+    private InboxPanel? _inbox;
+    private SessionQuestionBar? _question;
+    private AppViewModel? _app;
     private bool _tabSwitched;
     private bool _fitting;
 
@@ -83,6 +89,81 @@ internal sealed partial class FolioWindowPage
         _root.Remove(activity);
         activity.Dispose();
         _activity = null;
+    }
+
+    private void DrawInbox()
+    {
+        bool shown = _window is { IsInboxPanelOpen: true } && _app is { Inbox: not null };
+        if (shown == _inbox is not null) return;
+        if (shown)
+        {
+            _inbox = new InboxPanel(_app!, () => _window!.IsInboxPanelOpen = false, TookKeyboard, TakeKeyboard, NoteReader, _pages!.Dispatcher);
+            _root.Add(_inbox, 6, 0);
+            _root.SetRowSpan(_inbox, 4);
+        }
+        else
+        {
+            bool hadKeyboard = _inbox!.HasKeyboard;
+            EndInbox();
+            if (hadKeyboard) TakeKeyboard();
+        }
+
+        FitPanes();
+    }
+
+    private void EndInbox()
+    {
+        if (_inbox is not { } inbox) return;
+        _root.Remove(inbox);
+        inbox.Dispose();
+        _inbox = null;
+    }
+
+    private void OnInboxFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _inbox?.TakeKeyboard());
+
+    /// <summary>After a click on a notification.</summary>
+    private void OnInboxItemFocusRequested(object? sender, InboxItemFocusRequestedEventArgs e) => _pages!.Dispatcher.Post(() => _inbox?.TakeKeyboard(e.Item));
+
+    /// <summary>What the app says to every window: how many items wait, and which session asks to connect.</summary>
+    private void FollowApp(AppViewModel? app)
+    {
+        if (_app is { } old)
+        {
+            old.PropertyChanged -= OnAppChanged;
+            if (old.InboxNotifications is { } before) before.PropertyChanged -= OnInboxCountChanged;
+        }
+
+        if (_question is { } bar)
+        {
+            _frame.Remove(bar);
+            bar.Dispose();
+            _question = null;
+        }
+
+        _app = app;
+        if (app is null) return;
+        app.PropertyChanged += OnAppChanged;
+        if (app.InboxNotifications is { } now) now.PropertyChanged += OnInboxCountChanged;
+        if (app.SessionPermission is not { } prompt) return;
+        _question = new SessionQuestionBar(prompt);
+        _frame.Add(_question, 0, 0);
+        PlaceQuestion();
+    }
+
+    private void OnAppChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AppViewModel.MostRecentWindow)) PlaceQuestion();
+    }
+
+    private void OnInboxCountChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InboxNotifications.Count)) DrawStatus();
+    }
+
+    /// <summary>Only the window used last asks.</summary>
+    private void PlaceQuestion()
+    {
+        if (_question is not null) _question.IsHere = ReferenceEquals(_app?.MostRecentWindow, _window);
     }
 
     private void OnActivityFocusRequested(object? sender, EventArgs e) => _pages!.Dispatcher.Post(() => _activity?.TakeKeyboard());
@@ -178,6 +259,7 @@ internal sealed partial class FolioWindowPage
             if (_comments is not null) open.Add(SidePanelKind.Comments);
             if (_activity is not null) open.Add(SidePanelKind.Activity);
             if (_problems is not null) open.Add(SidePanelKind.Problems);
+            if (_inbox is not null) open.Add(SidePanelKind.Inbox);
             IReadOnlyList<SidePanelKind> order = _panelOrder.Update(open, _tabSwitched ? SidePanelKind.History : null);
             _tabSwitched = false;
 
@@ -197,12 +279,14 @@ internal sealed partial class FolioWindowPage
             _commentsColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Comments);
             _activityColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Activity);
             _problemsColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Problems);
+            _inboxColumn.Width = plan.Widths.GetValueOrDefault(SidePanelKind.Inbox);
             foreach (SidePanelKind kind in plan.Close)
             {
                 if (kind == SidePanelKind.History) _historyModel?.Close();
                 else if (kind == SidePanelKind.Comments) window.IsCommentsPanelOpen = false;
                 else if (kind == SidePanelKind.Activity) window.IsActivityPanelOpen = false;
-                else window.IsProblemsPanelOpen = false;
+                else if (kind == SidePanelKind.Problems) window.IsProblemsPanelOpen = false;
+                else window.IsInboxPanelOpen = false;
             }
         }
         finally
@@ -216,6 +300,7 @@ internal sealed partial class FolioWindowPage
         SidePanelKind.History => new(kind, HistoryWidth, SidePanelLayoutPlanner.PanelMinWidth, _history!.HasKeyboard),
         SidePanelKind.Comments => new(kind, CommentsWidth, SidePanelLayoutPlanner.PanelMinWidth, _comments!.HasKeyboard),
         SidePanelKind.Activity => new(kind, ActivityWidth, SidePanelLayoutPlanner.PanelMinWidth, _activity!.HasKeyboard),
-        _ => new(kind, ProblemsWidth, SidePanelLayoutPlanner.PanelMinWidth, _problems!.HasKeyboard),
+        SidePanelKind.Problems => new(kind, ProblemsWidth, SidePanelLayoutPlanner.PanelMinWidth, _problems!.HasKeyboard),
+        _ => new(kind, InboxWidth, SidePanelLayoutPlanner.PanelMinWidth, _inbox!.HasKeyboard),
     };
 }

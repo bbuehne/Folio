@@ -7,7 +7,7 @@ using UIKit;
 namespace Folio.App.Maui.Views;
 
 /// <summary>
-/// What a part of the Comments panel tells the panel. macOS lets the Tab key stop at boxes and lists only, so each part takes the keyboard
+/// What a part of the Comments or the Inbox panel tells the panel. macOS lets the Tab key stop at boxes and lists only, so each part takes the keyboard
 /// itself and passes the keys that go from part to part on to the panel.
 /// </summary>
 internal interface ICommentKeys
@@ -55,9 +55,11 @@ internal static class CommentKeys
 internal sealed class CommentButton : UIButton
 {
     private static readonly UIColor Fill = ProblemRow.Themed(UIColor.FromRGB(0xe4, 0xe4, 0xe4), UIColor.FromRGB(0x3d, 0x3d, 0x3d));
+    private static readonly UIColor ChosenFill = UIColor.FromRGB(0x0b, 0x57, 0xa4);
 
     private readonly ICommentKeys _keys;
     private readonly Action _press;
+    private bool _isChosen;
 
     public CommentButton(string title, string? tip, ICommentKeys keys, Action press)
         : base(CGRect.Empty)
@@ -79,6 +81,32 @@ internal sealed class CommentButton : UIButton
     public override bool CanBecomeFirstResponder => true;
 
     public override UIKeyCommand[] KeyCommands => CommentKeys.OfPart;
+
+    /// <summary>For one of several answers: dark while it is chosen. VoiceOver says "selected".</summary>
+    public bool IsChosen
+    {
+        get => _isChosen;
+        set
+        {
+            if (_isChosen == value) return;
+            _isChosen = value;
+            UIButtonConfiguration look = Configuration!;
+            look.BaseBackgroundColor = value ? ChosenFill : Fill;
+            look.BaseForegroundColor = value ? UIColor.White : UIColor.Label;
+            Configuration = look;
+            if (value) AccessibilityTraits |= UIAccessibilityTrait.Selected;
+            else AccessibilityTraits &= ~UIAccessibilityTrait.Selected;
+        }
+    }
+
+    public void SetTitle(string title)
+    {
+        UIButtonConfiguration look = Configuration!;
+        if (look.AttributedTitle?.Value == title) return;
+        look.AttributedTitle = new NSAttributedString(title, UIFont.SystemFontOfSize(13));
+        Configuration = look;
+        Superview?.SetNeedsLayout();
+    }
 
     /// <summary>The keyboard comes along, as with a button on Windows: what the button does says where it goes next.</summary>
     public void Press()
@@ -113,13 +141,14 @@ internal sealed class CommentButton : UIButton
     }
 }
 
-/// <summary>A box to write a comment or a reply in. Command+Return saves; Return is a new line.</summary>
+/// <summary>A box to write a comment, a reply or an answer in. Command+Return saves or sends; Return is a new line.</summary>
 internal sealed class CommentBox : UITextView
 {
     private const float BoxHeight = 84;
 
     private readonly ICommentKeys _keys;
-    private readonly Action<string> _write;
+    private readonly Action<string>? _write;
+    private bool _showing;
 
     public CommentBox(ICommentKeys keys, string hint, Action<string> write, Action save)
         : base(CGRect.Empty)
@@ -143,11 +172,7 @@ internal sealed class CommentBox : UITextView
         InlinePredictionType = UITextInlinePredictionType.No;
         AllowsEditingTextAttributes = false;
         HeightAnchor.ConstraintEqualTo(BoxHeight).Active = true;
-        Changed += (_, _) =>
-        {
-            _write(Text ?? string.Empty);
-            _keys.Typed();
-        };
+        Changed += (_, _) => Wrote();
         // Not Editable = false: that would take the keyboard away, and a save that fails gives the text back to go on with.
         ShouldChangeText = (_, _, _) => !IsLocked;
         DrawBorder();
@@ -159,6 +184,18 @@ internal sealed class CommentBox : UITextView
     /// <summary>What was typed is being saved.</summary>
     public bool IsLocked { get; set; }
 
+    /// <summary>Also set by programs that write for the user, such as dictation or text snippets: UIKit reports no change for that.</summary>
+    public override string? Text
+    {
+        get => base.Text;
+        set
+        {
+            if (IsLocked && !_showing) return;
+            base.Text = value;
+            if (!_showing) Wrote();
+        }
+    }
+
     public override UIKeyCommand[] KeyCommands => CommentKeys.OfBox;
 
     [Export(CommentKeys.Action)]
@@ -167,7 +204,10 @@ internal sealed class CommentBox : UITextView
     /// <summary>The text changed elsewhere, as when it was saved.</summary>
     public void Show(string text)
     {
-        if (Text != text) Text = text;
+        if (Text == text) return;
+        _showing = true;
+        Text = text;
+        _showing = false;
     }
 
     public override bool BecomeFirstResponder()
@@ -187,6 +227,12 @@ internal sealed class CommentBox : UITextView
 
     /// <summary>VoiceOver's way to press Escape: without this the box only gives the keyboard up.</summary>
     public override bool AccessibilityPerformEscape() => Superview?.AccessibilityPerformEscape() ?? false;
+
+    private void Wrote()
+    {
+        _write?.Invoke(Text ?? string.Empty);
+        _keys?.Typed();
+    }
 
     private void DrawBorder()
     {

@@ -37,7 +37,9 @@ internal sealed partial class FolioWindowPage : ContentPage
     private readonly ColumnDefinition _commentsColumn = new(0);
     private readonly ColumnDefinition _activityColumn = new(0);
     private readonly ColumnDefinition _problemsColumn = new(0);
+    private readonly ColumnDefinition _inboxColumn = new(0);
     private readonly Grid _root;
+    private readonly Grid _frame; // the question of a session, and below it everything else
     private FolderTree? _tree;
     private SearchPanel? _search;
     private HistoryPanel? _history;
@@ -58,7 +60,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         _root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
-            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _commentsColumn, _activityColumn, _problemsColumn],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _commentsColumn, _activityColumn, _problemsColumn, _inboxColumn],
         };
         _root.Add(_folder, 0, 0);
         _root.SetRowSpan(_folder, 4);
@@ -69,7 +71,9 @@ internal sealed partial class FolioWindowPage : ContentPage
         _root.Add(_failure, 1, 2);
         _root.Add(_status, 1, 3);
         foreach (View wide in new View[] { _bar, _notice, _status }) _root.SetColumnSpan(wide, 2);
-        Content = _root;
+        _frame = new Grid { RowDefinitions = [new(GridLength.Auto), new(GridLength.Star)] };
+        _frame.Add(_root, 0, 1);
+        Content = _frame;
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#f3f3f3"), Color.FromArgb("#202020"));
         _notice.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#fff4ce"), Color.FromArgb("#433519"));
         _folder.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
@@ -91,13 +95,17 @@ internal sealed partial class FolioWindowPage : ContentPage
         window.RegionFocusRequested += OnRegionFocusRequested;
         window.ProblemsPanelFocusRequested += OnProblemsFocusRequested;
         window.ActivityPanelFocusRequested += OnActivityFocusRequested;
+        window.InboxPanelFocusRequested += OnInboxFocusRequested;
+        window.InboxItemFocusRequested += OnInboxItemFocusRequested;
         window.ActivityFeed.Follow.Announced += OnFollowAnnounced;
+        FollowApp(MacShell.Current?.App);
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
         DrawFolder();
         DrawActivity();
         DrawProblems();
+        DrawInbox();
         ShowActive(); // also the comments, which are the tab's
     }
 
@@ -108,7 +116,10 @@ internal sealed partial class FolioWindowPage : ContentPage
         window.RegionFocusRequested -= OnRegionFocusRequested;
         window.ProblemsPanelFocusRequested -= OnProblemsFocusRequested;
         window.ActivityPanelFocusRequested -= OnActivityFocusRequested;
+        window.InboxPanelFocusRequested -= OnInboxFocusRequested;
+        window.InboxItemFocusRequested -= OnInboxItemFocusRequested;
         window.ActivityFeed.Follow.Announced -= OnFollowAnnounced;
+        FollowApp(null);
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs)
         {
@@ -123,6 +134,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         EndComments();
         EndActivity();
         EndProblems();
+        EndInbox();
         _window = null;
     }
 
@@ -131,6 +143,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.ShowsWorkspaceTree)) DrawFolder();
         if (e.PropertyName is null or nameof(WindowViewModel.IsActivityPanelOpen)) DrawActivity();
         if (e.PropertyName is null or nameof(WindowViewModel.IsProblemsPanelOpen)) DrawProblems();
+        if (e.PropertyName is null or nameof(WindowViewModel.IsInboxPanelOpen)) DrawInbox();
         if (e.PropertyName is null or nameof(WindowViewModel.IsCommentsPanelOpen)) DrawComments();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
         DrawTabs();
@@ -496,7 +509,8 @@ internal sealed partial class FolioWindowPage : ContentPage
                 tab.CommentNoticeText, tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
                 tab.LatexStatusDisplay, tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
             ];
-        _status.Text = string.Join("     ", parts.Where(p => !string.IsNullOrEmpty(p)));
+        string? waiting = _app?.InboxNotifications is { HasBadge: true } inbox ? inbox.AccessibleText : null;
+        _status.Text = string.Join("     ", parts.Append(waiting).Where(p => !string.IsNullOrEmpty(p)));
     }
 
     private void DrawNotice()

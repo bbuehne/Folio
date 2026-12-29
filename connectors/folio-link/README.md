@@ -41,7 +41,7 @@ Type `/folio-link` to see how the connection stands.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `folioPath` | empty | The full path of `folio.exe`. Empty: the installed Folio, else the `folio` command on `PATH` |
+| `folioPath` | empty | Windows: the full path of `folio.exe`. Empty: the installed Folio, else the `folio` command on `PATH`. Mac: the full path of `Folio.app`. Empty: Folio in the Applications folder, yours or everyone's |
 | `startsFolio` | on | Start Folio when a question waits. Off: only connect to a Folio that is running |
 
 ## What it never does
@@ -70,7 +70,7 @@ For more detail run Claude Code with `--debug` and look for lines from `folio-li
 
 ## Platforms
 
-Windows only for now, as Folio is. The place that looks for Folio is one file (`hooks/lib/places.ts`), ready for macOS.
+Windows. On a Mac it needs Folio for Mac, which is not released yet. The place that looks for Folio is one file (`hooks/lib/places.ts`).
 
 ## Development
 

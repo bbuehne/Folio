@@ -9,7 +9,7 @@ using UIKit;
 namespace Folio.App.Maui.Services;
 
 /// <summary>The one Settings window (ADR 0891), and what the menu bar does while it is in front. Main thread.</summary>
-internal sealed class MacSettings(Application application, ILogger log) : ISettingsPresenter
+internal sealed class MacSettings(Application application, MacNotifications notifications, ILogger log) : ISettingsPresenter
 {
     /// <summary>What opens something in a document window.</summary>
     private static readonly HashSet<string> ForDocuments = new(StringComparer.Ordinal)
@@ -51,7 +51,7 @@ internal sealed class MacSettings(Application application, ILogger log) : ISetti
             open.End();
         }
 
-        var window = new SettingsWindow(viewModel, log);
+        var window = new SettingsWindow(viewModel, notifications, log);
         window.BecameKey += (_, _) => _usedLast = true;
         window.Destroying += (_, _) =>
         {

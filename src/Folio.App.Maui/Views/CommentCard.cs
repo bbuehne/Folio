@@ -73,11 +73,60 @@ internal abstract class CommentFrame : UIView
         if (view.Hidden != hidden) view.Hidden = hidden;
     }
 
-    protected static void SayError(UILabel label, string text)
+    protected static void SayError(UILabel label, string text) => SayNews(label, text);
+
+    /// <summary>VoiceOver also says it when it is new.</summary>
+    protected static void SayNews(UILabel label, string text)
     {
         bool news = text.Length > 0 && label.Text != text;
         Say(label, text);
         if (news) CommentsPanel.Announce(text);
+    }
+}
+
+/// <summary>A card that can have the keyboard itself: the arrow keys go from one to the next.</summary>
+internal abstract class PanelCard : CommentFrame
+{
+    protected PanelCard(ICommentKeys keys)
+        : base(keys)
+    {
+        // A click beside the text and the buttons.
+        AddGestureRecognizer(new UITapGestureRecognizer(() => BecomeFirstResponder())
+        {
+            CancelsTouchesInView = false,
+            ShouldReceiveTouch = (_, touch) => touch.View is not (UIControl or UITextView),
+        });
+    }
+
+    public override bool CanBecomeFirstResponder => true;
+
+    // Only for itself: macOS also asks the views around the one with the keyboard, and Return in a box is a new line.
+    public override UIKeyCommand[] KeyCommands => IsFirstResponder ? CommentKeys.OfPart : [];
+
+    public static void Run(System.Windows.Input.ICommand command)
+    {
+        if (command.CanExecute(null)) command.Execute(null);
+    }
+
+    /// <summary>Return on the card.</summary>
+    public abstract void Open();
+
+    [Export(CommentKeys.Action)]
+    public void OnKey(UIKeyCommand key) => Keys.Press(this, key);
+
+    public override bool BecomeFirstResponder()
+    {
+        if (IsFirstResponder) return true;
+        if (!base.BecomeFirstResponder()) return false;
+        KeyboardFrame.Draw(this);
+        Keys.Took(this);
+        return true;
+    }
+
+    public override bool ResignFirstResponder()
+    {
+        KeyboardFrame.Remove(this);
+        return base.ResignFirstResponder();
     }
 }
 
@@ -132,11 +181,11 @@ internal sealed class CommentDraft : CommentFrame
 
     private void OnCommandChanged(object? sender, EventArgs e) => Draw();
 
-    private static void Run(System.Windows.Input.ICommand command) => CommentCard.Run(command);
+    private static void Run(System.Windows.Input.ICommand command) => PanelCard.Run(command);
 }
 
 /// <summary>One comment, with its replies, what can be done to it, and the reply being written.</summary>
-internal sealed class CommentCard : CommentFrame
+internal sealed class CommentCard : PanelCard
 {
     private readonly UILabel _state = SmallText(bold: true);
     private readonly UILabel _time = SmallText();
@@ -164,7 +213,7 @@ internal sealed class CommentCard : CommentFrame
         Box = new CommentBox(keys, "Command+Return saves the reply.", text => item.ReplyText = text, () => Run(item.SendReplyCommand));
         _save = new CommentButton("Save reply", "Save the reply (Command+Return)", keys, () => Run(item.SendReplyCommand));
         _cancel = new CommentButton("Cancel", null, keys, () => Run(item.CancelReplyCommand)) { AccessibilityLabel = "Cancel reply" };
-        _goTo = new CommentButton("Go to", "Show the passage in the source (Return)", keys, GoTo);
+        _goTo = new CommentButton("Go to", "Show the passage in the source (Return)", keys, Open);
         _reply = new CommentButton("Reply", null, keys, () => Run(item.ReplyCommand));
         _resolve = new CommentButton("Resolve", "Mark as done", keys, () => Run(item.ResolveCommand));
         _reopen = new CommentButton("Reopen", null, keys, () => Run(item.ReopenCommand));
@@ -172,12 +221,6 @@ internal sealed class CommentCard : CommentFrame
         _writing = new CommentButtonRow(_save, _cancel);
         _actions = new CommentButtonRow(_goTo, _reply, _resolve, _reopen, _delete);
         foreach (UIView part in new UIView[] { Line(_state, _time), _quote, _text, _replies, _resolution, Box, _error, _writing, _actions }) Parts.AddArrangedSubview(part);
-        // A click beside the text and the buttons.
-        AddGestureRecognizer(new UITapGestureRecognizer(() => BecomeFirstResponder())
-        {
-            CancelsTouchesInView = false,
-            ShouldReceiveTouch = (_, touch) => touch.View is not (UIControl or UITextView),
-        });
         item.PropertyChanged += OnItemChanged;
         foreach (System.Windows.Input.ICommand command in Writes) command.CanExecuteChanged += OnCommandChanged;
         Draw();
@@ -189,37 +232,9 @@ internal sealed class CommentCard : CommentFrame
 
     public override IEnumerable<UIView> Stops => [this, Box, _save, _cancel, _goTo, _reply, _resolve, _reopen, _delete];
 
-    public override bool CanBecomeFirstResponder => true;
-
-    // Only for itself: macOS also asks the views around the one with the keyboard, and Return in a box is a new line.
-    public override UIKeyCommand[] KeyCommands => IsFirstResponder ? CommentKeys.OfPart : [];
-
     private System.Windows.Input.ICommand[] Writes => [Item.SendReplyCommand, Item.CancelReplyCommand];
 
-    public static void Run(System.Windows.Input.ICommand command)
-    {
-        if (command.CanExecute(null)) command.Execute(null);
-    }
-
-    [Export(CommentKeys.Action)]
-    public void OnKey(UIKeyCommand key) => Keys.Press(this, key);
-
-    public void GoTo() => Run(Item.GoToCommand);
-
-    public override bool BecomeFirstResponder()
-    {
-        if (IsFirstResponder) return true;
-        if (!base.BecomeFirstResponder()) return false;
-        KeyboardFrame.Draw(this);
-        Keys.Took(this);
-        return true;
-    }
-
-    public override bool ResignFirstResponder()
-    {
-        KeyboardFrame.Remove(this);
-        return base.ResignFirstResponder();
-    }
+    public override void Open() => Run(Item.GoToCommand);
 
     public void End()
     {
@@ -284,7 +299,7 @@ internal sealed class CommentCard : CommentFrame
     }
 }
 
-/// <summary>One reply: who wrote it, when, and what.</summary>
+/// <summary>One reply or answer: who wrote it, when, and what.</summary>
 internal sealed class CommentAnswer : UIStackView
 {
     public CommentAnswer(UIView[] parts)

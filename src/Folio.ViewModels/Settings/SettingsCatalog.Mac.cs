@@ -44,6 +44,8 @@ public static partial class SettingsCatalog
         ["print.theme"] = null,
         ["print.backgrounds"] = null,
         ["print.headerAndFooter"] = null,
+        ["connections.claudeSessions"] = "Claude Code sessions with the folio-link mod. They may show items in the Inbox and receive your answers; they never see your documents. Off: a session that connects waits while Folio asks you (Allow this session, Always allow, Deny), and switching off ends the connected ones.",
+        ["connections.inboxToasts"] = "Show a notification of macOS for urgent Inbox items while you are in another app, without a sound. Before the first one macOS asks you whether Folio may.",
         ["keyboard.shortcuts"] = null,
         ["#version"] = "The version of Folio that is running.",
         ["#settingsFile"] = null,
@@ -62,7 +64,7 @@ public static partial class SettingsCatalog
 
     private static SettingsContents BuildMac()
     {
-        SettingInfo[] rows = [.. Rows.Where(r => OnMac.ContainsKey(r.Id)).Select(r => r with { Description = OnMac[r.Id] ?? r.Description })];
+        SettingInfo[] rows = [.. Rows.Where(r => OnMac.ContainsKey(r.Id)).Select(r => r with { Description = OnMac[r.Id] ?? r.Description, InstalledOnly = false })];
         return new SettingsContents(
             [.. Pages.Where(p => rows.Any(r => r.PageId == p.Id)).Select(p => p.Id == "about" ? p with { Title = "About" } : p)],
             [.. Groups.Where(g => rows.Any(r => r.GroupId == g.Id)).Select(g => g.Id == "about.updates" ? g with { Heading = "Folio" } : g)],

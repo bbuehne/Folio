@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Input;
+using Folio.App.Maui.Services;
 using Folio.Core.Settings;
 using Folio.ViewModels.Settings;
 using Foundation;
@@ -18,6 +19,7 @@ internal sealed class SettingsPage : ContentPage
     private const double ResetWidth = 62;
 
     private readonly SettingsViewModel _model;
+    private readonly MacNotifications _notifications;
     private readonly List<Action> _draw = [];
     private readonly List<Action> _finish = [];
     private readonly Entry _search;
@@ -28,9 +30,10 @@ internal sealed class SettingsPage : ContentPage
     private bool _queued;
     private bool _ended;
 
-    public SettingsPage(SettingsViewModel model)
+    public SettingsPage(SettingsViewModel model, MacNotifications notifications)
     {
         _model = model;
+        _notifications = notifications;
         Title = "Settings";
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#f3f3f3"), Color.FromArgb("#1e1e1e"));
 
@@ -49,6 +52,7 @@ internal sealed class SettingsPage : ContentPage
         Content = root;
 
         model.PropertyChanged += OnChanged;
+        notifications.RefusalChanged += OnRefusalChanged;
         Draw();
     }
 
@@ -69,6 +73,7 @@ internal sealed class SettingsPage : ContentPage
         foreach (Action finish in _finish) finish();
         _ended = true;
         _model.PropertyChanged -= OnChanged;
+        _notifications.RefusalChanged -= OnRefusalChanged;
     }
 
     // ---- the frame ----
@@ -252,11 +257,24 @@ internal sealed class SettingsPage : ContentPage
         "print.theme" => (null, Choice(row, _model.PrintThemeChoices, () => _model.PrintTheme, v => _model.PrintTheme = v)),
         "print.backgrounds" => (Toggle(row, () => _model.PrintBackgrounds, v => _model.PrintBackgrounds = v), null),
         "print.headerAndFooter" => (Toggle(row, () => _model.PrintHeaderAndFooter, v => _model.PrintHeaderAndFooter = v), null),
+        "connections.claudeSessions" => (Toggle(row, () => _model.ClaudeSessionsConnection, v => _model.ClaudeSessionsConnection = v), Drawn(() => _model.ClaudeSessionsStateText)),
+        "connections.inboxToasts" => (Toggle(row, () => _model.InboxToasts, v => _model.InboxToasts = v),
+            Drawn(() => _notifications.IsRefused ? "macOS does not show notifications of Folio. To allow them, open System Settings > Notifications > Folio." : string.Empty)),
         "keyboard.shortcuts" => (null, _model.Shortcuts is { } shortcuts ? Shortcuts(shortcuts) : null),
         "#version" => (Text(_model.VersionText, 15, middle: true), null),
         "#settingsFile" => (null, SettingsFile()),
         _ => throw new NotSupportedException($"The setting {row.Id} has no control in the Mac's Settings window."),
     };
+
+    private void OnRefusalChanged(object? sender, EventArgs e) => Draw();
+
+    /// <summary>A line below a setting that says how things stand; none while it is empty.</summary>
+    private Label Drawn(Func<string> text)
+    {
+        Label label = Text(string.Empty, 14);
+        _draw.Add(() => Say(label, text()));
+        return label;
+    }
 
     private static Func<string, bool, string?> Steps(double step, double minimum, double maximum) => (text, up) => NumberSteps.Next(text, up ? step : -step, minimum, maximum);
 

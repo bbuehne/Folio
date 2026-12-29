@@ -91,6 +91,31 @@ test('where folio.exe is looked for', () => {
   assert.deepEqual(placesOf('', undefined).files, [])
 })
 
+test('a home folder changes nothing on Windows', () => {
+  const local = 'C:\\Users\\x\\AppData\\Local'
+
+  for (const path of ['', 'D:\\f\\folio.exe', 'folio.exe']) {
+    assert.deepEqual(placesOf(path, local, '/c/Users/x'), placesOf(path, local))
+    assert.deepEqual(placesOf(path, undefined, 'C:\\Users\\x'), placesOf(path, undefined))
+  }
+})
+
+test('where Folio.app is looked for on a Mac', () => {
+  const inside = '/Contents/MacOS/Folio.App.Maui'
+  const found = placesOf('', undefined, '/Users/x')
+  assert.deepEqual(found.files, [`/Applications/Folio.app${inside}`, `/Users/x/Applications/Folio.app${inside}`])
+  assert.equal(found.command, null)
+  assert.equal(found.cwd, '/Users/x')
+  assert.deepEqual(placesOf(' /Volumes/a b/Folio.app/ ', undefined, '/Users/x').files, [`/Volumes/a b/Folio.app${inside}`])
+  assert.deepEqual(placesOf('/opt/folio', undefined, '/Users/x').files, ['/opt/folio'])
+
+  for (const path of ['', '/opt/Folio.app', 'Folio.app']) {
+    const { missing, problem } = placesOf(path, undefined, '/Users/x')
+    assert.match(missing ?? problem, /Folio/)
+    assert.doesNotMatch(missing ?? problem, /folio\.exe/)
+  }
+})
+
 test('a refusal by policy is told from a missing program and from a system error', () => {
   assert.equal(whyNotOpened('spawn folio ENOENT'), 'notFound')
   assert.equal(whyNotOpened('spawn EACCES'), 'failed')

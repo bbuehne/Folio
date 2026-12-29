@@ -79,10 +79,13 @@ const item = (id: string, over: Partial<DocketItem> = {}): Partial<DocketItem> =
 type Sent = Record<string, unknown> & { type: string }
 type Bridge = { argv: readonly string[]; cwd: string | undefined; sent: Sent[]; isEnded: boolean; say: (message: object) => Promise<void>; exit: (code: number) => Promise<void> }
 
+/** A full path on the system that runs the tests: Claude Code would put its own folder before any other. */
+const LOCAL = /^(file:\/\/\/)?[A-Za-z]:/.test(import.meta.url) ? 'C:\\Local' : '/Local'
+
 /** A session with the mod in it. `refuse` makes the start of a process fail with that text. */
-const world = ($: Engine, on: On, { refuse, hasFolio = true, isDeaf = false }: { refuse?: string; hasFolio?: boolean; isDeaf?: boolean } = {}) => {
+const world = ($: Engine, on: On, { refuse, hasFolio = true, isDeaf = false, env = { LOCALAPPDATA: LOCAL } }: { refuse?: string; hasFolio?: boolean; isDeaf?: boolean; env?: Record<string, string> } = {}) => {
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
-  mock.env(on, { LOCALAPPDATA: 'C:\\Local' })
+  mock.env(on, env)
   const bridges: Bridge[] = []
   const pieces: { queue: object[]; wake: (() => void) | undefined }[] = []
   const said: string[] = []
@@ -235,8 +238,8 @@ test('it connects to a running Folio only, and shows the queue as it changes', W
   const it = world($, on)
   await it.start()
   const bridge = it.last()
-  expect(bridge.argv).toEqual(['C:\\Local\\FolioApp\\current\\bin\\folio.exe', 'bridge', '--no-start'])
-  expect(bridge.cwd).toBe('C:\\Local')
+  expect(bridge.argv).toEqual([`${LOCAL}\\FolioApp\\current\\bin\\folio.exe`, 'bridge', '--no-start'])
+  expect(bridge.cwd).toBe(LOCAL)
   expect(bridge.sent[0]).toEqual({ type: 'hello', session: 's-1', name: 'shelf', cwd: 'C:\\work\\shelf\\api', client: 'claude-code 2.1.0', protocol: 3, root: 'C:\\work\\shelf' })
   await bridge.say({ type: 'welcome', protocol: 3 })
   await it.docket({ items: [item('q1')] })
@@ -438,6 +441,13 @@ test('a refusal by policy and a missing Folio are said once', WITH, async ($, on
   await it.turn()
   expect(it.said).toHaveLength(1)
   expect(it.said[0]).toMatch(/refused to start.*programs are not allowed here/)
+})
+
+test('on a Mac the program inside Folio.app is started, in the home folder', WITH, async ($, on) => {
+  const it = world($, on, { env: { HOME: '/Users/x' } })
+  await it.start()
+  expect(it.last().argv).toEqual(['/Applications/Folio.app/Contents/MacOS/Folio.App.Maui', 'bridge', '--no-start'])
+  expect(it.last().cwd).toBe('/Users/x')
 })
 
 test('no folio anywhere', { ...WITH, options: { folioPath: 'D:\\none\\folio.exe' } }, async ($, on) => {

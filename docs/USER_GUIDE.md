@@ -48,7 +48,7 @@ A big table shows its first 2,000 rows and 1,000 columns, and fewer rows when it
 
 Markdown, HTML, LaTeX, CSV, TSV, log, notebook and SVG files open in Rendered by default. Image files have no other view. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
 
-In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
+In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only: if you type there, a note at the foot of the page says so, and its **Go to Raw** button shows the text with the keyboard in it. Escape hides the note. HTML pages and PDFs do not show it.
 
 Markdown editing helpers: Ctrl+B for bold, Ctrl+I for italic, Ctrl+K for a link, pasting a URL over selected text makes a link, pasting an image from the clipboard saves it in an `assets` folder next to the document and inserts the link, and the command Format Markdown Table tidies a table.
 

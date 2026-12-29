@@ -417,3 +417,65 @@ html[data-folio-reduced-motion] .folio-csv-table tr.folio-changed.folio-changed-
   white-space: nowrap;
   border: 0;
 }
+
+/* The note for typing in the rendered view (views/typingNote.ts): the bar's colors, at the bottom, clear of the bar and the outline button. */
+.folio-typingnote {
+  position: absolute;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 44px);
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--folio-changed-bar-border);
+  border-radius: 4px;
+  background: var(--folio-changed-bar-bg);
+  color: var(--folio-changed-bar-fg);
+  font: 13px/1.4 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.folio-typingnote[hidden],
+#app[data-folio-diff='open'] .folio-typingnote,
+#app[data-folio-history='open'] .folio-typingnote {
+  display: none;
+}
+
+.folio-typingnote-button {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--folio-changed-bar-border);
+  border-radius: 3px;
+  background: var(--folio-changed-button-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.folio-typingnote-button:hover {
+  background: var(--folio-changed-button-hover);
+}
+
+.folio-typingnote-button:focus-visible {
+  outline: 2px solid var(--folio-changed-focus);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .folio-typingnote {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .folio-typingnote-button {
+    border-color: ButtonText;
+  }
+}

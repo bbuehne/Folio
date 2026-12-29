@@ -31,7 +31,7 @@ A tab says "(edited)" while it has unsaved changes. Closing a tab or a window wi
 Most documents have three views. Change them with the buttons at the right end of the tab row, or in the View menu.
 
 - **Raw** (Command+1) is the text editor.
-- **Rendered** (Command+2) is the finished page.
+- **Rendered** (Command+2) is the finished page. It is for reading: if you type there, a note at the foot of the page says so, and its **Go to Raw** button shows the text with the cursor in it. Escape hides the note. HTML pages and PDFs do not show it.
 - **Split** (Command+3) shows both. The page follows while you type.
 
 What the rendered view shows:

@@ -6,8 +6,12 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- When you type in the rendered view, a short note now says that it is for reading, with a button that goes to Raw. Before, nothing happened. HTML pages and PDFs do not show it. (folio-u9nm)
+
 ### Fixed
 - The right-click menu, the find box and the hints of the raw text and the comparison have round corners and a clear edge again: a border, and a shadow outside high contrast. (folio-kgc.41)
+- The button that shows the outline has its icon in Windows high contrast. Before, the button was empty. (folio-744v)
 
 ## [0.13.7] - 2026-12-29
 

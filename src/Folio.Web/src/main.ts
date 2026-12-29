@@ -33,7 +33,7 @@ import { WhatChanged } from './editor/whatChanged';
 import { initMonaco } from './editor/monacoSetup';
 import { usedByInputMethod } from './editor/composing';
 import { takenByEditor } from './editor/takenByEditor';
-import { EditorSession, type EmitFn } from './editor/session';
+import { EditorSession, hasRenderedView, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { classifyHandshakeFailure, showBridgeProblem } from './host/bridgeProblem';
@@ -58,11 +58,15 @@ import { revealFragment } from './outline/fragment';
 import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from './views/focusRegions';
+import { TypingNote } from './views/typingNote';
 import { createViewLayout } from './views/viewLayout';
 import { windowErrorReport } from './host/pageErrors';
 import { createEditorFind } from './find/editorFind';
 import { PreviewFindBar } from './find/findBar';
 import { FindRouter, parseFindAction } from './find/findCommands';
+
+/** The host's command for the raw view (`CommandIds.ViewRaw`). */
+const RAW_VIEW_COMMAND = 'view.raw';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
 const BOOT_SEQ = 0;
@@ -185,7 +189,7 @@ const versions: { view?: HistoryView } = {};
 
 // The "What changed" bar (folio-e33.7, ADR 0356) hears about reloads and user edits from the session; it is created below,
 // after the diff view it opens.
-const changes: { whatChanged?: WhatChanged } = {};
+const changes: { whatChanged?: WhatChanged; typingNote?: TypingNote } = {};
 
 // The outline of headings (folio-y2u.2, ADR 0530, 0531): Markdown and HTML only. Picking an entry moves the editor and the
 // Markdown preview, or asks the host to scroll an HTML document's isolated rendered view (folio-y2u.7, ADR 0533); the panel
@@ -247,6 +251,7 @@ const session = new EditorSession(editorPort, {
   onViewMode: (mode) => {
     layout.setMode(mode);
     preview.setMode(mode);
+    changes.typingNote?.viewChanged(mode);
   },
   setRenderState: (state, seq) => {
     renderState.editor(state, seq);
@@ -254,10 +259,13 @@ const session = new EditorSession(editorPort, {
   mark: (name) => performance.mark(name),
   observer: combineObservers(preview.observer, outline, findObserver, {
     // A version view belongs to the document it was opened for: a replaced or closed document ends it (ADR 0833).
-    opened: () => undefined,
+    opened: () => {
+      changes.typingNote?.hide();
+    },
     changed: () => undefined,
     languageChanged: () => undefined,
     closed: () => {
+      changes.typingNote?.hide();
       versions.view?.close('documentReplaced');
     },
   }),
@@ -432,6 +440,26 @@ changes.whatChanged = new WhatChanged({
   },
 });
 
+// Someone types in the rendered view, where nothing takes text (folio-u9nm, ADR 0908).
+changes.typingNote = new TypingNote({
+  host: container,
+  applies: () => {
+    const doc = session.currentKind;
+    if (layout.mode !== 'rendered' || diffView.isOpen || historyView.isOpen || doc === undefined || doc.readOnly) return false;
+    // A picture has no raw view, a drawing (SVG) has. HTML and LaTeX are shown by views of the host over this page.
+    return hasRenderedView(doc.languageId) || (preview.image !== undefined && doc.languageId !== 'image');
+  },
+  goToRaw: () => {
+    emit('command.invoke', { commandId: RAW_VIEW_COMMAND });
+  },
+  focusEditor: () => {
+    editorPort.editor.focus();
+  },
+  restoreFocus: () => {
+    layout.previewPane.focus();
+  },
+});
+
 deps.preview = preview;
 deps.session = session;
 tasks.toggler = new TaskToggler(monaco, editorPort.editor, () => session.current);
@@ -577,6 +605,7 @@ window.addEventListener(
 );
 const clearMarksOnEscape = (e: KeyboardEvent): void => {
   if (takenByEditor(e) || usedByInputMethod(e) || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (changes.typingNote?.visible === true) return; // Escape hides the note first
   if (session.clearChangeMarks()) {
     e.preventDefault();
     e.stopPropagation();

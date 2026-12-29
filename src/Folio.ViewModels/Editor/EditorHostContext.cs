@@ -99,11 +99,11 @@ public sealed class EditorHostContext
     }
 
     /// <summary>Whether the page may run <paramref name="commandId"/> with <paramref name="args"/>: only what the page itself sends, the
-    /// commands of <see cref="ForwardedShortcuts"/>, Copy as Rich Text and Add Comment, with no argument but the region a key came from (ADR 0025). The
+    /// commands of <see cref="ForwardedShortcuts"/>, Copy as Rich Text, Add Comment and Raw View (the note of ADR 0908), with no argument but the region a key came from (ADR 0025). The
     /// current table counts: a command that lost its shortcut is refused at once, also when the page has not heard of it yet.</summary>
     public bool PageMayInvoke(string commandId, IReadOnlyDictionary<string, string>? args) =>
         !string.IsNullOrEmpty(commandId)
-        && (commandId is CommandIds.MarkdownCopyRichText or CommandIds.EditAddComment || ForwardedShortcuts.Any(s => s.CommandId == commandId))
+        && (commandId is CommandIds.MarkdownCopyRichText or CommandIds.EditAddComment or CommandIds.ViewRaw || ForwardedShortcuts.Any(s => s.CommandId == commandId))
         && (args is null || args.Keys.All(key => key == FocusRegions.FromArgument));
 
     /// <summary>Whether text typed behind <paramref name="commandId"/> may come from the page: only what this host asked it to hold (ADR 0887).</summary>

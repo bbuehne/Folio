@@ -281,6 +281,12 @@ export class EditorSession {
     this.#onZoom(this.#zoom);
   }
 
+  /** The open document's language and whether it is read-only. */
+  get currentKind(): { languageId: string; readOnly: boolean } | undefined {
+    const doc = this.#doc;
+    return doc === undefined ? undefined : { languageId: doc.languageId, readOnly: doc.readOnly };
+  }
+
   /** The open document's id and page version, for tests and diagnostics. */
   get current(): { docId: string; version: number } | undefined {
     const doc = this.#doc;
@@ -847,7 +853,7 @@ export class EditorSession {
 }
 
 /** True for the documents the rendered view draws (Markdown, notebooks, CSV/TSV and logs): the only ones whose marks outlive the user's typing. */
-function hasRenderedView(languageId: string): boolean {
+export function hasRenderedView(languageId: string): boolean {
   const id = languageId.trim().toLowerCase();
   return id === 'markdown' || id === 'csv' || id === 'tsv' || id === 'ipynb' || logKindOf(id) !== undefined;
 }

@@ -90,6 +90,14 @@ async function openWithComments(page: Page): Promise<void> {
   await expect(page.locator('.monaco-editor .folio-comment-glyph').first()).toBeVisible();
 }
 
+/** The preview with the note for typing where nothing takes text (ADR 0908). */
+async function openWithTypingNote(page: Page): Promise<void> {
+  await openDocument(page, '# Title\n\nSome text.\n', 'markdown', 'notes.md', 'rendered');
+  await page.locator('#folio-preview').focus();
+  await page.keyboard.press('h');
+  await expect(page.getByRole('button', { name: 'Go to Raw' })).toBeVisible();
+}
+
 interface Finding {
   rule: string;
   impact: string | null | undefined;
@@ -250,6 +258,13 @@ test.describe('accessibility audit (axe-core)', () => {
       expect(await audit(page)).toEqual([]);
     });
 
+    test(`the note for typing in the rendered view in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      await openWithTypingNote(page);
+      expect(await audit(page)).toEqual([]);
+    });
+
     test(`diff view and the What changed bar in ${theme}`, async ({ page }) => {
       await openEditorPage(page);
       await setTheme(page, theme);
@@ -330,6 +345,32 @@ test.describe('accessibility audit (axe-core)', () => {
     await openWithComments(page);
     expect(await audit(page, ['color-contrast'])).toEqual([]); // see the test above
     expect(await forcedColourContrasts(page)).toEqual([]);
+  });
+
+  test('the outline button keeps its icon in forced colours', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' }); // the emulated palette is black on white
+    await openEditorPage(page);
+    await setTheme(page, 'highContrast');
+    await openDocument(page, '# Title\n\nText.\n', 'markdown', 'notes.md', 'rendered');
+    const button = page.locator('#folio-outline-toggle');
+    await expect(button).toBeVisible();
+    // The icon is a drawing of gradients, so look at what is painted: some dark dots inside the button's edge.
+    const png = (await button.screenshot()).toString('base64');
+    const dark = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const { data: dots } = context.getImageData(4, 4, image.width - 8, image.height - 8);
+      let count = 0;
+      for (let i = 0; i < dots.length; i += 4) if ((dots[i] ?? 255) < 128) count++;
+      return count;
+    }, png);
+    expect(dark).toBeGreaterThan(20);
   });
 
   test('issue marks in forced colours', async ({ page }) => {

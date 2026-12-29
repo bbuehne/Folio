@@ -46,8 +46,9 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
      it hidden, does not help either). The event comes from macOS, not from Folio's code. macOS leaves out programs without a place in the Dock, so a Folio started with `--background-primary` is one
      (`NSApplicationActivationPolicyAccessory`) until its launch is over, and an ordinary program from then on. That took less than a tenth of a second. A start without `--background-primary` does not go through this code.
      - Somebody opens Folio while it starts for a session: macOS then counts it as active before the launch is over, and Folio does not step back. It comes to the front and stays there.
-     - **Known limit:** opened in just the tenth of a second in between, Folio is in front, but the menu bar may stay the Finder's. It should be right again after a
-       change to another program and back; that is expected, not checked.
+     - **Known limit:** brought to the front by another program in just the tenth of a second in between, Folio is in front, but the menu bar stays the Finder's. It is Folio's after a
+       change to another program and back. Opened with `open` in that moment, Folio has its menu bar at once (both tried once on macOS 27.2.1 on 2026-12-29, with that moment stretched to
+       4 seconds). A real double click in the Finder or a click in the Dock in that moment was not tried.
      - A session's hello is taken in on another thread and waits until the shell has attached the Inbox. Notifications and the number on the Dock icon come after that too.
    - `open` and not a child process: macOS would otherwise count Folio as part of the terminal, and ask for access to folders in the terminal's name.
    - `-n`, because a Folio with another data folder may be running, and `open` would only wake that one. If two sessions start one at

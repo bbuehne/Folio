@@ -1,3 +1,4 @@
+using Folio.Core;
 using Folio.Core.Paths;
 using Folio.Core.Updates;
 using Folio.ViewModels.Session;
@@ -311,8 +312,8 @@ public sealed class ReleaseNotesFlowTests : IDisposable
         DocumentTabViewModel tab = t.App.Windows.SelectMany(w => w.Tabs).Single();
         await tab.RefreshFileAttributesAsync();
         Assert.True(tab.IsReadOnly);
-        Assert.Contains("read-only attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
-        Assert.Contains("Clear the attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+        Assert.Contains(SystemWords.IsMac ? "permission to write to this file" : "read-only attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+        Assert.Contains(SystemWords.IsMac ? "Finder" : "Clear the attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
     }
 
     private ReleaseNotesViewer CreateViewerOpeningInApp(TestApp t, string running, string? bundled)

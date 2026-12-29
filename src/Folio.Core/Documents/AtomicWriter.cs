@@ -62,7 +62,7 @@ internal static class AtomicWriter
             if (File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly))
             {
                 throw new DocumentSaveException(
-                    SaveFailureReason.TargetReadOnly, target, $"'{target}' is read-only. Clear the read-only attribute or use Save As.");
+                    SaveFailureReason.TargetReadOnly, target, $"'{target}' is read-only. {(SystemWords.IsMac ? "Allow writing in Finder's Get Info" : "Clear the read-only attribute")} or use Save As.");
             }
 
             method = FileLinks.GetLinkCount(target) > 1

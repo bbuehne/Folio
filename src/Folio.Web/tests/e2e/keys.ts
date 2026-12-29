@@ -17,6 +17,8 @@ export const OUTLINE = mac ? undefined : 'Alt+Shift+KeyO';
  * and buttons too. The Mac app does the same, with the system's "Keyboard navigation" setting off and on (folio-kgc.51).
  */
 export const nextControl = (browserName: string): string => (mac && browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+/** The key that goes back to the one before. */
+export const previousControl = (browserName: string): string => `Shift+${nextControl(browserName)}`;
 
 /** The key to press here for `key`, a Windows key from the test data that the host's tests read too. */
 export const keyHere = (key: string): string =>

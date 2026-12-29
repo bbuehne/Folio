@@ -36,6 +36,7 @@ import { takenByEditor } from './editor/takenByEditor';
 import { EditorSession, hasRenderedView, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
+import { isMac } from './platform';
 import { classifyHandshakeFailure, showBridgeProblem } from './host/bridgeProblem';
 import { AsyncBlockHost } from './render/asyncBlockHost';
 import { blobToDataUrl } from './export/css';
@@ -59,6 +60,7 @@ import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from './views/focusRegions';
 import { TypingNote } from './views/typingNote';
+import { keepPaneKeyboard } from './views/macPaneKeyboard';
 import { createViewLayout } from './views/viewLayout';
 import { windowErrorReport } from './host/pageErrors';
 import { createEditorFind } from './find/editorFind';
@@ -614,6 +616,7 @@ const clearMarksOnEscape = (e: KeyboardEvent): void => {
 };
 layout.editorPane.addEventListener('keydown', clearMarksOnEscape);
 layout.previewPane.addEventListener('keydown', clearMarksOnEscape);
+if (isMac) keepPaneKeyboard(layout.previewPane);
 
 // Follow mode (folio-d64.3.2, ADR 0835): after the host showed a file another program changed, go to the first mark of the document
 // in every view that is shown (the editor and the preview of a split tab), without needing the page's focus. The reload that made

@@ -5,6 +5,9 @@ public static class SystemWords
 {
     private static readonly bool Mac = OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst(); // IsMacOS is false in a Mac Catalyst app
 
+    /// <summary>Folio runs on a Mac: for a text that needs other sentences there, not only another name.</summary>
+    public static bool IsMac => Mac;
+
     /// <summary>The system itself.</summary>
     public static string SystemName { get; } = Mac ? "macOS" : "Windows";
 

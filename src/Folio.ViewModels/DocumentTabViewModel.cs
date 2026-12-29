@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.Session;
@@ -390,11 +391,16 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private string? _appOwnedReadOnlyMessage;
 
+    /// <summary>What a file that may not be written says. A Mac has no attribute for that: there it is the file's permissions.</summary>
+    private static string ReadOnlyFileMessage { get; } = SystemWords.IsMac
+        ? "You do not have permission to write to this file, so editing is disabled. Change that in Finder (File > Get Info, Sharing & Permissions) to edit it, or use Save As to keep a copy."
+        : "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy.";
+
     /// <summary>The notice to show for a read-only document, or null.</summary>
     public string? ReadOnlyMessage => _readOnlyReason switch
     {
         ReadOnlyReason.None => _fileReadOnly
-            ? _appOwnedReadOnlyMessage ?? "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy."
+            ? _appOwnedReadOnlyMessage ?? ReadOnlyFileMessage
             : null,
         ReadOnlyReason.NotText => null, // nobody expects to type into a picture
         ReadOnlyReason.InvalidEncodedData => "This file contains bytes Folio cannot read as text; editing is disabled so they are not changed.",

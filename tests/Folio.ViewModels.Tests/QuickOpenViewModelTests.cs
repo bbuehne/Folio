@@ -46,11 +46,22 @@ public sealed class QuickOpenViewModelTests : IDisposable
     {
         var index = new WorkspaceFileIndex(_root, refreshDelay: TimeSpan.FromMilliseconds(20));
         _indexes.Add(index);
+        await ReadAsync(index);
         var opened = new List<string>();
         var model = new QuickOpenViewModel(index, recent ?? [], open ?? (p => { opened.Add(p); return Task.CompletedTask; }), _dispatcher);
         await index.WhenIdleAsync(Ct);
         await model.WhenIdleAsync(Ct);
         return (model, opened);
+    }
+
+    /// <summary>
+    /// The folder is read before Quick Open listens to the index: the fake dispatcher runs the index's notice on the index's own thread,
+    /// where its search could overlap the first one of the constructor. The app has one UI thread for both.
+    /// </summary>
+    private static async Task ReadAsync(WorkspaceFileIndex index)
+    {
+        index.Start();
+        await index.WhenIdleAsync(Ct);
     }
 
     private static List<string> Names(QuickOpenViewModel model) => [.. model.Items.Select(i => i.FileName)];
@@ -247,6 +258,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
         Write("a.md");
         var index = new WorkspaceFileIndex(_root);
         _indexes.Add(index);
+        await ReadAsync(index);
         var reported = new List<(string Path, string Message)>();
         var model = new QuickOpenViewModel(
             index,
@@ -315,6 +327,28 @@ public sealed class QuickOpenViewModelTests : IDisposable
     // ---- refresh on file events ----
 
     [Fact]
+    public async Task Opened_before_the_folder_is_read_it_lists_the_files_as_soon_as_they_are_known()
+    {
+        Write("a.md");
+        var index = new WorkspaceFileIndex(_root);
+        _indexes.Add(index);
+        _dispatcher.Deferred = true; // one thread runs what is posted, as in the app
+        var model = new QuickOpenViewModel(index, [], _ => Task.CompletedTask, _dispatcher);
+        Assert.Empty(model.Items);
+
+        await index.WhenIdleAsync(Ct);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (model.StatusText != "1 file")
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"The list stayed at \"{model.StatusText}\"");
+            _dispatcher.Pump();
+            await model.WhenIdleAsync(Ct);
+        }
+
+        Assert.Equal(["a.md"], Names(model));
+    }
+
+    [Fact]
     public async Task Files_added_removed_and_renamed_in_the_workspace_appear_and_disappear_while_Quick_Open_is_open()
     {
         string old = Write("old-name.md");
@@ -323,6 +357,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
         WorkspaceViewModel workspace = window.Workspace!;
         await workspace.WhenIdleAsync(Ct);
         workspace.IndexRefreshDelay = TimeSpan.FromMilliseconds(20);
+        await ReadAsync(workspace.FileIndex);
         var model = new QuickOpenViewModel(workspace.FileIndex, [], _ => Task.CompletedTask, _dispatcher);
         await workspace.FileIndex.WhenIdleAsync(Ct);
         await model.WhenIdleAsync(Ct);
@@ -360,6 +395,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
         await window.OpenFolderAsync(_root);
         WorkspaceViewModel workspace = window.Workspace!;
         workspace.IndexRefreshDelay = TimeSpan.FromMilliseconds(20);
+        await ReadAsync(workspace.FileIndex);
         var model = new QuickOpenViewModel(workspace.FileIndex, [], _ => Task.CompletedTask, _dispatcher);
         await workspace.FileIndex.WhenIdleAsync(Ct);
         await model.WhenIdleAsync(Ct);
@@ -382,6 +418,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
         WorkspaceViewModel workspace = window.Workspace!;
         workspace.IndexRefreshDelay = TimeSpan.FromMilliseconds(20);
         WorkspaceFileIndex index = workspace.FileIndex;
+        await ReadAsync(index);
         var model = new QuickOpenViewModel(index, [], _ => Task.CompletedTask, _dispatcher);
         await index.WhenIdleAsync(Ct);
         await model.WhenIdleAsync(Ct);
@@ -428,6 +465,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
 
         // The same window with a folder: that folder's files.
         await window.OpenFolderAsync(_root);
+        await ReadAsync(window.Workspace!.FileIndex);
         Assert.Equal(CommandExecutionResult.Executed, await _t.App.Commands.ExecuteAsync(CommandIds.AppQuickOpen, null, Ct));
         QuickOpenViewModel withFolder = presenter.Shown[1];
         Assert.True(withFolder.HasWorkspace);
@@ -447,6 +485,7 @@ public sealed class QuickOpenViewModelTests : IDisposable
         _t.App.AttachQuickOpen(presenter);
         WindowViewModel window = _t.App.NewWindow();
         await window.OpenFolderAsync(_root);
+        await ReadAsync(window.Workspace!.FileIndex);
         await _t.App.Commands.ExecuteAsync(CommandIds.AppQuickOpen, null, Ct);
         QuickOpenViewModel model = presenter.Shown[0];
         await window.Workspace!.FileIndex.WhenIdleAsync(Ct);

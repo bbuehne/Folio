@@ -1,3 +1,4 @@
+using Folio.Core;
 using Folio.Core.Documents;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
@@ -38,7 +39,7 @@ public sealed class DocumentTabViewModelTests
         Assert.True(tab.IsReadOnly);
         Assert.True(tab.IsReadOnlyFile);
         Assert.Equal(ReadOnlyReason.None, tab.ReadOnlyReason); // the text is fine; the file is what is locked
-        Assert.Contains("read-only attribute", tab.ReadOnlyMessage);
+        Assert.Contains(SystemWords.IsMac ? "Get Info, Sharing & Permissions" : "read-only attribute", tab.ReadOnlyMessage);
         Assert.False(tab.CanSave);
         Assert.True(tab.CanSaveAs);
         Assert.Contains(nameof(DocumentTabViewModel.IsReadOnly), changed);

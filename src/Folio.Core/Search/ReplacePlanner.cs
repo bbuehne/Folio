@@ -220,7 +220,7 @@ public sealed class ReplacePlanner
     /// <summary>The reason given for a file changed since the search.</summary>
     public const string ChangedSinceSearchReason = "Changed since the search: search again.";
     /// <summary>The reason given for a read-only file.</summary>
-    public const string ReadOnlyReasonText = "Read-only file (Folio never clears the read-only attribute).";
+    public static string ReadOnlyReasonText { get; } = SystemWords.IsMac ? "Read-only file (Folio never changes permissions)." : "Read-only file (Folio never clears the read-only attribute).";
     /// <summary>The reason given for a file in which the regex timed out.</summary>
     public const string TimedOutReason = "The regular expression timed out in this file, so not every match is known; nothing in it was changed.";
 

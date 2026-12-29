@@ -21,6 +21,8 @@ internal static partial class MacAppKit
     private const nint CloseButton = 0;
     private const nint InformationalRequest = 10; // one bounce; a critical one goes on until the user comes
     private const ulong KeyDownMask = 1 << 10;
+    private const nint RegularPolicy = 0; // a place in the Dock and a menu bar
+    private const nint AccessoryPolicy = 1; // neither
     private const uint CoreEventClass = 0x61657674; // 'aevt'
     private const uint QuitApplication = 0x71756974; // 'quit'
 
@@ -166,6 +168,28 @@ internal static partial class MacAppKit
 
     /// <summary>The user is in Folio: one of its windows, or its menu bar, is in front.</summary>
     public static bool IsActive => (byte)Send(Application(), "isActive") != 0;
+
+    /// <summary>
+    /// Keeps the window in use in front while Folio starts; to be called before UIKit starts. When only the Finder is there, macOS makes a
+    /// program that starts the active one, even if it was asked not to. It leaves out a program without a place in the Dock, so Folio
+    /// is one until its launch is over. <paramref name="failed"/> is called if macOS does not give the place back.
+    /// </summary>
+    public static void StartBehind(Action failed)
+    {
+        NSNotificationCenter center = NSNotificationCenter.DefaultCenter;
+        center.AddObserver(new NSString("NSApplicationWillFinishLaunchingNotification"), _ =>
+        {
+            // Active this early, somebody has opened Folio while it started. The change of kind would take the front from it again.
+            if (IsActive || !SetPolicy(AccessoryPolicy)) return;
+            // The first turn of the run loop after the launch is late enough: Folio then stays behind (tried on macOS 27.2.1, ADR 0902).
+            center.AddObserver(new NSString("NSApplicationDidFinishLaunchingNotification"), _ => NSTimer.CreateScheduledTimer(TimeSpan.Zero, _ =>
+            {
+                if (!SetPolicy(RegularPolicy)) failed();
+            }));
+        });
+    }
+
+    private static bool SetPolicy(nint policy) => (byte)SendInt(Application(), "setActivationPolicy:", policy) != 0;
 
     /// <summary>The number on the icon in the Dock; none when empty.</summary>
     public static void SetDockBadge(string text)

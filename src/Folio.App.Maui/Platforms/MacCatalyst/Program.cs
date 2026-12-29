@@ -84,6 +84,7 @@ public static class Program
         // Folio restores its own windows with their unsaved text. The Mac would open the ones it remembers beside them, empty.
         using var defaults = new NSDictionary("NSQuitAlwaysKeepsWindows", false, "ApplePersistenceIgnoreState", true);
         NSUserDefaults.StandardUserDefaults.RegisterDefaults(defaults);
+        if (line.IsBackground) MacAppKit.StartBehind(() => log.LogWarning("macOS did not give Folio its place in the Dock back after a start in the background"));
         UIApplication.Main(args, null, typeof(AppDelegate));
         return 0;
     }

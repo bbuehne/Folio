@@ -57,7 +57,7 @@ internal sealed class FolioWindow : Window
     }
 
     /// <summary>A panel over the window gets the keyboard.</summary>
-    public void LeaveKeyboard() => _page.ActiveEditor?.LeaveKeyboard();
+    public void LeaveKeyboard() => _page.LeaveKeyboard();
 
     /// <summary>The text gets the keyboard back.</summary>
     public void TakeKeyboard() => _page.TakeKeyboard();

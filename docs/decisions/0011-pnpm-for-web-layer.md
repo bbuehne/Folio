@@ -23,7 +23,7 @@ So this is an agent judgment call, not a spec requirement. Facts checked
 ## Decision
 
 - Use pnpm with a committed `src/Folio.Web/pnpm-lock.yaml`. The pnpm version
-  is pinned in `package.json` (`"packageManager": "pnpm@12.18.0"`, set by
+  is pinned in `package.json` (`"packageManager": "pnpm@12.30.1"`, set by
   folio-53h.3); CI installs the same version.
 - CI runs `pnpm install --frozen-lockfile`.
 - Exact dependency versions in `package.json` (no `^`/`~`), per SPEC 2;

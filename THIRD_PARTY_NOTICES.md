@@ -81,7 +81,7 @@ shipped. Prompts, seeds and settings are in `assets/brand/plates/README.md` (ADR
 | resvg-py (bundles resvg) | 0.5.0 | MIT (LICENSE in the wheel, Copyright (C) 2024 baseplate-admin); resvg itself is Apache-2.0 OR MIT | `tools/brand/*.py`: renders the icon SVGs (ADR 0730); output committed, run by hand with `uv run` | https://github.com/baseplate-admin/resvg-py |
 | Pillow | 13.0.0 | MIT-CMU (HPND; wheel metadata) | `tools/brand/*.py`: writes the multi-size .ico files and composes the banner and splash (ADR 0730) | https://github.com/python-pillow/Pillow |
 | FLUX.1 [schnell] fp8 (model, run locally in ComfyUI) | flux1-schnell-fp8.safetensors | Apache-2.0 | generated the two background plates in `assets/brand/plates/` (ADR 0730); not a dependency of any build | https://huggingface.co/black-forest-labs/FLUX.1-schnell |
-| vite | 8.4.4 | MIT | web build | https://github.com/vitejs/vite |
+| vite | 8.4.6 | MIT | web build | https://github.com/vitejs/vite |
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
 | happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |
 | jsdom | 31.3.0 | MIT | web tests that run DOMPurify (it refuses in-place sanitizing under happy-dom; folio-7aq.5) | https://github.com/jsdom/jsdom |

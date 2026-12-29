@@ -228,7 +228,7 @@ internal sealed class FolderTable : UITableView
     }
 }
 
-/// <summary>One row: an arrow for a folder, a picture and the name.</summary>
+/// <summary>One row: an arrow for a folder, a picture, the name and the letter that says how it stands against Git (ADR 0906).</summary>
 internal sealed class FolderRow : UITableViewCell
 {
     public static readonly NSString Key = new(nameof(FolderRow));
@@ -243,6 +243,7 @@ internal sealed class FolderRow : UITableViewCell
     private readonly UIImageView _arrow = new() { ContentMode = UIViewContentMode.Center, TintColor = UIColor.SecondaryLabel };
     private readonly UIImageView _picture = new() { ContentMode = UIViewContentMode.Center };
     private readonly UILabel _name = new() { Font = UIFont.SystemFontOfSize(14)!, LineBreakMode = UILineBreakMode.MiddleTruncation };
+    private readonly UILabel _mark = new() { Font = UIFont.BoldSystemFontOfSize(14)!, TextColor = UIColor.Label };
     private readonly UIToolTipInteraction _tip = new();
     private WorkspaceItemViewModel? _item;
     private Action<WorkspaceItemViewModel>? _press;
@@ -254,7 +255,7 @@ internal sealed class FolderRow : UITableViewCell
     {
         BackgroundColor = UIColor.Clear;
         SelectedBackgroundView = new UIView { BackgroundColor = Chosen };
-        ContentView.AddSubviews(_arrow, _picture, _name);
+        ContentView.AddSubviews(_arrow, _picture, _name, _mark);
         AddInteraction(_tip);
         IsAccessibilityElement = true;
         AccessibilityTraits = UIAccessibilityTrait.Button;
@@ -287,6 +288,7 @@ internal sealed class FolderRow : UITableViewCell
         _picture.TintColor = item.IsFolder ? UIColor.SystemBlue : UIColor.SecondaryLabel;
         _name.Text = item.Name;
         _name.TextColor = item.IsHidden || item.IsIgnored || !item.IsEntry ? UIColor.SecondaryLabel : UIColor.Label;
+        _mark.Text = item.GitMark;
         _tip.DefaultToolTip = item.ToolTipText;
         AccessibilityLabel = item.AccessibleName;
         AccessibilityValue = item.IsFolder ? item.IsExpanded ? "folder, open" : "folder, closed" : null;
@@ -301,7 +303,12 @@ internal sealed class FolderRow : UITableViewCell
         _arrow.Frame = new CGRect(x - Arrow, 0, Arrow, room.Height);
         _picture.Frame = new CGRect(x, 0, Picture, room.Height);
         x += Picture + 4;
-        _name.Frame = new CGRect(x, 0, NMath.Max(0, room.Width - x - 8), room.Height);
+        // The mark follows the name. A long name gets shorter, so that the mark is always there.
+        nfloat mark = string.IsNullOrEmpty(_mark.Text) ? 0 : NMath.Ceiling(_mark.IntrinsicContentSize.Width);
+        nfloat gap = mark > 0 ? 8 : 0;
+        nfloat name = NMath.Max(0, NMath.Min(NMath.Ceiling(_name.IntrinsicContentSize.Width), room.Width - x - 8 - mark - gap));
+        _name.Frame = new CGRect(x, 0, name, room.Height);
+        _mark.Frame = new CGRect(x + name + gap, 0, mark, room.Height);
     }
 
     private static UIImage? Symbol(string name, nfloat size) => UIImage.GetSystemImage(name, UIImageSymbolConfiguration.Create(size));

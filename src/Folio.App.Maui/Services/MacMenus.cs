@@ -54,7 +54,7 @@ internal static class MacMenus
         [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic],
         [CommandIds.ViewHoldUpdates, CommandIds.ViewFollowEnd, CommandIds.ViewFollowChanges],
         [CommandIds.ViewNextChange, CommandIds.ViewPreviousChange, CommandIds.ViewClearChangeMarks],
-        [CommandIds.ViewShowWhatChanged],
+        [CommandIds.ViewShowWhatChanged, CommandIds.ViewShowChangesSinceCommit],
     ];
 
     /// <summary>Also the menu of a row in the sidebar.</summary>

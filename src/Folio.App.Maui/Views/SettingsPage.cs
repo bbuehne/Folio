@@ -242,6 +242,7 @@ internal sealed class SettingsPage : ContentPage
         "#historyExcluded" => (null, Text(_model.HistoryExcludedPatternsText, 14)),
         "history.exclude" => (null, StringList(_model.UserHistoryExclusions)),
         "#commentsStorage" => (null, CommentsStorage()),
+        "git.status" => (Toggle(row, () => _model.ShowGitStatus, v => _model.ShowGitStatus = v), null),
         "search.excludedFolders" => (null, StringList(_model.ExcludedFolders)),
         "largeFile.previewThresholdBytes" => Number(row, () => _model.PreviewThresholdMibText, v => _model.PreviewThresholdMibText = v, () => _model.PreviewThresholdError, ("MiB", "MiB"), Steps(1, 0.0625, 1048576)),
         "editor.wordWrap" => (Toggle(row, () => _model.WordWrap, v => _model.WordWrap = v), null),

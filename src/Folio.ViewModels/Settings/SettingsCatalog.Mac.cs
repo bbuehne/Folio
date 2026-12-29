@@ -30,6 +30,7 @@ public static partial class SettingsCatalog
         ["#historyExcluded"] = null,
         ["history.exclude"] = null,
         ["#commentsStorage"] = "Your comments on documents, each with a copy of its passage, are kept only on this computer, in Folio's data folder. Moving Folio to the Trash does not remove them; Delete all comments does.",
+        ["git.status"] = "The bottom line of the window and the folder's list show which files are modified, staged, untracked or in conflict, and Show Changes Since Last Commit in the Changes menu compares with the last commit. Folio only reads the repository.",
         ["search.excludedFolders"] = "Find in Files and Go to File leave out folders with these names at any depth, whatever they hold. Takes effect with the next search, and when the file list of Go to File refreshes (a moment after this changes).",
         ["largeFile.previewThresholdBytes"] = null,
         ["editor.wordWrap"] = null,

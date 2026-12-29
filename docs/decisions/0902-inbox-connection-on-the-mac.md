@@ -42,6 +42,8 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
    no path by itself; it is never an approval. Only what the person types or chooses goes back, and only to the session that asked.
 7. **Folio never comes to the front by itself.** The bridge starts Folio only without `--no-start` and only when none runs, with `/usr/bin/open -g -n`. macOS then starts it behind the
    window in use. In the trial the front app stayed the same; Folio's window opened behind it. A message, a question or the end of a session does not bring a window forward either.
+   - **Known limit:** when only the Finder is in front because no other program is (a fresh CI machine with macOS 27.0.1), macOS makes the new Folio the active program although `-g` asks it not to.
+     With TextEdit or a Finder that somebody brought to the front, Folio stayed behind.
    - `open` and not a child process: macOS would otherwise count Folio as part of the terminal, and ask for access to folders in the terminal's name.
    - `-n`, because a Folio with another data folder may be running, and `open` would only wake that one. If two sessions start one at
      the same moment, the lock decides (ADR 0041), and the second copy ends without a word to the first (`--background-primary`, as on Windows): a request without files
@@ -66,7 +68,7 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
 - **Automated:** `MacCommandLineTests` (the arguments, and that the bridge and the app it starts work out the same instance), `InboxHostBridgeTests`, the places in `folio-link`'s tests, and
   a rule that `Main` deals with `bridge` before anything of the app. The protocol, the switch and the checks of the user are covered by the shared tests of ADR 0041, 0840 and 0844.
 - **`tools/mac/check-bridge.swift`** against the built app, by hand and as a step of the CI job "Mac app": `welcome`; `waiting` while the switch is off; a second session; Folio ending while a session is connected;
-  no Folio with `--no-start`; a closed standard input ends the bridge; the exit codes; only protocol lines on standard output; no Dock icon; the program in front stays in front.
+  no Folio with `--no-start`; a closed standard input ends the bridge; the exit codes; only protocol lines on standard output; no Dock icon; Folio does not come to the front (the CI step opens TextEdit first, see decision 7).
 - **By hand:** a start by the bridge with a session of 11 unsaved texts to restore, once by one session and once by two at the same moment: one Folio ran, and all 11 were there afterwards, each once.
 - **Not tried:** refusing another macOS user (needs a second account); a real Claude session with `folio-link` (it comes with the panel, which has the question to answer); an app that is
   signed and downloaded.

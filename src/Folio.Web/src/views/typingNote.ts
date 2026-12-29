@@ -7,6 +7,7 @@
  */
 import { usedByInputMethod } from '../editor/composing';
 import { typedBy } from '../editor/keyboard';
+import { nobodyHasKeyboard } from './nobodyHasKeyboard';
 
 export const TYPING_NOTE_VISIBLE_MS = 15_000;
 
@@ -138,7 +139,7 @@ export class TypingNote {
   };
 
   readonly #onDismiss = (): void => {
-    const hadKeyboard = this.#hasKeyboard();
+    const hadKeyboard = this.#hasKeyboard() || nobodyHasKeyboard(this.#note.ownerDocument);
     this.hide();
     if (hadKeyboard) this.#options.restoreFocus();
   };

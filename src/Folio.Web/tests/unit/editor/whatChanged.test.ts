@@ -137,7 +137,7 @@ describe('WhatChanged', () => {
     expect(element(host).hidden).toBe(true);
   });
 
-  it('Escape in the bar dismisses it and gives focus back; Dismiss only does when the bar had focus', () => {
+  it('Escape in the bar dismisses it and gives focus back; Dismiss does too, but never takes it from something else', () => {
     const state = setup();
     const { host, bar } = state;
     bar.reloaded(info());
@@ -146,10 +146,17 @@ describe('WhatChanged', () => {
     expect(element(host).hidden).toBe(true);
     expect(state.focusRestored).toBe(1);
 
-    (document.activeElement as HTMLElement).blur();
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
     bar.reloaded(info());
-    button(host, 'dismiss').click(); // a click with no focus inside the bar (programmatic)
+    button(host, 'dismiss').click(); // a click with the focus somewhere else in the page (programmatic)
     expect(state.focusRestored).toBe(1);
+    expect(document.activeElement).toBe(other);
+
+    other.remove(); // nobody has it: the state a click leaves behind in the Mac's web view
+    bar.reloaded(info());
+    button(host, 'dismiss').click();
+    expect(state.focusRestored).toBe(2);
   });
 
   it('survives a diff that cannot open: it hides and reports to the console', () => {

@@ -77,10 +77,12 @@ test('Escape hides the note first and the change marks after it', async ({ page 
   await expect(marks).toHaveCount(0);
 });
 
-test('keys that move, shortcuts and boxes in the page show nothing', async ({ page }) => {
+test('keys that move, shortcuts and boxes in the page show nothing', async ({ page, browserName }) => {
   await open(page);
   await pane(page).focus();
-  for (const key of ['Space', 'PageDown', 'ArrowDown', 'Home', 'End', 'Enter', 'Backspace', 'F8', 'Escape', 'Control+c', 'Alt+x']) await page.keyboard.press(key);
+  for (const key of ['Space', 'PageDown', 'ArrowDown', 'Home', 'End', 'Enter', 'F8', 'Escape', 'Control+c', 'Alt+x']) await page.keyboard.press(key);
+  // In Playwright's WebKit Backspace goes back in the history and leaves the test page; the app on the Mac does not do that.
+  if (browserName !== 'webkit') await page.keyboard.press('Backspace');
   await expect(note(page)).toBeHidden();
   await page.evaluate(() => window.__folioHost.emit('editor.action', { docId: 'd1', action: 'find:preview' }));
   const find = page.locator('.folio-find-input').first();
@@ -126,6 +128,28 @@ test('Dismiss with the mouse leaves the keyboard in the page', async ({ page }) 
   await expect(pane(page)).toBeFocused(); // WebKit gives a pressed button no focus and takes it from the page
   await page.mouse.up();
   await expect(note(page)).toBeHidden();
+  await expect(pane(page)).toBeFocused();
+});
+
+test('Dismiss gives the page the keyboard when nobody has it', async ({ page }) => {
+  // The web view of the Mac app has already taken it away when the button hears of the click.
+  await open(page);
+  await pane(page).focus();
+  await page.keyboard.press('h');
+  await pane(page).evaluate((e) => { e.blur(); });
+  await note(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(note(page)).toBeHidden();
+  await expect(pane(page)).toBeFocused();
+
+  await page.evaluate(() =>
+    window.__folioHost.request('doc.applyEdits', {
+      docId: 'd1', baseVersion: 1, reason: 'reload', highlight: true, keepScroll: true,
+      edits: [{ range: { startLine: 1, startColumn: 3, endLine: 1, endColumn: 8 }, text: 'Other' }],
+    }),
+  );
+  await pane(page).evaluate((e) => { e.blur(); });
+  await page.locator('.folio-whatchanged').getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('.folio-whatchanged')).toBeHidden();
   await expect(pane(page)).toBeFocused();
 });
 

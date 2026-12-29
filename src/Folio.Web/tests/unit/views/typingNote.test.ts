@@ -84,6 +84,16 @@ describe('TypingNote', () => {
     expect(restoreFocus).toHaveBeenCalledOnce();
   });
 
+  it('gives the keyboard back when nobody has it, and never takes it from something else', () => {
+    press('a');
+    button('dismiss').click();
+    expect(restoreFocus).toHaveBeenCalledOnce();
+    press('a');
+    host.appendChild(document.createElement('input')).focus();
+    button('dismiss').click();
+    expect(restoreFocus).toHaveBeenCalledOnce();
+  });
+
   it('gives the editor the keyboard only when its button asked for Raw', () => {
     press('a');
     note.viewChanged('raw');

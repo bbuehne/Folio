@@ -10,6 +10,7 @@
  * bar (`changed.css`: it would cover the diff toolbar); it returns when that diff closes, if its lifetime has not run out.
  */
 import type { HostChangeListener, ReloadInfo } from './session';
+import { nobodyHasKeyboard } from '../views/nobodyHasKeyboard';
 
 export const WHAT_CHANGED_VISIBLE_MS = 30_000;
 
@@ -152,7 +153,7 @@ export class WhatChanged implements HostChangeListener {
   };
 
   readonly #onDismiss = (): void => {
-    const hadFocus = this.#bar.contains(this.#host.ownerDocument.activeElement);
+    const hadFocus = this.#bar.contains(this.#host.ownerDocument.activeElement) || nobodyHasKeyboard(this.#host.ownerDocument);
     this.#hide();
     if (hadFocus) this.#restoreFocus();
   };

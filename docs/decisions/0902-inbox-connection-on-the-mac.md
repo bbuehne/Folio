@@ -42,8 +42,13 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
    no path by itself; it is never an approval. Only what the person types or chooses goes back, and only to the session that asked.
 7. **Folio never comes to the front by itself.** The bridge starts Folio only without `--no-start` and only when none runs, with `/usr/bin/open -g -n`. macOS then starts it behind the
    window in use. In the trial the front app stayed the same; Folio's window opened behind it. A message, a question or the end of a session does not bring a window forward either.
-   - **Known limit:** when only the Finder is in front because no other program is (a fresh CI machine with macOS 27.0.1), macOS makes the new Folio the active program although `-g` asks it not to.
-     With TextEdit or a Finder that somebody brought to the front, Folio stayed behind.
+   - **When only the Finder is in front** because no other program is, `-g` is not enough: macOS makes the new Folio the active program all the same (seen on 27.0.1 and 27.2.1; `-j`, which starts
+     it hidden, does not help either). The event comes from macOS, not from Folio's code. macOS leaves out programs without a place in the Dock, so a Folio started with `--background-primary` is one
+     (`NSApplicationActivationPolicyAccessory`) until its launch is over, and an ordinary program from then on. That took less than a tenth of a second. A start without `--background-primary` does not go through this code.
+     - Somebody opens Folio while it starts for a session: macOS then counts it as active before the launch is over, and Folio does not step back. It comes to the front and stays there.
+     - **Known limit:** opened in just the tenth of a second in between, Folio is in front, but the menu bar may stay the Finder's. It should be right again after a
+       change to another program and back; that is expected, not checked.
+     - A session's hello is taken in on another thread and waits until the shell has attached the Inbox. Notifications and the number on the Dock icon come after that too.
    - `open` and not a child process: macOS would otherwise count Folio as part of the terminal, and ask for access to folders in the terminal's name.
    - `-n`, because a Folio with another data folder may be running, and `open` would only wake that one. If two sessions start one at
      the same moment, the lock decides (ADR 0041), and the second copy ends without a word to the first (`--background-primary`, as on Windows): a request without files
@@ -68,7 +73,12 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
 - **Automated:** `MacCommandLineTests` (the arguments, and that the bridge and the app it starts work out the same instance), `InboxHostBridgeTests`, the places in `folio-link`'s tests, and
   a rule that `Main` deals with `bridge` before anything of the app. The protocol, the switch and the checks of the user are covered by the shared tests of ADR 0041, 0840 and 0844.
 - **`tools/mac/check-bridge.swift`** against the built app, by hand and as a step of the CI job "Mac app": `welcome`; `waiting` while the switch is off; a second session; Folio ending while a session is connected;
-  no Folio with `--no-start`; a closed standard input ends the bridge; the exit codes; only protocol lines on standard output; no Dock icon; Folio does not come to the front (the CI step opens TextEdit first, see decision 7).
+  no Folio with `--no-start`; a closed standard input ends the bridge; the exit codes; only protocol lines on standard output; no Dock icon; Folio does not come to the front (on the CI machine with only the Finder there, see decision 7).
+- **`Only_a_start_in_the_background_stays_behind_the_window_in_use`** keeps the rule of decision 7 to the start for a session.
+- **With only the Finder there** (a trial on macOS 27.2.1 that hides the other programs): without the rule Folio became active in every run; with it the Finder stayed in front, and Folio had
+  its Dock icon and its window. Chosen afterwards, it came to the front with its menu bar. Opened during the start, with and without a file, it came to the front and stayed there; the tenth of
+  a second of the known limit was stretched to two seconds for the trial.
+- **Not tried:** the same with an open Finder window, and while a file on the desktop is being renamed; a question that arrives in the tenth of a second in between (read in the code only).
 - **By hand:** a start by the bridge with a session of 11 unsaved texts to restore, once by one session and once by two at the same moment: one Folio ran, and all 11 were there afterwards, each once.
 - **Not tried:** refusing another macOS user (needs a second account); a real Claude session with `folio-link` (it comes with the panel, which has the question to answer); an app that is
   signed and downloaded.

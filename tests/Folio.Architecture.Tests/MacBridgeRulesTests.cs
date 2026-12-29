@@ -21,6 +21,18 @@ public sealed class MacBridgeRulesTests
         }
     }
 
+    /// <summary>Only the start for a session, and before UIKit: a Folio that the user opens has to come to the front.</summary>
+    [Fact]
+    public void Only_a_start_in_the_background_stays_behind_the_window_in_use()
+    {
+        string program = File.ReadAllText(Path.Combine(App, "Platforms", "MacCatalyst", "Program.cs"));
+        int behind = program.IndexOf("if (line.IsBackground) MacAppKit.StartBehind(", StringComparison.Ordinal);
+
+        Assert.True(behind > 0);
+        Assert.True(behind < program.IndexOf("UIApplication.Main(", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(program, @"StartBehind\("));
+    }
+
     [Fact]
     public void The_bridge_writes_only_the_protocol_to_standard_output()
     {

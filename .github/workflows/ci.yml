@@ -367,13 +367,10 @@ jobs:
       - name: A page in the HTML view reaches nothing on the network
         run: swift tools/mac/check-network.swift src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-network"
 
-      # Against a real Folio with a data folder of its own (ADR 0902). A program is brought to the front first, as on a Mac in use: on a
-      # fresh runner only the Finder is there, and macOS then brings the new Folio to the front.
+      # Against a real Folio with a data folder of its own. Only the Finder is there on a fresh runner: the case in which macOS would bring
+      # the new Folio to the front (ADR 0902, decision 7).
       - name: A session reaches Folio through the bridge
-        run: |
-          open -a TextEdit
-          sleep 5
-          swift tools/mac/check-bridge.swift src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-bridge"
+        run: swift tools/mac/check-bridge.swift src/Folio.App.Maui/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Folio.app "$RUNNER_TEMP/folio-bridge"
 
       - name: Upload a picture of the window
         if: ${{ !cancelled() }}

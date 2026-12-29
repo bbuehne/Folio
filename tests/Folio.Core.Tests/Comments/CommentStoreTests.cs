@@ -298,16 +298,23 @@ public sealed class CommentStoreTests : IDisposable
         Assert.Empty(Directory.GetFiles(Folder, "*.tmp"));
     }
 
+    /// <summary>
+    /// Holds the document's lock, as a change in another process does. It waits for it: on macOS a program that another test is
+    /// starting can keep a released lock for a moment, and one attempt would leave the test without the lock and without a word.
+    /// </summary>
+    private static Task<CacheFileLock> HoldLock(string commentsFile) =>
+        CacheFileLock.AcquireAsync(Path.ChangeExtension(commentsFile, ".lock"), TimeSpan.FromMilliseconds(10), TimeProvider.System, Ct);
+
     [Fact]
     public async Task A_file_that_is_gone_while_a_change_runs_is_waited_for()
     {
         await Add(Store(), _doc);
         string file = FileOf(_doc);
         Task<CommentListResult> reading;
-        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        using (await HoldLock(file))
         {
             File.Move(file, file + ".away");
-            reading = Store().ListAsync(_doc, Ct);
+            reading = new CommentStore(Folder, _clock) { ReadTimeout = TimeSpan.FromMinutes(1) }.ListAsync(_doc, Ct); // not the limit's turn, however busy the machine is
             await Task.Delay(300, Ct); // far longer than a replace leaves the folder without the file
             Assert.False(reading.IsCompleted);
             File.Move(file + ".away", file);
@@ -333,7 +340,7 @@ public sealed class CommentStoreTests : IDisposable
         await Add(Store(), _doc);
         string file = FileOf(_doc);
         File.Move(file, file + ".away");
-        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        using (await HoldLock(file))
         {
             // Busy writers can keep the lock from a reader for longer than it waits, although the file is back at once.
             var store = new CommentStore(Folder, _clock) { OnMissing = () => File.Move(file + ".away", file) };
@@ -348,7 +355,7 @@ public sealed class CommentStoreTests : IDisposable
     {
         await Add(Store(), _doc);
         string file = FileOf(_doc);
-        using (CacheFileLock.TryAcquire(Path.ChangeExtension(file, ".lock"))!)
+        using (await HoldLock(file))
         {
             File.Delete(file);
             var store = new CommentStore(Folder, _clock) { ReadTimeout = TimeSpan.FromMilliseconds(50) };
@@ -365,7 +372,7 @@ public sealed class CommentStoreTests : IDisposable
     {
         await Add(Store(), _doc);
         byte[] before = File.ReadAllBytes(FileOf(_doc));
-        using (CacheFileLock.TryAcquire(Path.ChangeExtension(FileOf(_doc), ".lock"))!)
+        using (await HoldLock(FileOf(_doc)))
         {
             CommentStore store = Store(TimeSpan.FromMilliseconds(100));
             Assert.Equal(CommentStatus.Busy, (await store.AddAsync(_doc, Anchor, "x", null, Ct)).Status);

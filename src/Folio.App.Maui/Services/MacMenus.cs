@@ -46,13 +46,13 @@ internal static class MacMenus
         [CommandIds.ViewRaw, CommandIds.ViewSplit, CommandIds.ViewRendered, CommandIds.ViewCycle],
         [CommandIds.ViewShowInPdf],
         [CommandIds.ViewZoomIn, CommandIds.ViewZoomOut, CommandIds.ViewZoomReset],
-        [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewToggleOutline, CommandIds.ViewHistory, CommandIds.ViewComments, CommandIds.ViewProblems, CommandIds.ViewBacklinks],
+        [CommandIds.WorkspaceToggleSidebar, CommandIds.ViewToggleOutline, CommandIds.ViewHistory, CommandIds.ViewComments, CommandIds.ViewActivity, CommandIds.ViewProblems, CommandIds.ViewBacklinks],
     ];
 
     private static readonly string[][] Changes =
     [
         [CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic],
-        [CommandIds.ViewHoldUpdates, CommandIds.ViewFollowEnd],
+        [CommandIds.ViewHoldUpdates, CommandIds.ViewFollowEnd, CommandIds.ViewFollowChanges],
         [CommandIds.ViewNextChange, CommandIds.ViewPreviousChange, CommandIds.ViewClearChangeMarks],
         [CommandIds.ViewShowWhatChanged],
     ];
@@ -143,9 +143,10 @@ internal static class MacMenus
             var tag = new NSString(id);
             // The keys of the folder tree work in the tree only: from the menu bar, Command+Delete would also delete a file while the user types.
             bool treeOnly = command!.GestureScope == FolioCommand.FolderTreeScope;
-            return !treeOnly && MacMenuKey.FromGesture(command.ShownShortcut) is { } key
-                ? UIKeyCommand.Create(command.DisplayName, null, run, InputOf(key), ModifiersOf(key), tag)
-                : UICommand.Create(command.DisplayName, null, run, tag);
+            if (treeOnly || MacMenuKey.FromGesture(command.ShownShortcut) is not { } key) return UICommand.Create(command.DisplayName, null, run, tag);
+            UIKeyCommand item = UIKeyCommand.Create(command.DisplayName, null, run, InputOf(key), ModifiersOf(key), tag);
+            item.WantsPriorityOverSystemBehavior = InputOf(key) == "\t"; // macOS would keep Control+Tab for moving between controls
+            return item;
         }
     }
 

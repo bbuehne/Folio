@@ -57,9 +57,10 @@ internal sealed class EditorPages
 
     /// <summary>
     /// Shows the editor of <paramref name="tab"/> in <paramref name="place"/>: the one it has there, or a new one. An earlier editor of
-    /// the tab first hands over its last edits. Null when the tab is no longer <paramref name="wanted"/> after that wait.
+    /// the tab first hands over its last edits. Null when the tab is no longer <paramref name="wanted"/> after that wait. When
+    /// <paramref name="takeKeyboard"/> says no, also after that wait, the keyboard stays where the user has it.
     /// </summary>
-    public async Task<TabEditor?> ShowAsync(DocumentTabViewModel tab, Layout place, Action<TabEditor> failureChanged, Func<bool> wanted)
+    public async Task<TabEditor?> ShowAsync(DocumentTabViewModel tab, Layout place, Action<TabEditor> failureChanged, Func<bool> wanted, Func<bool> takeKeyboard)
     {
         if (_live.TryGetValue(tab, out TabEditor? editor) && editor.Panes.Parent != place)
         {
@@ -77,7 +78,7 @@ internal sealed class EditorPages
         }
 
         editor.LastShown = ++_clock;
-        editor.Show();
+        editor.Show(takeKeyboard());
         foreach (TabEditor old in _live.Values.Where(e => e != editor && !e.Panes.IsVisible).OrderByDescending(e => e.LastShown).Skip(MaxLive - 1).ToArray())
         {
             _ = ReleaseAsync(old.Tab, drain: true);

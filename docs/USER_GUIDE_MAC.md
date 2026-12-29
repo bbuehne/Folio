@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio on a Mac.
 
-Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Activity and Follow](#activity-and-follow) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
 
 A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
 
@@ -54,7 +54,7 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 
-**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history, the comments and the problems. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
+**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history, the comments, the activity and the problems. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
 
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
@@ -96,6 +96,24 @@ The **Changes** menu:
 - **Changes > Next Change** (F8) and **Changes > Previous Change** (Shift+F8) go to the marked places. On many keyboards you also hold the fn key.
 - **Changes > Clear Change Marks** removes the marks.
 - **Changes > Show What Changed** compares the text from before the last change by another program with yours. **Revert change** puts one place back, and **Revert all** all of them. The file changes only when you save.
+
+## Activity and Follow
+
+When an AI agent or another program writes several files, **View > Activity** (Control+Command+A) shows which ones, at the right of the document. It lists the files of the open folder that changed since you opened it, the newest first. A row says what happened last, how often the file changed, when, and whether it is open in a tab. Without a folder it lists changes to the files in this window's tabs.
+
+- **Open**, or **Go to tab** for a file that is already open: also with Return or a double-click on the row. One click only chooses the row.
+- **Show Changes** (Command+Return) compares the text from before the last change by another program with yours. It is there for open files only, because Folio keeps versions only of files you open.
+- **Filter by name** narrows the list to a part of a file name or folder. Down goes to the list. Escape clears the filter, and then closes the panel.
+- Files that come with a new folder are listed from their next change on.
+- Files that the sidebar hides are not listed. The list holds 1,000 files, and it is empty again when you close the folder or quit Folio.
+
+**Changes > Follow Changes**, also a button in the panel, shows the file that is being written: Folio goes to its tab and scrolls to the first changed place, or opens the file in a new tab, at the top. It is off until you turn it on, for each window by itself.
+
+Follow never brings Folio to the front. If you are typing in a panel, a search box or the settings, the keyboard stays there. If you were in the text, you are in the new file's text afterwards. It also waits for you:
+
+- It changes files at most every 2 seconds, and not within 3 seconds after you scroll, type, click in the document or change tabs. Then it goes to the file written last.
+- It does not leave a tab that is on hold, and does not go to a tab set to Static or to a file open in another window.
+- It opens only files Folio knows, and no logs or pictures.
 
 ## Local history
 
@@ -256,6 +274,7 @@ The Up and Down keys go from comment to comment, Tab goes to the buttons, and Es
 | Toggle Outline | Control+Command+O |
 | Local History | Control+Command+H |
 | Add Comment | Control+Command+Y |
+| Activity | Control+Command+A |
 | Problems | Control+Command+M |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |

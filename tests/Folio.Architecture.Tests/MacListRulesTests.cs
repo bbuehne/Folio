@@ -73,5 +73,28 @@ public class MacListRulesTests
         Assert.Contains("_page.HasMacKeyboard =", Read(Path.Combine(views, "FolioWindow.cs")), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Follow Changes must not take the keyboard from a panel (ADR 0901). The window says who selects a tab only until the first await.
+    /// </summary>
+    [Fact]
+    public void Who_selected_a_tab_is_read_before_the_first_await()
+    {
+        string page = Read(Path.Combine(ArchitectureRules.FindRepoRoot(), "src", "Folio.App.Maui", "Views", "FolioWindowPage.cs"));
+        string show = Regex.Match(page, @"async void ShowActive\(\).*?\n    \}", RegexOptions.Singleline).Value;
+        int asked = show.IndexOf("IsFollowSelecting", StringComparison.Ordinal);
+
+        Assert.True(asked >= 0 && asked < show.IndexOf("await ", StringComparison.Ordinal), show);
+        Assert.Contains("() => _textTakesKeyboard", show, StringComparison.Ordinal);
+    }
+
+    /// <summary>macOS keeps Control+Tab for moving between controls: without asking for priority, Next Tab is in the menu and its key does nothing (ADR 0901).</summary>
+    [Fact]
+    public void The_menu_asks_for_priority_for_a_key_with_tab()
+    {
+        string menus = Read(Path.Combine(ArchitectureRules.FindRepoRoot(), "src", "Folio.App.Maui", "Services", "MacMenus.cs"));
+
+        Assert.Contains("item.WantsPriorityOverSystemBehavior = InputOf(key) == \"\\t\";", menus, StringComparison.Ordinal);
+    }
+
     private static string Read(string path) => File.ReadAllText(path);
 }

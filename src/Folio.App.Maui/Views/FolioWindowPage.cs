@@ -23,6 +23,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private static readonly IValueConverter Exists = new PresentConverter();
 
     private readonly HorizontalStackLayout _tabs = new() { Spacing = 4, Padding = new Thickness(8, 6) };
+    private readonly ScrollView _tabRow;
     private readonly HorizontalStackLayout _modes = new() { Spacing = 4, Padding = new Thickness(8, 6), HorizontalOptions = LayoutOptions.End };
     private readonly Grid _bar = new() { ColumnDefinitions = [new(GridLength.Star), new(GridLength.Auto)] };
     private readonly HorizontalStackLayout _notice = new() { Spacing = 8, Padding = new Thickness(12, 8), IsVisible = false };
@@ -34,6 +35,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private readonly ColumnDefinition _folderColumn = new(0);
     private readonly ColumnDefinition _historyColumn = new(0);
     private readonly ColumnDefinition _commentsColumn = new(0);
+    private readonly ColumnDefinition _activityColumn = new(0);
     private readonly ColumnDefinition _problemsColumn = new(0);
     private readonly Grid _root;
     private FolderTree? _tree;
@@ -44,15 +46,19 @@ internal sealed partial class FolioWindowPage : ContentPage
     private EditorPages? _pages;
     private DocumentTabViewModel? _shown;
     private EarlyKeys? _between;
+    private DocumentTabViewModel? _revealed; // the tab last brought into view in the row of tabs
+    private bool _textTakesKeyboard; // the shown tab's, once it is there
 
     public FolioWindowPage()
     {
-        _bar.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _tabs }, 0);
+        _tabRow = new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _tabs };
+        _tabRow.SizeChanged += (_, _) => RevealActiveTab();
+        _bar.Add(_tabRow, 0);
         _bar.Add(_modes, 1);
         _root = new Grid
         {
             RowDefinitions = [new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto)],
-            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _commentsColumn, _problemsColumn],
+            ColumnDefinitions = [_folderColumn, new(GridLength.Star), _historyColumn, _commentsColumn, _activityColumn, _problemsColumn],
         };
         _root.Add(_folder, 0, 0);
         _root.SetRowSpan(_folder, 4);
@@ -68,6 +74,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         _notice.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#fff4ce"), Color.FromArgb("#433519"));
         _folder.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#e9e9e9"), Color.FromArgb("#2a2a2a"));
         foreach (Label label in new[] { _empty, _status }) SetTextColor(label);
+        _editors.HandlerChanged += (_, _) => WatchReader();
     }
 
     /// <summary>The user works in this window, though the Mac may not have said so yet.</summary>
@@ -83,10 +90,13 @@ internal sealed partial class FolioWindowPage : ContentPage
         window.PropertyChanged += OnWindowChanged;
         window.RegionFocusRequested += OnRegionFocusRequested;
         window.ProblemsPanelFocusRequested += OnProblemsFocusRequested;
+        window.ActivityPanelFocusRequested += OnActivityFocusRequested;
+        window.ActivityFeed.Follow.Announced += OnFollowAnnounced;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs) tab.PropertyChanged += OnTabChanged;
         DrawTabs();
         DrawFolder();
+        DrawActivity();
         DrawProblems();
         ShowActive(); // also the comments, which are the tab's
     }
@@ -97,6 +107,8 @@ internal sealed partial class FolioWindowPage : ContentPage
         window.PropertyChanged -= OnWindowChanged;
         window.RegionFocusRequested -= OnRegionFocusRequested;
         window.ProblemsPanelFocusRequested -= OnProblemsFocusRequested;
+        window.ActivityPanelFocusRequested -= OnActivityFocusRequested;
+        window.ActivityFeed.Follow.Announced -= OnFollowAnnounced;
         ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         foreach (DocumentTabViewModel tab in window.Tabs)
         {
@@ -109,6 +121,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         EndTree();
         EndSearch();
         EndComments();
+        EndActivity();
         EndProblems();
         _window = null;
     }
@@ -116,6 +129,7 @@ internal sealed partial class FolioWindowPage : ContentPage
     private void OnWindowChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is null or nameof(WindowViewModel.Workspace) or nameof(WindowViewModel.ShowsWorkspaceTree)) DrawFolder();
+        if (e.PropertyName is null or nameof(WindowViewModel.IsActivityPanelOpen)) DrawActivity();
         if (e.PropertyName is null or nameof(WindowViewModel.IsProblemsPanelOpen)) DrawProblems();
         if (e.PropertyName is null or nameof(WindowViewModel.IsCommentsPanelOpen)) DrawComments();
         if (e.PropertyName is not (null or nameof(WindowViewModel.ActiveTab))) return;
@@ -181,13 +195,35 @@ internal sealed partial class FolioWindowPage : ContentPage
         {
             bool active = ReferenceEquals(tab, window.ActiveTab);
             string name = tab.IsDirty ? tab.Title + " (edited)" : tab.Title;
-            Button open = MakeButton(name, () => window.ActiveTab = tab, active);
+            Button open = MakeButton(name, () => GoTo(tab), active);
             SemanticProperties.SetDescription(open, active ? name + ", selected tab" : name + ", tab");
             ToolTipProperties.SetText(open, tab.TabToolTip);
             Button close = MakeButton("✕", () => _ = window.CloseTabAsync(tab), active);
             SemanticProperties.SetDescription(close, "Close " + tab.Title);
             _tabs.Add(new HorizontalStackLayout { Children = { open, close } });
         }
+
+        // Not with every "(edited)": the user may have scrolled the row to look for another tab.
+        if (ReferenceEquals(_revealed, window.ActiveTab)) return;
+        _revealed = window.ActiveTab;
+        _pages?.Dispatcher.Post(RevealActiveTab);
+    }
+
+    /// <summary>With more tabs than fit, the row scrolls to the one in front: it may have come there by the keyboard or by Follow Changes.</summary>
+    private void RevealActiveTab()
+    {
+        if (_window is not { ActiveTab: { } active } window) return;
+        int index = window.Tabs.IndexOf(active);
+        if (index < 0 || index >= _tabs.Count || _root.Handler?.PlatformView is not UIKit.UIView root) return;
+        root.LayoutIfNeeded(); // the tabs were just drawn: without this they have no place yet
+        _ = _tabRow.ScrollToAsync((Element)_tabs[index], ScrollToPosition.MakeVisible, animated: false);
+    }
+
+    /// <summary>A click on the tab that Follow Changes brought to the front selects nothing new, but the user wants to be in it.</summary>
+    private void GoTo(DocumentTabViewModel tab)
+    {
+        if (ReferenceEquals(_window?.ActiveTab, tab)) TakeKeyboard();
+        else if (_window is not null) _window.ActiveTab = tab;
     }
 
     private void DrawFolder()
@@ -310,7 +346,9 @@ internal sealed partial class FolioWindowPage : ContentPage
     /// <summary>The text gets the keyboard, unless a file is being opened: that one will have it.</summary>
     public void TakeKeyboard()
     {
-        if (_between is null) ActiveEditor?.TakeKeyboard();
+        if (_between is not null) return;
+        _textTakesKeyboard = true;
+        ActiveEditor?.TakeKeyboard();
     }
 
     /// <summary>
@@ -377,6 +415,8 @@ internal sealed partial class FolioWindowPage : ContentPage
     private async void ShowActive()
     {
         DocumentTabViewModel? tab = _window?.ActiveTab;
+        bool followed = _window is { IsFollowSelecting: true };
+        _textTakesKeyboard = !followed || !IsKeyboardBesideText();
         if (!ReferenceEquals(tab, _shown))
         {
             if (_shown is not null) _pages!.Find(_shown)?.Hide();
@@ -388,7 +428,7 @@ internal sealed partial class FolioWindowPage : ContentPage
         DrawDocumentState();
         DrawNotice();
         DrawHistory();
-        DrawComments();
+        DrawComments(stay: followed);
         FitPanes(); // text and preview side by side need more room than one of them
         if (tab is null)
         {
@@ -396,14 +436,14 @@ internal sealed partial class FolioWindowPage : ContentPage
             return;
         }
 
-        TabEditor? editor = await _pages!.ShowAsync(tab, _editors, OnFailureChanged, () => ReferenceEquals(_shown, tab)).ConfigureAwait(true);
+        TabEditor? editor = await _pages!.ShowAsync(tab, _editors, OnFailureChanged, () => ReferenceEquals(_shown, tab), () => _textTakesKeyboard).ConfigureAwait(true);
         if (editor is not null) DrawFailure(editor);
     }
 
     private void OnFailureChanged(TabEditor editor)
     {
         if (!ReferenceEquals(editor.Tab, _shown)) return;
-        editor.Show();
+        editor.Show(editor.WantsKeyboard);
         DrawFailure(editor);
     }
 

@@ -334,6 +334,13 @@ public sealed partial class WindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// True while follow mode, not the user, selects a tab: in <see cref="INotifyPropertyChanged.PropertyChanged"/> of <see cref="ActiveTab"/>.
+    /// A shell that gives a new tab the keyboard leaves it where it is then (ADR 0901). False again as soon as the tab is selected: read it
+    /// before the first await.
+    /// </summary>
+    public bool IsFollowSelecting => _followSelecting;
+
     /// <summary>Follow mode reached a tab (ADR 0835): a tab that was open has the outside write marked, so the page goes to its first mark.</summary>
     private void OnFollowSwitched(object? sender, FollowSwitchedEventArgs e)
     {

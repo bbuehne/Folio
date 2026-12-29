@@ -23,7 +23,8 @@ internal sealed class CommentsPanel : Grid, IDisposable
     /// <param name="close">The user closes the panel.</param>
     /// <param name="tookKeyboard">The user went from the document to the panel.</param>
     /// <param name="toText">The user goes back to the document.</param>
-    public CommentsPanel(CommentsPanelViewModel? model, Action close, Action tookKeyboard, Action toText, IUiDispatcher dispatcher)
+    /// <param name="typed">The user writes a comment or a reply.</param>
+    public CommentsPanel(CommentsPanelViewModel? model, Action close, Action tookKeyboard, Action toText, Action typed, IUiDispatcher dispatcher)
     {
         Model = model;
         var title = new Label { Text = "Comments", FontSize = 14, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center };
@@ -49,7 +50,7 @@ internal sealed class CommentsPanel : Grid, IDisposable
         AutomationId = "CommentsPanel";
         if (model is not null)
         {
-            _list = new CommentList { Model = model, Dispatcher = dispatcher, Close = close, TookKeyboard = tookKeyboard, ToText = toText };
+            _list = new CommentList { Model = model, Dispatcher = dispatcher, Close = close, TookKeyboard = tookKeyboard, ToText = toText, Typed = typed };
             AddWide(_list, 4);
             model.PropertyChanged += OnModelChanged;
         }
@@ -127,6 +128,9 @@ internal sealed class CommentList : View
     public required Action TookKeyboard { get; init; }
 
     public required Action ToText { get; init; }
+
+    /// <summary>The user writes in one of the boxes.</summary>
+    public required Action Typed { get; init; }
 
     public CommentStack? Native => (Handler as CommentListHandler)?.PlatformView;
 }
@@ -253,6 +257,8 @@ internal sealed class CommentStack : UIView, ICommentKeys
 
     public void Took(UIView part) => _view.TookKeyboard();
 
+    public void Typed() => _view.Typed();
+
     [Export(CommentKeys.Action)]
     public void OnKey(UIKeyCommand key) => Press(this, key);
 
@@ -288,7 +294,11 @@ internal sealed class CommentStack : UIView, ICommentKeys
 
     private static bool CanStop(UIView view)
     {
-        if (view is UIControl { Enabled: false }) return false;
+        return view is not UIControl { Enabled: false } && IsShown(view);
+    }
+
+    private static bool IsShown(UIView view)
+    {
         for (UIView? at = view; at is not null and not CommentStack; at = at.Superview)
         {
             if (at.Hidden) return false;
@@ -372,11 +382,11 @@ internal sealed class CommentStack : UIView, ICommentKeys
     private void OnRefreshed(object? sender, EventArgs e)
     {
         DrawRows();
-        if (!_hadKeyboard || HasKeyboard) return;
-        // The comment with the keyboard is gone. After something the user did the model says next where to go; else the panel keeps it.
+        if (!_hadKeyboard || Holder(this) is { } holder && IsShown(holder)) return;
+        // The comment with the keyboard is gone, or hidden: another program resolved it. After something the user did the model says next where to go; else the panel keeps it.
         _view.Dispatcher.Post(() =>
         {
-            if (Window is not null && !HasKeyboard && KeyboardIsNowhere) TakeKeyboard();
+            if (Window is not null && (Holder(this) is { } still ? !IsShown(still) : KeyboardIsNowhere)) TakeKeyboard();
         });
     }
 

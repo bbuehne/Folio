@@ -93,13 +93,17 @@ internal sealed class TabEditor : IContentPolicyTarget, IAsyncDisposable
 
     private BridgeEndpoint Endpoint { get; }
 
-    public void Show()
+    /// <summary>The user is not in a view of the Mac's own: the keyboard belongs in this tab while it is shown.</summary>
+    public bool WantsKeyboard => !_elsewhere;
+
+    public void Show(bool takeKeyboard)
     {
         _shown = true;
         Panes.IsVisible = Session.OpenFailure is null;
         Arrange();
         if (_recovery.Shown()) View.Load();
-        TakeKeyboard();
+        if (takeKeyboard) TakeKeyboard();
+        else LeaveKeyboard();
     }
 
     /// <summary>

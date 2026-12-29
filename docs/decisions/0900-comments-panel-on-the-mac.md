@@ -19,6 +19,8 @@
 - **The new comment stays at the top** while the comments scroll below it.
 - **A comment keeps its view as long as it exists.** An agent's reply, or a comment that is resolved, takes neither the keyboard nor the cursor
   from a reply that is being written.
+- **When another program resolves the comment that has the keyboard,** the keyboard goes to the next visible one, or to the panel. In the first version it
+  stayed on the hidden comment, and no frame showed where it was (corrected with ADR 0901).
 - **Up, Down, Home and End** go between comments, **Return** goes to the passage, **Tab** goes through the comment, its boxes and buttons and at the end to
   the text, **Command+Return** saves, **Escape** closes the panel and keeps what is being written.
 - **In a box, Return is a new line.** macOS also asks the views around a box for their keys, so these have keys only while they have the

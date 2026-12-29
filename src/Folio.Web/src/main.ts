@@ -62,7 +62,7 @@ import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from '.
 import { TypingNote } from './views/typingNote';
 import { keepPaneKeyboard } from './views/macPaneKeyboard';
 import { createViewLayout } from './views/viewLayout';
-import { windowErrorReport } from './host/pageErrors';
+import { rejectionReport, windowErrorReport } from './host/pageErrors';
 import { createEditorFind } from './find/editorFind';
 import { PreviewFindBar } from './find/findBar';
 import { FindRouter, parseFindAction } from './find/findCommands';
@@ -834,8 +834,8 @@ async function connectHost(): Promise<void> {
     if (report !== undefined) emit('error.report', report);
   });
   window.addEventListener('unhandledrejection', (e) => {
-    const reason: unknown = e.reason;
-    emit('error.report', { message: reason instanceof Error ? reason.message : String(reason), source: 'unhandledRejection' });
+    const report = rejectionReport(e.reason);
+    if (report !== undefined) emit('error.report', report);
   });
 }
 

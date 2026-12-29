@@ -87,3 +87,13 @@ word itself, at most 30 characters. No link is taken from a list.
   a secret, and `Read` waits for the answer. The shell should not call it on the UI thread.
 - The tests use a keychain file of their own and cover reading, replacing and deleting. They forbid macOS to ask
   for a password on the screen, so a locked keychain fails the test. What a refused write does is not covered.
+
+## Amendment 2026-12-28: two writers at the same time (folio-kgc.46)
+
+In a keychain file macOS finds an entry and changes it in two steps. When another writer replaces the entry in between, the update fails with -67701 (`errSecInvalidRecord`), or finds
+nothing and the add after it finds a duplicate. On a Mac with macOS 27.2.1 this failed the test with 16 writers.
+
+- **In one process** a lock lets one `Write` or `Delete` at a time through, whichever store it comes from. `Read` does not wait for it.
+- **Between processes** those two cases, and no other error, start again from the update: four tries in all, 20 ms apart, then the `IOException` as before.
+- **Not known:** whether that is enough for two processes that share a keychain file. In a small trial outside Folio the second one's updates mostly failed with -25299, which is not tried again. Today
+  `Write` has one caller, and a Mac Catalyst app uses its own part of the Keychain instead of a file; there this was not tried.

@@ -116,9 +116,19 @@ export interface MonacoEditorPort extends EditorPort {
   readonly editor: MonacoEditor.IStandaloneCodeEditor;
 }
 
+/**
+ * Lets the theme's colours reach what Monaco puts beside the editor in `container`. With `fixedOverflowWidgets` that is the
+ * right-click menu (microsoft/monaco-editor issue 5511), and Monaco declares its colours only on elements of its own classes.
+ * The diff editor needs no help: its menus stay inside it.
+ */
+export function carryEditorColours(container: HTMLElement): void {
+  container.classList.add('monaco-component');
+}
+
 /** Creates the editor in `container` and returns the port the session drives. */
 export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): MonacoEditorPort {
   applyFolioThemes(monaco, { mode: 'light', accent: '#0078d4', reducedMotion: false });
+  carryEditorColours(container);
   const editor = monaco.editor.create(container, {
     model: null,
     automaticLayout: true,

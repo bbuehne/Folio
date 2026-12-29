@@ -27,6 +27,7 @@ import type {
 import { BridgeRequestError } from '../bridge/client';
 import { hunkAtLine, hunkLine, stepHunk, type LineChange } from '../editor/diffHunks';
 import { keepLeftSideWrap } from '../editor/diffWrap';
+import { carryEditorColours } from '../editor/monacoAdapter';
 import type { Monaco } from '../editor/monacoSetup';
 import { takenByEditor } from '../editor/takenByEditor';
 import { exceedsUtf8Bytes } from '../render/preview';
@@ -430,6 +431,7 @@ export class HistoryView {
     const monaco = this.#monaco;
     const model = monaco.editor.createModel(version.text, version.languageId);
     this.#models = [model];
+    carryEditorColours(this.#editorHost);
     const editor = monaco.editor.create(this.#editorHost, {
       model,
       readOnly: true,

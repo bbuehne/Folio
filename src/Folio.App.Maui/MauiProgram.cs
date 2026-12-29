@@ -22,6 +22,7 @@ public static class MauiProgram
                 handlers.AddHandler<HistoryList, HistoryListHandler>();
                 handlers.AddHandler<CommentList, CommentListHandler>();
                 handlers.AddHandler<LinkList, LinkListHandler>();
+                handlers.AddHandler<ActivityList, ActivityListHandler>();
                 handlers.AddHandler<ShortcutList, ShortcutListHandler>();
             });
         return builder.Build();

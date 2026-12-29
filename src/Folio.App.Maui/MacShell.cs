@@ -190,6 +190,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         CommandIds.WorkspaceToggleIgnored => window.Workspace?.ShowIgnored,
         CommandIds.ViewHistory => window.ActiveTab?.IsHistoryPanelOpen,
         CommandIds.ViewComments => window.IsCommentsPanelOpen,
+        CommandIds.ViewActivity => window.IsActivityPanelOpen,
+        CommandIds.ViewFollowChanges => window.ActivityFeed.Follow.IsOn,
         CommandIds.ViewRaw => window.ActiveTab?.ViewMode == ViewMode.Raw,
         CommandIds.ViewSplit => window.ActiveTab?.ViewMode == ViewMode.Split,
         CommandIds.ViewRendered => window.ActiveTab?.ViewMode == ViewMode.Rendered,

@@ -224,6 +224,29 @@ public sealed class ActivityFeedWindowTests : IDisposable
         Assert.Same(b, window.ActiveTab);
     }
 
+    /// <summary>The Mac shell leaves the keyboard where the user is when follow, not the user, brings a tab to the front (ADR 0901).</summary>
+    [Fact]
+    public async Task The_window_says_whether_follow_or_the_user_selects_the_tab()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        window.ActivityFeed.Follow.IsOn = true;
+        var said = new List<(DocumentTabViewModel? Tab, bool ByFollow)>();
+        window.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(WindowViewModel.ActiveTab)) said.Add((window.ActiveTab, window.IsFollowSelecting));
+        };
+
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), a.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.False(window.IsFollowSelecting);
+        window.ActiveTab = b;
+
+        Assert.Equal([(a, true), (b, false)], said);
+        Assert.False(window.IsFollowSelecting);
+    }
+
     // ---- watch modes (ADR 0838) ----------------------------------------------------------------------------------------
 
     [Fact]

@@ -15,6 +15,9 @@ internal interface ICommentKeys
     /// <summary>A part got the keyboard.</summary>
     void Took(UIView part);
 
+    /// <summary>The user writes.</summary>
+    void Typed();
+
     /// <summary>A key of <see cref="CommentKeys"/> in <paramref name="part"/>.</summary>
     void Press(UIView part, UIKeyCommand key);
 }
@@ -140,7 +143,11 @@ internal sealed class CommentBox : UITextView
         InlinePredictionType = UITextInlinePredictionType.No;
         AllowsEditingTextAttributes = false;
         HeightAnchor.ConstraintEqualTo(BoxHeight).Active = true;
-        Changed += (_, _) => _write(Text ?? string.Empty);
+        Changed += (_, _) =>
+        {
+            _write(Text ?? string.Empty);
+            _keys.Typed();
+        };
         // Not Editable = false: that would take the keyboard away, and a save that fails gives the text back to go on with.
         ShouldChangeText = (_, _, _) => !IsLocked;
         DrawBorder();

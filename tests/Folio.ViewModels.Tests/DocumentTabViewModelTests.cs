@@ -55,6 +55,141 @@ public sealed class DocumentTabViewModelTests
     }
 
     [Fact]
+    public async Task A_file_locked_in_Finder_makes_the_tab_read_only_and_says_so_until_it_is_unlocked()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("locked.md", "original\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        var changed = new List<string?>();
+        FileProtection now = FileProtection.ReadOnly;
+        tab.AttributeReader = _ => now;
+        await tab.RefreshFileAttributesAsync();
+        Assert.DoesNotContain("locked", tab.ReadOnlyMessage);
+
+        now = FileProtection.Locked;
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnlyFile);
+        Assert.Contains("Clear Locked in Finder", tab.ReadOnlyMessage);
+        Assert.Contains(nameof(DocumentTabViewModel.ReadOnlyMessage), changed);
+        Assert.DoesNotContain(nameof(DocumentTabViewModel.IsReadOnly), changed); // it was read-only before
+        Assert.False(tab.CanSave);
+        Assert.True(tab.CanSaveAs);
+
+        now = FileProtection.None;
+        await tab.RefreshFileAttributesAsync();
+        Assert.False(tab.IsReadOnly);
+        Assert.Null(tab.ReadOnlyMessage);
+    }
+
+    [Fact]
+    public async Task Looking_again_never_puts_a_second_read_beside_one_that_hangs_and_looks_once_more_after_it()
+    {
+        using var dir = new TempDir();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.Write("a.md", "x\n"), new FakeDialogs());
+        using var release = new ManualResetEventSlim();
+        int reads = 0;
+        tab.AttributeReader = _ =>
+        {
+            if (Interlocked.Increment(ref reads) > 1) return FileProtection.Locked; // locked while the first read hung
+            release.Wait(Ct);
+            return FileProtection.None;
+        };
+        Task first = tab.RefreshFileAttributesAsync();
+        for (int i = 0; i < 20; i++) tab.NoteFileMayHaveChanged();
+        Assert.False(first.IsCompleted);
+
+        release.Set();
+        await first.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Equal(2, reads);
+        Assert.True(tab.IsReadOnlyFile);
+    }
+
+    [Fact]
+    public async Task A_read_that_hangs_on_the_old_path_neither_answers_for_the_new_one_nor_keeps_it_from_being_read()
+    {
+        using var dir = new TempDir();
+        string old = dir.Write("a.md", "x\n");
+        string moved = dir.Write("b.md", "x\n");
+        DocumentTabViewModel tab = await OpenTabAsync(old, new FakeDialogs());
+        using var release = new ManualResetEventSlim();
+        var readNew = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.AttributeReader = path =>
+        {
+            if (path != old)
+            {
+                readNew.TrySetResult();
+                return FileProtection.None;
+            }
+
+            release.Wait(Ct);
+            return FileProtection.Locked;
+        };
+        Task first = tab.RefreshFileAttributesAsync();
+        tab.FollowMove(moved);
+        tab.NoteFileMayHaveChanged();
+        await readNew.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        release.Set();
+        await first.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.False(tab.IsReadOnlyFile);
+    }
+
+    [Fact]
+    public async Task A_read_from_before_a_save_does_not_make_the_saved_file_read_only()
+    {
+        using var dir = new TempDir();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.Write("a.md", "x\n"), new FakeDialogs());
+        tab.ApplyEdits([Insert("A")]);
+        using var release = new ManualResetEventSlim();
+        tab.AttributeReader = _ =>
+        {
+            release.Wait(Ct);
+            return FileProtection.Locked;
+        };
+        Task before = tab.RefreshFileAttributesAsync();
+        Assert.True(await tab.SaveAsync(Ct));
+
+        release.Set();
+        await before.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.False(tab.IsReadOnlyFile);
+    }
+
+    [Theory]
+    [InlineData(FileProtection.ReadOnly)]
+    [InlineData(FileProtection.Locked)]
+    public async Task A_file_protected_and_freed_again_while_the_tab_has_edits_keeps_them_and_Save_As_works(FileProtection protection)
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.Write("a.md", "x\n"), dialogs);
+        tab.ApplyEdits([Insert("A")]);
+        string text = tab.Document.Text;
+
+        tab.AttributeReader = _ => protection;
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+        Assert.False(tab.CanSave);
+        Assert.True(tab.CanSaveAs);
+
+        tab.AttributeReader = _ => FileProtection.None;
+        await tab.RefreshFileAttributesAsync();
+        Assert.False(tab.IsReadOnly);
+        Assert.True(tab.CanSave);
+
+        tab.AttributeReader = _ => protection;
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsDirty);
+        Assert.Equal(text, tab.Document.Text);
+        string copy = dir.File("copy.md");
+        dialogs.SaveAsAnswers.Enqueue(copy);
+        Assert.True(await tab.SaveAsAsync(Ct));
+        Assert.Equal(text, await File.ReadAllTextAsync(copy, Ct));
+        Assert.False(tab.IsReadOnly);
+    }
+
+    [Fact]
     public async Task Save_As_from_a_file_with_the_read_only_attribute_writes_the_copy_and_clears_the_state()
     {
         using var dir = new TempDir();
@@ -102,12 +237,12 @@ public sealed class DocumentTabViewModelTests
         {
             olderStarted.SetResult();
             releaseOlder.Task.Wait(TestContext.Current.CancellationToken);
-            return false; // what the file was when this read looked
+            return FileProtection.None; // what the file was when this read looked
         };
         Task older = tab.RefreshFileAttributesAsync();
         await olderStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
-        tab.AttributeReader = _ => true; // the attribute is set now
+        tab.AttributeReader = _ => FileProtection.ReadOnly; // the attribute is set now
         await tab.RefreshFileAttributesAsync();
         Assert.True(tab.IsReadOnly);
 
@@ -131,13 +266,13 @@ public sealed class DocumentTabViewModelTests
         tab.AttributeReader = _ =>
         {
             releaseOlder.Task.Wait(TestContext.Current.CancellationToken);
-            return true;
+            return FileProtection.ReadOnly;
         };
         Task older = tab.RefreshFileAttributesAsync();
         tab.AttributeReader = _ =>
         {
             releaseNewer.Task.Wait(TestContext.Current.CancellationToken);
-            return true;
+            return FileProtection.ReadOnly;
         };
         Task newer = tab.RefreshFileAttributesAsync();
 

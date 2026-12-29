@@ -1087,6 +1087,12 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     {
         ArgumentNullException.ThrowIfNull(window);
         int index = _mostRecentFirst.IndexOf(window);
+        if (index >= 0 && window.ActiveTab is { FilePath: not null } tab)
+        {
+            // The person may come back from Finder or File Explorer, where the file was locked, unlocked or made writable (ADR 0180).
+            tab.NoteFileMayHaveChanged();
+        }
+
         if (index <= 0)
         {
             return;

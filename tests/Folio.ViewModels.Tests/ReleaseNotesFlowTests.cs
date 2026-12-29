@@ -296,6 +296,11 @@ public sealed class ReleaseNotesFlowTests : IDisposable
         Assert.False(tab.CanSave);
         Assert.Equal(ReleaseNotesViewer.ReadOnlyNotice, tab.ReadOnlyMessage);
         Assert.DoesNotContain("Clear the attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+
+        t.App.NotifyWindowActivated(t.App.Windows.Single()); // the file is looked at again
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+        Assert.Equal(ReleaseNotesViewer.ReadOnlyNotice, tab.ReadOnlyMessage);
     }
 
     [Fact]

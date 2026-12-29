@@ -191,7 +191,7 @@ Folio only reads: it writes nothing to a repository, starts no program and downl
 
 Only the matched text changes. A file that is open in a tab is changed in the tab, not on disk: Command+Z there takes it back, and the file changes when you save. With a regular expression, `$1` or `${name}` puts in what a group matched, and `$$` a dollar sign.
 
-Folio leaves a file alone, and says why, when it changed since the search, is read-only or cannot be saved exactly as it was read.
+Folio leaves a file alone, and says why, when it changed since the search, is read-only or locked, or cannot be saved exactly as it was read.
 
 **Undo Replace in Files**, shown with the result, puts back the files as they were, except those that changed again since. It undoes the last replace only, and only until Folio is quit.
 

@@ -140,9 +140,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private string _encodingDisplay = string.Empty;
     private string _lineEndingDisplay = string.Empty;
     private ReadOnlyReason _readOnlyReason;
-    private bool _fileReadOnly;
+    private FileProtection _fileProtection;
     private readonly Lock _attributeReadGate = new();
-    private (string? Path, Task<bool?> ReadOnly) _newestAttributeRead = (null, Task.FromResult<bool?>(null));
+    private (string? Path, Task<FileProtection?> Protection) _newestAttributeRead = (null, Task.FromResult<FileProtection?>(null));
+    private bool _lookAtFileAgain;
     private int? _pendingRevealLine;
     private int? _pendingRevealColumn;
     private (int Line, int Column)? _pendingRevealEnd;
@@ -268,10 +269,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     internal Func<TextDocument, string, CancellationToken, Task<SaveResult>>? SaveAsWriter { get; set; }
 
     /// <summary>
-    /// Test seam: replaces the read of the file's read-only attribute (default: <see cref="ReadsAsReadOnly"/>) so a test can
+    /// Test seam: replaces the read of the file's read-only attribute (default: <see cref="ReadProtection"/>) so a test can
     /// make overlapping reads finish in a chosen order. Production code never sets it.
     /// </summary>
-    internal Func<string, bool?>? AttributeReader { get; set; }
+    internal Func<string, FileProtection?>? AttributeReader { get; set; }
 
     /// <summary>
     /// Set by the editor's <see cref="Editor.BridgeSession"/> while a page shows this tab: the pre-save consistency check
@@ -353,7 +354,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// True when the document cannot be edited or saved in place: its content cannot be preserved (ADR 0016) or the
     /// file has the Windows read-only attribute (ADR 0180).
     /// </summary>
-    public bool IsReadOnly => _readOnlyReason != ReadOnlyReason.None || _fileReadOnly;
+    public bool IsReadOnly => _readOnlyReason != ReadOnlyReason.None || IsReadOnlyFile;
 
     /// <summary>Why the document content is read-only, or <see cref="ReadOnlyReason.None"/>. Not set by the file attribute: see <see cref="IsReadOnlyFile"/>.</summary>
     public ReadOnlyReason ReadOnlyReason => _readOnlyReason;
@@ -365,11 +366,11 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     public bool IsText => _document.IsText;
 
     /// <summary>
-    /// True when the file on disk has the read-only attribute (ADR 0180). Unlike <see cref="ReadOnlyReason"/> this is a
+    /// True when the file on disk has the read-only attribute, or is locked on a Mac (ADR 0180). Unlike <see cref="ReadOnlyReason"/> this is a
     /// property of the file, not of the text, so Save As stays available and the state follows the file
     /// (<see cref="RefreshFileAttributesAsync"/>).
     /// </summary>
-    public bool IsReadOnlyFile => _fileReadOnly;
+    public bool IsReadOnlyFile => _fileProtection != FileProtection.None;
 
     /// <summary>
     /// Set by the app for a document that is Folio's own copy (the release notes, ADR 0822): its read-only attribute is Folio's
@@ -391,15 +392,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private string? _appOwnedReadOnlyMessage;
 
-    /// <summary>What a file that may not be written says. A Mac has no attribute for that: there it is the file's permissions.</summary>
-    private static string ReadOnlyFileMessage { get; } = SystemWords.IsMac
+    /// <summary>What a file that may not be written says. A Mac has no attribute for that: there it is the file's permissions, or a lock.</summary>
+    private string ReadOnlyFileMessage => _fileProtection == FileProtection.Locked
+        ? "This file is locked, so editing is disabled. Clear Locked in Finder (File > Get Info) to edit it, or use Save As to keep a copy."
+        : SystemWords.IsMac
         ? "You do not have permission to write to this file, so editing is disabled. Change that in Finder (File > Get Info, Sharing & Permissions) to edit it, or use Save As to keep a copy."
         : "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy.";
 
     /// <summary>The notice to show for a read-only document, or null.</summary>
     public string? ReadOnlyMessage => _readOnlyReason switch
     {
-        ReadOnlyReason.None => _fileReadOnly
+        ReadOnlyReason.None => IsReadOnlyFile
             ? _appOwnedReadOnlyMessage ?? ReadOnlyFileMessage
             : null,
         ReadOnlyReason.NotText => null, // nobody expects to type into a picture
@@ -410,7 +413,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     /// <summary>
     /// Re-reads the file's read-only attribute (ADR 0180) and updates <see cref="IsReadOnly"/>. Cheap (one stat, off the
-    /// UI thread); called when the tab is opened, becomes the active tab, is reverted or saved. The M3 change monitor can
+    /// UI thread); called when the tab is opened, becomes the active tab, is reverted or saved, and when its window comes to the front. The M3 change monitor can
     /// call it when it sees an attribute-only change. Failures to read the attribute leave the state as it was.
     /// </summary>
     public async Task RefreshFileAttributesAsync()
@@ -419,37 +422,63 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         // monitor asked again) and finish in any order, so an older read that saw the attribute before it changed must not
         // land after a newer one and put the old state back. An overtaken call waits for the newest read and sets its answer, so
         // every caller goes on with a settled state (folio-0cqx).
-        Func<string, bool?> reader = AttributeReader ?? ReadsAsReadOnly;
-        (string? Path, Task<bool?> ReadOnly) read;
+        Func<string, FileProtection?> reader = AttributeReader ?? ReadProtection;
+        (string? Path, Task<FileProtection?> Protection) read;
         lock (_attributeReadGate)
         {
-            read = _filePath is { } path ? (path, Task.Run(() => reader(path))) : (null, Task.FromResult<bool?>(false));
+            read = _filePath is { } path ? (path, Task.Run(() => reader(path))) : (null, Task.FromResult<FileProtection?>(FileProtection.None));
             _newestAttributeRead = read;
+            _lookAtFileAgain = false; // this read starts after whatever asked for it
         }
 
-        bool? readOnly;
+        FileProtection? protection;
         while (true)
         {
-            readOnly = await read.ReadOnly.ConfigureAwait(true);
+            protection = await read.Protection.ConfigureAwait(true);
             lock (_attributeReadGate)
             {
-                if (read.ReadOnly == _newestAttributeRead.ReadOnly) break;
+                if (read.Protection == _newestAttributeRead.Protection)
+                {
+                    if (!_lookAtFileAgain || _filePath is not { } path) break;
+                    _newestAttributeRead = (path, Task.Run(() => reader(path)));
+                    _lookAtFileAgain = false;
+                }
+
                 read = _newestAttributeRead;
             }
         }
 
-        if (readOnly is { } value && string.Equals(_filePath, read.Path, StringComparison.Ordinal))
+        if (protection is { } value && string.Equals(_filePath, read.Path, StringComparison.Ordinal))
         {
-            SetFileReadOnly(value);
+            SetFileProtection(value);
         }
     }
 
-    /// <summary>The read-only attribute of <paramref name="path"/>, or null when it cannot be read (missing, no access).</summary>
-    internal static bool? ReadsAsReadOnly(string path)
+    /// <summary>
+    /// The file may have been locked, unlocked or made writable while the person was elsewhere: its tab or its window comes to the
+    /// front. Looks again, but never starts a second read of the same file beside one under way: that one is followed by one more,
+    /// so a network share that does not answer collects no waiting reads (folio-kgc.56).
+    /// </summary>
+    internal void NoteFileMayHaveChanged()
+    {
+        lock (_attributeReadGate)
+        {
+            if (!_newestAttributeRead.Protection.IsCompleted && string.Equals(_newestAttributeRead.Path, _filePath, StringComparison.Ordinal))
+            {
+                _lookAtFileAgain = true;
+                return;
+            }
+        }
+
+        _ = RefreshFileAttributesAsync();
+    }
+
+    /// <summary>What protects the file at <paramref name="path"/>, or null when it cannot be read (missing, no access).</summary>
+    internal static FileProtection? ReadProtection(string path)
     {
         try
         {
-            return File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
+            return FileProtections.Read(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -457,15 +486,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         }
     }
 
-    internal void SetFileReadOnly(bool value)
+    internal void SetFileReadOnly(bool value) => SetFileProtection(value ? FileProtection.ReadOnly : FileProtection.None);
+
+    internal void SetFileProtection(FileProtection value)
     {
-        if (_fileReadOnly == value)
+        if (_fileProtection == value)
         {
             return;
         }
 
         bool before = IsReadOnly;
-        _fileReadOnly = value;
+        _fileProtection = value;
         OnPropertyChanged(nameof(IsReadOnlyFile));
         OnPropertyChanged(nameof(ReadOnlyMessage));
         OnPropertyChanged(nameof(CanChangeEncoding));
@@ -1056,6 +1087,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         Replace(next, cause);
         IsExternallyChanged = false;
+        lock (_attributeReadGate)
+        {
+            // A read that looked before this write must not bring back what it saw.
+            _newestAttributeRead = (_filePath, Task.FromResult<FileProtection?>(FileProtection.None));
+            _lookAtFileAgain = false;
+        }
+
         SetFileReadOnly(false); // A write only succeeds on a file without the attribute.
     }
 

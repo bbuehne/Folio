@@ -29,6 +29,53 @@ public sealed class AppViewModelTests
     }
 
     [Fact]
+    public async Task A_window_that_comes_to_the_front_looks_again_whether_its_file_may_be_written()
+    {
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        await t.App.OpenPathsAsync([path], newWindow: false, Ct);
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        DocumentTabViewModel tab = window.ActiveTab!;
+        await tab.RefreshFileAttributesAsync();
+        Assert.False(tab.IsReadOnlyFile);
+
+        tab.AttributeReader = _ => FileProtection.Locked; // locked in Finder meanwhile; the window was the last one used all along
+        t.App.NotifyWindowActivated(window);
+        await tab.RefreshFileAttributesAsync(); // waits for the read above or a newer one
+        Assert.True(tab.IsReadOnlyFile);
+    }
+
+    [Fact]
+    public async Task An_answer_about_a_file_that_comes_after_its_tab_was_closed_changes_nothing_in_the_window()
+    {
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        await t.App.OpenPathsAsync([dir.Write("a.md", "x\n"), dir.Write("b.md", "y\n")], newWindow: false, Ct);
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        DocumentTabViewModel tab = window.ActiveTab!;
+        using var release = new ManualResetEventSlim();
+        tab.AttributeReader = _ =>
+        {
+            release.Wait(Ct);
+            return FileProtection.Locked;
+        };
+        Task read = tab.RefreshFileAttributesAsync();
+        Assert.True(await window.CloseTabAsync(tab, Ct));
+        DocumentTabViewModel left = window.ActiveTab!;
+        await left.RefreshFileAttributesAsync();
+        var changed = new List<string?>();
+        window.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        release.Set();
+        await read.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Same(left, Assert.Single(window.Tabs));
+        Assert.False(left.IsReadOnlyFile);
+        Assert.Empty(changed);
+    }
+
+    [Fact]
     public async Task Closing_the_most_recent_window_falls_back_to_the_previous_one()
     {
         using var t = new TestApp();

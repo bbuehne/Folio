@@ -144,6 +144,9 @@ internal static partial class MacFileSystem
         }
     }
 
+    /// <summary>Whether the file (following a symbolic link) is locked: "Locked" in Finder, or a flag that forbids replacing it just the same.</summary>
+    public static bool IsLocked(string path) => (ReadAttributes(path).Flags & LockedFlags) != 0;
+
     /// <summary>The number of hard links of the file (following a symbolic link).</summary>
     public static int GetLinkCount(string path) => (int)Math.Min(ReadAttributes(path).LinkCount, int.MaxValue);
 

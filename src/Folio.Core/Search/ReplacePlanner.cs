@@ -220,7 +220,7 @@ public sealed class ReplacePlanner
     /// <summary>The reason given for a file changed since the search.</summary>
     public const string ChangedSinceSearchReason = "Changed since the search: search again.";
     /// <summary>The reason given for a read-only file.</summary>
-    public static string ReadOnlyReasonText { get; } = SystemWords.IsMac ? "Read-only file (Folio never changes permissions)." : "Read-only file (Folio never clears the read-only attribute).";
+    public static string ReadOnlyReasonText { get; } = SystemWords.IsMac ? "Read-only or locked file (Folio never changes that)." : "Read-only file (Folio never clears the read-only attribute).";
     /// <summary>The reason given for a file in which the regex timed out.</summary>
     public const string TimedOutReason = "The regular expression timed out in this file, so not every match is known; nothing in it was changed.";
 
@@ -322,7 +322,7 @@ public sealed class ReplacePlanner
 
         public FileFingerprint Fingerprint { get; }
 
-        /// <summary>The read-only attribute (ADR 0180).</summary>
+        /// <summary>The read-only attribute, or a locked file on a Mac (ADR 0180).</summary>
         public bool ReadOnly { get; }
 
         /// <summary>Reads the file; null when it is larger than <paramref name="maxBytes"/>.</summary>
@@ -333,7 +333,7 @@ public sealed class ReplacePlanner
             byte[] buffer;
             int count;
             DateTime lastWrite;
-            FileAttributes attributes;
+            bool readOnly;
             using (SafeFileHandle handle = File.OpenHandle(fullPath, FileMode.Open, FileAccess.Read, SharedFile.Sharing))
             {
                 long length = RandomAccess.GetLength(handle);
@@ -344,7 +344,7 @@ public sealed class ReplacePlanner
 
                 buffer = SharedFile.ReadFromStart(handle, length, maxBytes + 1, out count);
                 lastWrite = File.GetLastWriteTimeUtc(handle);
-                attributes = File.GetAttributes(handle);
+                readOnly = File.GetAttributes(handle).HasFlag(FileAttributes.ReadOnly) || (MacFileSystem.IsSupported && MacFileSystem.IsLocked(fullPath));
             }
 
             if (count > maxBytes)
@@ -353,7 +353,7 @@ public sealed class ReplacePlanner
             }
 
             byte[] bytes = SharedFile.Exact(buffer, count);
-            return new FileSnapshot(bytes, new FileFingerprint(ContentHash.Compute(bytes), bytes.LongLength, lastWrite), attributes.HasFlag(FileAttributes.ReadOnly));
+            return new FileSnapshot(bytes, new FileFingerprint(ContentHash.Compute(bytes), bytes.LongLength, lastWrite), readOnly);
         }
     }
 }

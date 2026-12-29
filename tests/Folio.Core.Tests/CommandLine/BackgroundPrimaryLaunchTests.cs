@@ -77,6 +77,44 @@ public sealed class BackgroundPrimaryLaunchTests
     }
 
     [Fact]
+    public void The_background_primary_gets_the_users_environment_and_only_folios_own_variables_of_the_caller()
+    {
+        // folio-9pbd: it outlives the terminal, git command or Claude session that started it.
+        IReadOnlyDictionary<string, string> environment = BackgroundPrimaryLaunch.StartEnvironment(
+            user: [new("Path", @"C:\Windows;C:\texlive\bin"), new("USERNAME", "somebody"), new("FOLIO_NO_ACTIVATE", "0")],
+            caller:
+            [
+                new("PATH", @"C:\venv\Scripts"),
+                new("VIRTUAL_ENV", @"C:\venv"),
+                new("GIT_DIR", @"C:\repo\.git"),
+                new("SOME_TOKEN", "secret"),
+                new("FOLIO_DATA_DIR", @"D:\data"),
+                new("folio_no_activate", "1"),
+                new("DOTNET_ROOT", @"D:\dotnet"),
+            ]);
+
+        Assert.Equal(
+            [
+                new("DOTNET_ROOT", @"D:\dotnet"),
+                new("FOLIO_DATA_DIR", @"D:\data"),
+                new("FOLIO_NO_ACTIVATE", "1"),
+                new("Path", @"C:\Windows;C:\texlive\bin"),
+                new("USERNAME", "somebody"),
+            ],
+            environment.OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ParseEnvironmentBlock_ReadsWhatEnvironmentBlockWrites()
+    {
+        KeyValuePair<string, string>[] variables = [new("A", "1"), new("EMPTY", ""), new("OPTIONS", "x=y;z=1")];
+
+        Assert.Equal(variables, BackgroundPrimaryLaunch.ParseEnvironmentBlock(BackgroundPrimaryLaunch.EnvironmentBlock(variables)));
+        Assert.Equal([new("=C:", @"C:\work")], BackgroundPrimaryLaunch.ParseEnvironmentBlock("=C:=C:\\work\0no separator\0\0"));
+        Assert.Empty(BackgroundPrimaryLaunch.ParseEnvironmentBlock("\0\0"));
+    }
+
+    [Fact]
     public void EnvironmentBlock_IsSortedCaseInsensitively_AndSkipsInexpressibleEntries()
     {
         string block = BackgroundPrimaryLaunch.EnvironmentBlock(

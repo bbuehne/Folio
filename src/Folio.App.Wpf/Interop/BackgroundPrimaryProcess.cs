@@ -17,7 +17,7 @@ namespace Folio.App.Wpf.Interop;
 /// launch exited. Further: no console (<c>DETACHED_PROCESS</c>), its own process group (Ctrl+C in the caller's console
 /// is not its concern), out of the caller's job when the job allows it (a job that kills its processes on close must
 /// not take the user's Folio with it), the exe's folder as working directory (it never pins the caller's folder),
-/// and the caller's environment without git's command-scoped variables.</para>
+/// and the environment Windows gives a program the person starts themselves, not the caller's (see <see cref="StartEnvironment"/>).</para>
 /// </summary>
 internal sealed partial class BackgroundPrimaryProcess : IStartedPrimary
 {
@@ -27,6 +27,8 @@ internal sealed partial class BackgroundPrimaryProcess : IStartedPrimary
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint DetachedProcess = 0x00000008;
     private const int ErrorAccessDenied = 5;
+    private const uint TokenDuplicate = 0x0002;
+    private const uint TokenQuery = 0x0008;
     private const uint WaitObject0 = 0;
 
     private readonly SafeProcessHandle _process;
@@ -49,9 +51,7 @@ internal sealed partial class BackgroundPrimaryProcess : IStartedPrimary
     {
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("The path of Folio.exe is unknown.");
         string commandLine = WindowsCommandLine.Build(exe, BackgroundPrimaryLaunch.Arguments(options));
-        string environment = BackgroundPrimaryLaunch.EnvironmentBlock(
-            Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
-                .Select(e => new KeyValuePair<string, string>((string)e.Key, e.Value as string ?? string.Empty)));
+        string environment = BackgroundPrimaryLaunch.EnvironmentBlock(StartEnvironment());
         string workingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory;
 
         const uint flags = DetachedProcess | CreateNewProcessGroup | CreateUnicodeEnvironment | CreateDefaultErrorMode;
@@ -67,6 +67,51 @@ internal sealed partial class BackgroundPrimaryProcess : IStartedPrimary
     }
 
     public void Dispose() => _process.Dispose();
+
+    /// <summary>
+    /// The user's environment as Windows builds it, plus the caller's Folio variables. When Windows cannot build it, the
+    /// caller's own environment: a Folio that starts with that is better than none.
+    /// </summary>
+    internal static IReadOnlyCollection<KeyValuePair<string, string>> StartEnvironment()
+    {
+        KeyValuePair<string, string>[] caller = [.. Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+            .Select(e => new KeyValuePair<string, string>((string)e.Key, e.Value as string ?? string.Empty))];
+        return UserEnvironmentBlock() is { } block
+            ? BackgroundPrimaryLaunch.StartEnvironment(BackgroundPrimaryLaunch.ParseEnvironmentBlock(block), caller)
+            : caller;
+    }
+
+    private static unsafe string? UserEnvironmentBlock()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TokenDuplicate | TokenQuery, out SafeAccessTokenHandle token))
+        {
+            return null;
+        }
+
+        using (token)
+        {
+            if (!CreateEnvironmentBlock(out char* block, token, inherit: false))
+            {
+                return null;
+            }
+
+            try
+            {
+                // NAME=value, each ended by a NUL, and one more NUL at the end.
+                int length = 0;
+                while (block[length] != '\0' || block[length + 1] != '\0')
+                {
+                    length++;
+                }
+
+                return new string(block, 0, length);
+            }
+            finally
+            {
+                DestroyEnvironmentBlock(block);
+            }
+        }
+    }
 
     private static unsafe bool TryCreate(
         string exe, string commandLine, uint flags, string environment, string workingDirectory,
@@ -139,6 +184,22 @@ internal sealed partial class BackgroundPrimaryProcess : IStartedPrimary
         string currentDirectory,
         ref StartupInfo startupInfo,
         out ProcessInformation processInformation);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetCurrentProcess();
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(nint process, uint desiredAccess, out SafeAccessTokenHandle token);
+
+    [LibraryImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool CreateEnvironmentBlock(
+        out char* environment, SafeAccessTokenHandle token, [MarshalAs(UnmanagedType.Bool)] bool inherit);
+
+    [LibraryImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool DestroyEnvironmentBlock(char* environment);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

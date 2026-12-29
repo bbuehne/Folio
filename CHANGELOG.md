@@ -15,6 +15,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - Opening a file at a line, for example from Find in Files, now always shows that line in Split view. Sometimes the text stopped part of the way. The same goes for the first change when Folio follows changes. (folio-t17i)
 - Delete All Comments in Settings also clears the last message in an open Comments panel, for example "Comment added." (folio-77lz)
 - On a very busy computer, a run of letters typed right after New File, or after choosing a file in Go to File, is no longer lost. (folio-1eob)
+- A Folio that git, a Claude session or a display command starts in the background now begins like one from the Start menu. Before, it kept settings of the terminal or session that started it, also after that had ended. (folio-9pbd)
 
 ## [0.13.6] - 2026-12-28
 

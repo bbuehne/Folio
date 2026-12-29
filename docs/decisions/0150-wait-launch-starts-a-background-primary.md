@@ -109,3 +109,25 @@ elevation.
 `folio mcp` starts the background primary the same way, with `--quiet-start` added (`BackgroundPrimaryLaunch.Arguments` for a
 launch with `Mcp`): nothing it shows takes the foreground until the person activates Folio (ADR 0714 amendment). The `--wait`
 launch's background primary is unchanged.
+
+## Amendment (2026-12-28, folio-9pbd): the started primary's environment
+
+This replaces "Environment: the caller's, minus git's command-scoped variables" above. A background primary lives longer
+than the terminal, git command or Claude session that started it, and it is the person's normal Folio from then on. So it
+starts like one from the Start menu: with the environment Windows builds for the user (`CreateEnvironmentBlock` for the
+process's own token, `bInherit = FALSE`). Of the caller it gets only
+
+- `FOLIO_*`: the data folder and the test variables, which are meant for Folio;
+- `DOTNET_ROOT*`: a development build brings no runtime and may need it to start at all.
+
+Consequences: programs Folio starts, such as LaTeX, are found on the user's own `PATH`. A tool that is only on the `PATH`
+of one terminal is not found by a Folio started from there in the background, just as it is not by one from the Start menu.
+If Windows cannot build the block, the caller's environment is used as before, still without git's variables.
+
+An ordinary launch (`folio file.md` with no Folio running) becomes the primary itself and keeps the environment it was
+started with, as any program does.
+
+**Platforms:** macOS has the same rule by its own means: the bridge starts Folio through `/usr/bin/open` with an empty
+environment, and macOS supplies the user's (ADR 0902). Linux: to be decided with the port.
+
+Reference: https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createenvironmentblock

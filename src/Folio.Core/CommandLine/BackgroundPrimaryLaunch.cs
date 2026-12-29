@@ -52,7 +52,48 @@ public static class BackgroundPrimaryLaunch
     }
 
     /// <summary>
-    /// The launching process's environment without <see cref="CommandScopedVariables"/>, as a Windows Unicode
+    /// The environment the background primary starts with (ADR 0150 amendment, folio-9pbd): <paramref name="user"/>, what
+    /// Windows gives a program the person starts themselves, plus the caller's own Folio variables (<c>FOLIO_*</c>, such
+    /// as the data folder of a test) and where the caller's .NET is (<c>DOTNET_ROOT*</c>, which a build that brings no
+    /// runtime needs to start at all). Nothing else of the caller: the primary outlives it and serves later launches.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> StartEnvironment(
+        IEnumerable<KeyValuePair<string, string>> user, IEnumerable<KeyValuePair<string, string>> caller)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(caller);
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> variable in user.Concat(caller.Where(v => IsForFolio(v.Key))))
+        {
+            environment[variable.Key] = variable.Value;
+        }
+
+        return environment;
+    }
+
+    /// <summary>The variables of a Windows Unicode environment block (<c>NAME=value\0...\0</c>).</summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> ParseEnvironmentBlock(string block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        var variables = new List<KeyValuePair<string, string>>();
+        foreach (string entry in block.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // From the second character: Windows keeps each drive's folder under a name that begins with '=' (=C:).
+            int separator = entry.IndexOf('=', 1);
+            if (separator > 0)
+            {
+                variables.Add(new(entry[..separator], entry[(separator + 1)..]));
+            }
+        }
+
+        return variables;
+    }
+
+    private static bool IsForFolio(string name) =>
+        name.StartsWith("FOLIO_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("DOTNET_ROOT", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// <paramref name="environment"/> without <see cref="CommandScopedVariables"/>, as a Windows Unicode
     /// environment block (<c>NAME=value\0...\0\0</c>, sorted by name case-insensitively as <c>CreateProcess</c> asks).
     /// Names that are empty or contain <c>=</c> or NUL, and values with NUL, cannot be expressed and are skipped.
     /// </summary>

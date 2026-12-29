@@ -374,6 +374,7 @@ Status meanings:
 | [0902](0902-inbox-connection-on-the-mac.md) | The inbox connection on the Mac: a mode of the app's own program | Accepted (revisit) | 2026-12-28 |
 | [0903](0903-inbox-panel-on-the-mac.md) | The Inbox panel on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0905](0905-keys-while-a-page-closes-on-the-mac.md) | Keys typed while a tab's earlier page closes (Mac) | Accepted | 2026-12-28 |
+| [0906](0906-git-status-on-the-mac.md) | Git status and changes since the last commit on the Mac | Accepted (revisit) | 2026-12-29 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

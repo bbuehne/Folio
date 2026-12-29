@@ -139,6 +139,21 @@ The **Folder** menu makes files and folders, renames, deletes, shows a file in F
 
 **File > Go to File** (Command+P) finds a file of the folder by part of its name.
 
+**Git status.** For a file in a Git repository on this Mac, the bottom line of the window says how the file on disk stands: **Git: modified**, **staged**, **untracked**, **ignored**, **conflict** or **no changes**. Point at the line for a whole sentence. The sidebar shows the same with a mark after the name:
+
+| Mark | Meaning |
+|---|---|
+| **M** | Changed since the last commit, not staged |
+| **S** | Staged: in the next commit |
+| **U** | Untracked: Git does not know the file |
+| **D** | Deleted |
+| **!** | Conflict |
+| **•** | A folder with changes in it |
+
+**Changes > Show Changes Since Last Commit** compares the last commit with your text. **Revert change** puts one place back; the file changes only when you save.
+
+Folio only reads: it writes nothing to a repository, starts no program and downloads nothing, and Git need not be installed. The sidebar has marks only when the folder you opened is in a repository. Nothing is shown for a repository on a network drive or in a format Folio does not know. To turn it off, use **Show Git status** in the settings under Files.
+
 ## Find and replace
 
 - **Edit > Find** (Command+F) searches the document in the view you are in. In a log it goes to the filter.
@@ -250,7 +265,7 @@ A session gets only what you choose or type, and only for its own items. It does
 | Page | What is on it |
 |---|---|
 | **Appearance** | Light, dark or as the Mac is set. The size of documents. |
-| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, deleting all comments, folders that Find in Files and Go to File leave out, and the limit for large files. |
+| **Files** | How files are watched, change marks, saving by itself, restoring unsaved text, the view a file opens in, local history, deleting all comments, Git status, folders that Find in Files and Go to File leave out, and the limit for large files. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Your own stylesheet for rendered Markdown and CSV. |
 | **Privacy and security** | Scripts in HTML files, and the sites whose links open without asking. |

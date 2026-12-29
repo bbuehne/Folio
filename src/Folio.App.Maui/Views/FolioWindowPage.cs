@@ -565,9 +565,11 @@ internal sealed partial class FolioWindowPage : ContentPage
             :
             [
                 tab.CommentNoticeText, tab.WhatChangedText, tab.ReadOnlyMessage, tab.ViewState is { CaretLine: { } line } at ? $"Ln {line}, Col {at.CaretColumn}" : null,
-                tab.LatexStatusDisplay, tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel,
+                tab.LatexStatusDisplay, tab.ChangeMarksDisplay, tab.WordCountDisplay, tab.EncodingDisplay, tab.LineEndingDisplay, tab.WatchModeLabel, tab.GitStatusText,
             ];
         string? waiting = _app?.InboxNotifications is { HasBadge: true } inbox ? inbox.AccessibleText : null;
+        if (_shown?.GitStatusDescription is { Length: > 0 } git) ToolTipProperties.SetText(_status, git);
+        else _status.ClearValue(ToolTipProperties.TextProperty);
         _status.Text = string.Join("     ", parts.Append(waiting).Where(p => !string.IsNullOrEmpty(p)));
     }
 

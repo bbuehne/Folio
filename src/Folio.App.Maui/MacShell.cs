@@ -125,6 +125,8 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         app.OffersCommand = MacMenus.Offered.Contains;
         app.DescribeSettingsWindow(windowsIntegrationApplies: false, AppInfo.VersionString, Path.Combine(paths.StylesDirectory, UserStyleStore.FileName));
         app.AttachChangeMonitor(_monitor, logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
+        // How files stand against Git (ADR 0873, 0906). Reads the repository's files and starts no program.
+        app.AttachGit(log: logging.LoggerFactory.CreateLogger("Folio.Git"));
         ILogger historyLog = logging.LoggerFactory.CreateLogger("Folio.History");
         _history = new HistoryRecorder(
             HistoryStore.For(paths, HistoryOptions.FromSettings(_settings.Current.History), loggerFactory: logging.LoggerFactory), log: historyLog);

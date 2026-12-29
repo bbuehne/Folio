@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Folio.Core.Git;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Git;
 using Folio.ViewModels.Settings;
 using Xunit;
 using static Folio.ViewModels.Tests.TestToken;
@@ -33,7 +35,7 @@ public sealed partial class MacUserGuideTests : IDisposable
         string[] foreign =
         [
             "Windows Settings", "in Windows", "Windows'", "Explorer", "Ctrl", "Alt+", "AppData", "%", ".exe", "Recycle", "taskbar", "registry", "PATH",
-            "Quick Open", "Getting Started", "Git ", "MCP", "screenshots/",
+            "Quick Open", "Getting Started", "MCP", "screenshots/",
         ];
         Assert.All(foreign, word => Assert.DoesNotContain(word, Guide, StringComparison.Ordinal));
     }
@@ -59,6 +61,14 @@ public sealed partial class MacUserGuideTests : IDisposable
         Assert.True(rows.Count > 30, $"{rows.Count} rows found");
         Assert.All(rows, row => AssertKeys(Named(row.Groups["name"].Value), row.Groups["keys"].Value));
         Assert.Equal(rows.Count, rows.Select(r => r.Groups["name"].Value).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void The_marks_of_the_sidebar_are_all_explained()
+    {
+        string[] marks = [.. Enum.GetValues<GitFileState>().Select(s => GitWords.Mark(new GitFileStatus(s))).Where(m => m.Length > 0)];
+        Assert.Equal(6, marks.Length);
+        Assert.All(marks, m => Assert.Contains($"| **{m}** | ", Guide, StringComparison.Ordinal));
     }
 
     [Fact]

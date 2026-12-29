@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
 using Folio.Core.Paths;
@@ -94,5 +95,19 @@ public sealed class MacCommandLineTests
     {
         Assert.Equal(["-g", "-n", "/Applications/Folio.app", "--args", "--background-primary"], MacCommandLine.OpenArguments("/Applications/Folio.app", null));
         Assert.Equal(["-g", "-n", "/Applications/Folio.app", "--args", "--background-primary", "--data-dir", Data], MacCommandLine.OpenArguments("/Applications/Folio.app", Data));
+    }
+
+    [Fact]
+    public void Folio_does_not_get_the_environment_of_the_bridge()
+    {
+        Assert.NotEmpty(Environment.GetEnvironmentVariables());
+
+        ProcessStartInfo open = MacCommandLine.OpenCommand("/Applications/Folio.app", Data);
+
+        Assert.Empty(open.Environment);
+        Assert.False(open.UseShellExecute);
+        Assert.True(open is { RedirectStandardInput: true, RedirectStandardOutput: true, RedirectStandardError: true });
+        Assert.Equal("/usr/bin/open", open.FileName);
+        Assert.Equal(MacCommandLine.OpenArguments("/Applications/Folio.app", Data), open.ArgumentList);
     }
 }

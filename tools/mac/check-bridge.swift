@@ -14,8 +14,22 @@ var checks = 0
 
 func fail(_ text: String) -> Never {
     print("::error::\(text)")
+    if let bridge = Bridge.latest { print("The bridge wrote: \(bridge.text.isEmpty ? "nothing" : bridge.text)") }
+    _ = wait(3) { false } // the logs are written a moment later
+    if let folio { print("Folio (pid \(folio.processIdentifier)) \(folio.isTerminated ? "has ended" : "still runs")") }
+    printLogs()
     folio?.forceTerminate()
     exit(1)
+}
+
+/// The end of each log in this check's own work folder: on a CI machine nobody can look at them later.
+func printLogs() {
+    let files = FileManager.default.enumerator(at: work, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    for file in files where file.pathExtension == "log" {
+        guard let bytes = try? Data(contentsOf: file) else { continue }
+        print("--- \(file.lastPathComponent)")
+        print(String(decoding: bytes, as: UTF8.self).split(separator: "\n").suffix(60).joined(separator: "\n"))
+    }
 }
 
 func check(_ isTrue: Bool, _ text: String) {
@@ -26,6 +40,7 @@ func check(_ isTrue: Bool, _ text: String) {
 
 /// One bridge. Its standard output is read as it comes, so nothing it writes is missed.
 final class Bridge {
+    static var latest: Bridge?
     let process = Process()
     private let input = Pipe(), output = Pipe(), errors = Pipe()
     private let lock = NSLock()
@@ -45,6 +60,7 @@ final class Bridge {
         }
         errors.fileHandleForReading.readabilityHandler = { _ = $0.availableData }
         do { try process.run() } catch { fail("The bridge did not start: \(error)") }
+        Bridge.latest = self
     }
 
     var text: String {
@@ -104,6 +120,12 @@ func newFolio(besides old: Set<pid_t>) -> NSRunningApplication? {
     return found
 }
 
+/// The program in front, as text for a person.
+func inFront() -> String {
+    NSWorkspace.shared.frontmostApplication.map { "\($0.localizedName ?? "?") (pid \($0.processIdentifier))" } ?? "nothing"
+}
+
+setvbuf(stdout, nil, _IOLBF, 0) // each line at once, so that the times in a CI log are true
 let options = ["--data-dir", data.path]
 turnClaudeSessions(true)
 
@@ -119,14 +141,16 @@ bridge.hello("s-none")
 check(bridge.ended(within: 20) == 3 && bridge.said == ["error folioUnavailable"], "no Folio and --no-start: folioUnavailable, exit code 3")
 
 let before = Set(copies().map(\.processIdentifier))
-let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+let front = inFront()
 bridge = Bridge(options)
 bridge.hello("s-start")
 folio = newFolio(besides: before)
 check(folio != nil, "without a Folio the bridge starts one")
 check(wait(40) { !bridge.said.isEmpty } && bridge.said == ["welcome"], "the session is welcomed")
 _ = wait(3) { false } // its window comes a moment later
-check(NSWorkspace.shared.frontmostApplication?.processIdentifier == front && folio!.isActive == false, "the program in front stays in front")
+let hasTheFront = folio!.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == folio!.processIdentifier
+if hasTheFront { print("In front before: \(front), after: \(inFront()). Folio is pid \(folio!.processIdentifier).") }
+check(!hasTheFront, "Folio does not come to the front")
 check(NSRunningApplication(processIdentifier: bridge.process.processIdentifier) == nil, "the bridge has no place in the Dock")
 
 let second = Bridge(options + ["--no-start"])

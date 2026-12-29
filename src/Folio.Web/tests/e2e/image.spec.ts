@@ -101,7 +101,8 @@ test.describe('image view', () => {
     // The arrow keys scroll it.
     await page.locator(`${PANE} .folio-image-stage`).focus();
     const before = await stage(page);
-    await page.keyboard.press('ArrowRight');
+    // Held as long as a person holds a key: WebKit scrolls while the key is down, and one released at once may not scroll at all.
+    await page.keyboard.press('ArrowRight', { delay: 100 });
     await expect.poll(async () => (await stage(page)).left).toBeGreaterThan(before.left);
 
     await page.getByRole('button', { name: 'Fit to window' }).click();

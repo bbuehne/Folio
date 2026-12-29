@@ -1,4 +1,4 @@
-/** What an `error` event of the window becomes in `error.report`. */
+/** What an `error` or `unhandledrejection` event of the window becomes in `error.report`. */
 import type { ErrorReportPayload } from '../bridge/protocol';
 
 /**
@@ -16,4 +16,16 @@ export function windowErrorReport(e: Pick<ErrorEvent, 'message' | 'error'>): Err
   const error: unknown = e.error;
   if (!(error instanceof Error)) return RESIZE_NOTICE.test(e.message) ? undefined : { message: e.message, source: 'error' };
   return error.stack === undefined ? { message: e.message, source: 'error' } : { message: e.message, stack: error.stack, source: 'error' };
+}
+
+/**
+ * The report of an unhandled rejection, or undefined when Monaco gave up a request nobody waits for any more (its
+ * `CancellationError`, which its own error handler leaves out by the same two names; folio-kgc.55). Everything else is reported.
+ */
+export function rejectionReport(reason: unknown): ErrorReportPayload | undefined {
+  if (!(reason instanceof Error)) return { message: String(reason), source: 'unhandledRejection' };
+  if (reason.name === 'Canceled' && reason.message === 'Canceled') return undefined;
+  return reason.stack === undefined
+    ? { message: reason.message, source: 'unhandledRejection' }
+    : { message: reason.message, stack: reason.stack, source: 'unhandledRejection' };
 }

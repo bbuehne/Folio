@@ -47,7 +47,7 @@ const openBridge = ($: EngineInterface, client: string, folioPath: string, start
 
   /** Starts `folio bridge` from the first place that has it, or says why not. */
   const start = async (mode: Mode): Promise<{ token: Child } | { why: 'notFound' | 'refused' | 'failed'; text: string }> => {
-    const places = placesOf(folioPath, await $.env.get('LOCALAPPDATA'))
+    const places = placesOf(folioPath, await $.env.get('LOCALAPPDATA'), await $.env.get('HOME'))
 
     if ('problem' in places) {
       return { why: 'notFound', text: places.problem }

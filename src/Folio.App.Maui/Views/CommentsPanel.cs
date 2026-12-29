@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using CoreGraphics;
 using Folio.ViewModels.Comments;
 using Folio.ViewModels.Shell;
 using Foundation;
@@ -117,20 +116,9 @@ internal sealed class CommentsPanel : Grid, IDisposable
 }
 
 /// <summary>The new comment and the comments themselves, drawn by views of the Mac.</summary>
-internal sealed class CommentList : View
+internal sealed class CommentList : CardList
 {
     public required CommentsPanelViewModel Model { get; init; }
-
-    public new required IUiDispatcher Dispatcher { get; init; }
-
-    public required Action Close { get; init; }
-
-    public required Action TookKeyboard { get; init; }
-
-    public required Action ToText { get; init; }
-
-    /// <summary>The user writes in one of the boxes.</summary>
-    public required Action Typed { get; init; }
 
     public CommentStack? Native => (Handler as CommentListHandler)?.PlatformView;
 }
@@ -148,45 +136,24 @@ internal sealed class CommentListHandler() : ViewHandler<CommentList, CommentSta
     }
 }
 
-/// <summary>
-/// The new comment, which stays in sight, and below it the comments, which scroll. A comment keeps its view as long as it is there, also when
-/// it is resolved or opened again: so a refresh takes neither the keyboard nor the cursor from a reply that is being written.
-/// </summary>
-internal sealed class CommentStack : UIView, ICommentKeys
+/// <summary>The new comment, which stays in sight, and below it the comments. A comment also keeps its view when it is resolved or opened again.</summary>
+internal sealed class CommentStack : CardStack
 {
     private readonly CommentList _view;
     private readonly CommentsPanelViewModel _model;
     private readonly CommentDraft _draft;
     private readonly CommentButton _resolved;
-    private readonly UIScrollView _scroll = new() { AllowsKeyboardScrolling = false, AlwaysBounceVertical = false, TranslatesAutoresizingMaskIntoConstraints = false };
-    private readonly UIStackView _rows = new() { Axis = UILayoutConstraintAxis.Vertical, Spacing = 8, TranslatesAutoresizingMaskIntoConstraints = false };
     private readonly Dictionary<CommentItemViewModel, CommentCard> _cards = [];
     private bool _hadKeyboard;
-    private CGSize _size;
 
     public CommentStack(CommentList view)
-        : base(CGRect.Empty)
+        : base(view, "Comments")
     {
         _view = view;
         _model = view.Model;
-        Layer.CornerRadius = 6;
-        AccessibilityLabel = "Comments";
         _draft = new CommentDraft(_model, this);
         _resolved = new CommentButton(string.Empty, null, this, () => _model.IsResolvedExpanded = !_model.IsResolvedExpanded);
-        var all = new UIStackView([_draft, _scroll]) { Axis = UILayoutConstraintAxis.Vertical, Spacing = 8, TranslatesAutoresizingMaskIntoConstraints = false };
-        AddSubview(all);
-        _scroll.AddSubview(_rows);
-        NSLayoutConstraint.ActivateConstraints([
-            all.LeadingAnchor.ConstraintEqualTo(LeadingAnchor),
-            all.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
-            all.TopAnchor.ConstraintEqualTo(TopAnchor),
-            all.BottomAnchor.ConstraintEqualTo(BottomAnchor),
-            _rows.LeadingAnchor.ConstraintEqualTo(_scroll.ContentLayoutGuide.LeadingAnchor),
-            _rows.TrailingAnchor.ConstraintEqualTo(_scroll.ContentLayoutGuide.TrailingAnchor),
-            _rows.TopAnchor.ConstraintEqualTo(_scroll.ContentLayoutGuide.TopAnchor),
-            _rows.BottomAnchor.ConstraintEqualTo(_scroll.ContentLayoutGuide.BottomAnchor),
-            _rows.WidthAnchor.ConstraintEqualTo(_scroll.FrameLayoutGuide.WidthAnchor),
-        ]);
+        Build(_draft);
         _model.PropertyChanged += OnModelChanged;
         _model.FocusRequested += OnFocusRequested;
         _model.Refreshing += OnRefreshing;
@@ -194,19 +161,21 @@ internal sealed class CommentStack : UIView, ICommentKeys
         DrawRows();
     }
 
-    public override bool CanBecomeFirstResponder => true;
+    protected override IEnumerable<PanelCard> Cards =>
+        _model.Open.Concat(_model.IsResolvedExpanded ? _model.Resolved : []).Select(item => _cards.GetValueOrDefault(item)).OfType<CommentCard>();
 
-    // Only for itself: macOS also asks the views around the one with the keyboard, and Return in a box is a new line.
-    public override UIKeyCommand[] KeyCommands => IsFirstResponder ? CommentKeys.OfPart : [];
+    protected override IEnumerable<UIView> Stops
+    {
+        get
+        {
+            return [.. _model.IsComposing ? _draft.Stops : [], .. _model.Open.SelectMany(StopsOf), .. _model.HasResolved ? [_resolved] : Array.Empty<UIView>(),
+                .. _model.IsResolvedExpanded ? _model.Resolved.SelectMany(StopsOf) : []];
 
-    public bool HasKeyboard => Holder(this) is not null;
+            IEnumerable<UIView> StopsOf(CommentItemViewModel item) => _cards.GetValueOrDefault(item)?.Stops ?? [];
+        }
+    }
 
-    /// <summary>Nothing has the keyboard: what had it is gone.</summary>
-    private bool KeyboardIsNowhere => Window is { IsKeyWindow: true } window && Holder(window) is null;
-
-    private IEnumerable<CommentCard> Cards => _model.Open.Concat(_model.IsResolvedExpanded ? _model.Resolved : []).Select(item => _cards.GetValueOrDefault(item)).OfType<CommentCard>();
-
-    public void End()
+    public override void End()
     {
         _model.PropertyChanged -= OnModelChanged;
         _model.FocusRequested -= OnFocusRequested;
@@ -217,148 +186,14 @@ internal sealed class CommentStack : UIView, ICommentKeys
         _cards.Clear();
     }
 
-    /// <summary>The list gets lower when a message appears above it: what has the keyboard stays in sight.</summary>
-    public override void LayoutSubviews()
-    {
-        base.LayoutSubviews();
-        if (_size == Bounds.Size) return;
-        _size = Bounds.Size;
-        if (Holder(_scroll) is { } part) ShowLater(part);
-    }
-
-    /// <summary>The user came to the panel by a key or a command.</summary>
-    public void TakeKeyboard()
+    public override void TakeKeyboard()
     {
         if (_model.IsComposing) Give(_draft.Box);
         else Give(Cards.FirstOrDefault() ?? (UIView)this);
     }
 
-    public override bool BecomeFirstResponder()
-    {
-        if (IsFirstResponder) return true;
-        if (!base.BecomeFirstResponder()) return false;
-        KeyboardFrame.Draw(this);
-        Took(this);
-        return true;
-    }
-
-    public override bool ResignFirstResponder()
-    {
-        KeyboardFrame.Remove(this);
-        return base.ResignFirstResponder();
-    }
-
-    /// <summary>VoiceOver's own way to leave a panel.</summary>
-    public override bool AccessibilityPerformEscape()
-    {
-        _view.Close();
-        return true;
-    }
-
-    public void Took(UIView part) => _view.TookKeyboard();
-
-    public void Typed() => _view.Typed();
-
-    [Export(CommentKeys.Action)]
-    public void OnKey(UIKeyCommand key) => Press(this, key);
-
-    public void Press(UIView part, UIKeyCommand key)
-    {
-        string? input = key.Input?.ToString();
-        if (input == UIKeyCommand.Escape) _view.Close(); // what is being written stays with the tab
-        else if (input == "\t") Step(part, key.ModifierFlags.HasFlag(UIKeyModifierFlags.Shift) ? -1 : 1);
-        else if (part is CommentBox box) box.Save();
-        else if (input is "\r" or " ") Activate(part, input);
-        else GoToCard(part, input);
-    }
-
-    private static void Activate(UIView part, string input)
-    {
-        if (part is CommentButton button) button.Press();
-        else if (part is CommentCard card && input == "\r") card.GoTo();
-    }
-
-    /// <summary>Tab: to the next part, and after the last one to the text.</summary>
-    private void Step(UIView part, int by)
-    {
-        UIView[] stops = [.. (_model.IsComposing ? _draft.Stops : []).Concat(_model.Open.SelectMany(StopsOf)).Concat(_model.HasResolved ? [_resolved] : [])
-            .Concat(_model.IsResolvedExpanded ? _model.Resolved.SelectMany(StopsOf) : []).Where(CanStop)];
-        // A text that is being selected is not a stop: its comment is.
-        int at = Array.IndexOf(stops, part is CommentText ? CardOf(part) : part);
-        int next = at < 0 ? (by > 0 ? 0 : -1) : at + by;
-        if (next >= 0 && next < stops.Length) Give(stops[next]);
-        else _view.ToText();
-
-        IEnumerable<UIView> StopsOf(CommentItemViewModel item) => _cards.GetValueOrDefault(item)?.Stops ?? [];
-    }
-
-    private static bool CanStop(UIView view)
-    {
-        return view is not UIControl { Enabled: false } && IsShown(view);
-    }
-
-    private static bool IsShown(UIView view)
-    {
-        for (UIView? at = view; at is not null and not CommentStack; at = at.Superview)
-        {
-            if (at.Hidden) return false;
-        }
-
-        return true;
-    }
-
-    private void GoToCard(UIView part, string? input)
-    {
-        CommentCard[] cards = [.. Cards];
-        if (cards.Length == 0) return;
-        int at = Array.IndexOf(cards, CardOf(part));
-        int next = input == UIKeyCommand.Home ? 0
-            : input == UIKeyCommand.End ? cards.Length - 1
-            : input == UIKeyCommand.DownArrow ? (at < 0 && ReferenceEquals(part, _resolved) ? _model.Open.Count : at + 1)
-            : at < 0 && ReferenceEquals(part, _resolved) ? _model.Open.Count - 1
-            : at - 1;
-        if (next >= 0 && next < cards.Length) Give(cards[next]);
-    }
-
-    private static CommentCard? CardOf(UIView part)
-    {
-        for (UIView? at = part; at is not null; at = at.Superview)
-        {
-            if (at is CommentCard card) return card;
-        }
-
-        return null;
-    }
-
-    private void Give(UIView part)
-    {
-        Show(part);
-        part.BecomeFirstResponder();
-        ShowLater(part);
-    }
-
-    private void Show(UIView part)
-    {
-        LayoutIfNeeded();
-        if (part.IsDescendantOfView(_scroll)) _scroll.ScrollRectToVisible(_scroll.ConvertRectFromView(part.Bounds, part), false);
-    }
-
-    /// <summary>A new comment has its full height only after its buttons have been laid out.</summary>
-    private void ShowLater(UIView part) => _view.Dispatcher.Post(() =>
-    {
-        if (part.IsFirstResponder) Show(part);
-    });
-
-    private static UIView? Holder(UIView view)
-    {
-        if (view.IsFirstResponder) return view;
-        foreach (UIView child in view.Subviews)
-        {
-            if (Holder(child) is { } found) return found;
-        }
-
-        return null;
-    }
+    /// <summary>The button for the resolved comments is between the open ones and them.</summary>
+    protected override int PlaceOf(UIView part, bool down) => !ReferenceEquals(part, _resolved) ? base.PlaceOf(part, down) : down ? _model.Open.Count - 1 : _model.Open.Count;
 
     // ---- what the model asks for ----
 
@@ -404,7 +239,6 @@ internal sealed class CommentStack : UIView, ICommentKeys
         }
     }
 
-    /// <summary>The cards in their order. One that stays is only moved, which leaves the keyboard where it is.</summary>
     private void DrawRows()
     {
         CommentItemViewModel[] items = [.. _model.Open, .. _model.Resolved];
@@ -415,10 +249,7 @@ internal sealed class CommentStack : UIView, ICommentKeys
             card.RemoveFromSuperview();
         }
 
-        int at = 0;
-        foreach (CommentItemViewModel item in _model.Open) Place(CardFor(item));
-        Place(_resolved);
-        foreach (CommentItemViewModel item in _model.Resolved) Place(CardFor(item));
+        Place([.. _model.Open.Select(CardFor), _resolved, .. _model.Resolved.Select(CardFor)]);
         DrawResolved();
 
         CommentCard CardFor(CommentItemViewModel item)
@@ -426,22 +257,13 @@ internal sealed class CommentStack : UIView, ICommentKeys
             if (!_cards.TryGetValue(item, out CommentCard? card)) _cards[item] = card = new CommentCard(item, this);
             return card;
         }
-
-        void Place(UIView view)
-        {
-            UIView[] now = _rows.ArrangedSubviews;
-            if (at >= now.Length || !ReferenceEquals(now[at], view)) _rows.InsertArrangedSubview(view, (nuint)at);
-            at++;
-        }
     }
 
     private void DrawResolved()
     {
         bool shown = _model.IsResolvedExpanded;
         _resolved.Hidden = !_model.HasResolved;
-        UIButtonConfiguration look = _resolved.Configuration!;
-        look.AttributedTitle = new NSAttributedString((shown ? "Hide " : "Show ") + _model.ResolvedHeading, UIFont.BoldSystemFontOfSize(13));
-        _resolved.Configuration = look;
+        _resolved.SetTitle((shown ? "Hide " : "Show ") + _model.ResolvedHeading);
         foreach (CommentItemViewModel item in _model.Open)
         {
             if (_cards.TryGetValue(item, out CommentCard? card) && card.Hidden) card.Hidden = false;

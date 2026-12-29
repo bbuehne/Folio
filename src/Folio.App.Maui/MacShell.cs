@@ -14,12 +14,15 @@ using Folio.Core.Preview;
 using Folio.Core.Recent;
 using Folio.Core.Search;
 using Folio.Core.Session;
+using Folio.Core.SessionBridge;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Help;
+using Folio.ViewModels.Inbox;
+using Folio.ViewModels.Notifications;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 using Foundation;
@@ -34,7 +37,7 @@ namespace Folio.App.Maui;
 /// Everything one running Folio for Mac has: the stores, the app view model and its windows, in the start and end order of the
 /// Windows shell (PrimaryShell). Main thread unless a member says otherwise.
 /// </summary>
-internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyList<string> startFiles)
+internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyList<string> startFiles, InboxHostBridge inbox)
 {
     private readonly ILogger _log = logging.LoggerFactory.CreateLogger("Folio");
     private readonly MacUiDispatcher _dispatcher = new();
@@ -45,6 +48,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
     private MacDialogs? _dialogs;
     private MacPanels? _panels;
     private MacSettings? _settingsWindow;
+    private MacNotifications? _notifications;
     private RecentStore? _recent;
     private SettingsStore? _settings;
     private MacThemeService? _theme;
@@ -100,7 +104,12 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _theme = new MacThemeService(application, _settings, _dispatcher);
         ILogger windowLog = logging.LoggerFactory.CreateLogger("Folio.Window");
         Windows = new MacWindowManager(application, _dispatcher, windowLog);
-        _settingsWindow = new MacSettings(application, logging.LoggerFactory.CreateLogger("Folio.SettingsWindow"));
+        _notifications = new MacNotifications(_dispatcher, logging.LoggerFactory.CreateLogger("Folio.Notifications"));
+        _notifications.Start();
+        // Of a Folio that did not end by itself. A copy with a data folder of its own leaves those of the user's Folio alone.
+        if (!paths.IsOverridden) _notifications.WithdrawAll();
+        _notifications.Activated += OnNotificationClicked;
+        _settingsWindow = new MacSettings(application, _notifications, logging.LoggerFactory.CreateLogger("Folio.SettingsWindow"));
         Windows.DocumentUsed += (_, _) => _settingsWindow.NoteDocumentUsed();
         var dialogs = new MacDialogs(() => _settingsWindow.FrontWindow ?? Windows.FrontWindow);
         _dialogs = dialogs;
@@ -131,11 +140,12 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
 
         _latex = new MacLatex(paths, _dispatcher, logging.LoggerFactory);
         _servedFiles = new FolderEntryWatcher(log: logging.LoggerFactory.CreateLogger("Folio.ServedFiles"));
+        var links = new MacExternalLauncher(logging.LoggerFactory.CreateLogger("Folio.Links"));
         var context = new EditorHostContext(ThemeOf(_theme.Current), _settings.Current, app.Commands, clipboard: clipboard)
         {
             ServedFiles = _servedFiles,
             Latex = _latex.Services,
-            ExternalLauncher = new MacExternalLauncher(logging.LoggerFactory.CreateLogger("Folio.Links")),
+            ExternalLauncher = links,
             // A link of an HTML document leaves Folio only after the user agreed (ADR 0857).
             LinkConsent = new ExternalLinkConsent(dialogs, site => ExternalLinkSites.Remember(_settings, site)),
             LinkOpener = app,
@@ -149,6 +159,16 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         _userStyle = new UserStyleStore(paths, new UserStyleStoreOptions { SubscriberFailed = ex => _log.LogError(ex, "A preview stylesheet subscriber failed") });
         context.UpdateUserStyle(_userStyle.Current);
         _userStyle.Changed += (_, style) => context.UpdateUserStyle(style);
+
+        // One Inbox for every window (ADR 0844, 0902). It decides from connections.claudeSessions whether a Claude session may connect.
+        var sessions = new InboxViewModel(_dispatcher, InboxHistoryStore.For(paths));
+        sessions.AttachShell(links, clipboard);
+        app.AttachInbox(sessions, inbox.Gate, _notifications, new MacDockAttention(), () => MacAppKit.IsActive);
+        app.InboxNotifications!.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(InboxNotifications.BadgeText)) MacAppKit.SetDockBadge(app.InboxNotifications.BadgeText);
+        };
+        inbox.Attach(sessions);
 
         _session = new SessionCoordinator(app, _persistence, _dispatcher, sessionLog);
         app.ShutdownRequested += (_, _) => MacAppKit.Terminate();
@@ -191,6 +211,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         CommandIds.ViewHistory => window.ActiveTab?.IsHistoryPanelOpen,
         CommandIds.ViewComments => window.IsCommentsPanelOpen,
         CommandIds.ViewActivity => window.IsActivityPanelOpen,
+        CommandIds.ViewInbox => window.IsInboxPanelOpen,
         CommandIds.ViewFollowChanges => window.ActivityFeed.Follow.IsOn,
         CommandIds.ViewRaw => window.ActiveTab?.ViewMode == ViewMode.Raw,
         CommandIds.ViewSplit => window.ActiveTab?.ViewMode == ViewMode.Split,
@@ -202,6 +223,9 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         CommandIds.ViewFollowEnd => window.ActiveTab?.FollowEnd,
         _ => null,
     };
+
+    /// <summary>The menu item of the Inbox, with how many items wait.</summary>
+    public string InboxTitle => _app?.InboxNotifications is { HasBadge: true } waiting ? $"Inbox ({waiting.BadgeText})" : "Inbox";
 
     /// <summary>Whether a menu item can be used now. While the Settings window is in front, only what fits there.</summary>
     public bool CanRun(string id) =>
@@ -276,6 +300,7 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         Windows?.BeginEnd();
         _settingsWindow?.End(); // writes a number that is still being typed
         _session?.PushNow();
+        _notifications?.WithdrawAll();
         Bounded(() => _history?.ShutdownAsync(TimeSpan.FromSeconds(2)) ?? Task.CompletedTask, 4, "local history");
         Bounded(async () =>
         {
@@ -307,6 +332,20 @@ internal sealed class MacShell(AppPaths paths, FolioLogging logging, IReadOnlyLi
         CrashFlushResult? result = _persistence?.Store.FlushForCrash(TimeSpan.FromSeconds(3));
         _log.LogCritical("Unsaved text at the crash: {Outcome}", result?.Outcome);
         logging.TryFlush(TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>The user clicked a notification: the only thing in the Inbox that brings Folio forward.</summary>
+    private async void OnNotificationClicked(object? sender, InboxToastActivatedEventArgs e)
+    {
+        try
+        {
+            await _ready.Task.ConfigureAwait(true);
+            if (_app?.ShowInboxItem(e.SessionId, e.ItemId) is { } window) Windows.ActivateWindow(window);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Opening the Inbox for a notification failed");
+        }
     }
 
     private static string ReadBuildId(string webRoot)

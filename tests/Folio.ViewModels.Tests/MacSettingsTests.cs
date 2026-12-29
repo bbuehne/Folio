@@ -33,7 +33,7 @@ public sealed class MacSettingsTests : IDisposable
     public void Every_row_of_the_Mac_exists_and_no_page_or_group_is_empty()
     {
         Assert.Equal(SettingsCatalog.MacIds.Order(StringComparer.Ordinal), Mac.Rows.Select(r => r.Id).Order(StringComparer.Ordinal));
-        Assert.Equal(["Appearance", "Files", "Editor", "Preview", "Privacy and security", "Print and PDF", "Keyboard", "About"], Mac.Pages.Select(p => p.Title));
+        Assert.Equal(["Appearance", "Files", "Editor", "Preview", "Privacy and security", "Print and PDF", "Connections", "Keyboard", "About"], Mac.Pages.Select(p => p.Title));
         Assert.All(Mac.Pages, p => Assert.Contains(Mac.Rows, r => r.PageId == p.Id));
         Assert.All(Mac.Groups, g => Assert.Contains(Mac.Rows, r => r.GroupId == g.Id));
         Assert.All(Mac.Rows, r => Assert.Contains(Mac.Groups, g => g.Id == r.GroupId));
@@ -65,6 +65,15 @@ public sealed class MacSettingsTests : IDisposable
             foreach (StringListRowViewModel row in list.Rows.ToArray()) row.RemoveCommand.Execute(null);
             return [list.Summary, list.ListName, list.NewName, list.NewHelp, list.AddName, list.EntryHelp];
         }
+    }
+
+    /// <summary>On Windows its row needs an installed Folio. Notifications of macOS need none (ADR 0903).</summary>
+    [Fact]
+    public void Inbox_notifications_can_be_turned_on_in_every_copy()
+    {
+        SettingRowViewModel row = Open().AllRows.Single(r => r.Id == "connections.inboxToasts");
+        Assert.True(row.IsAvailable);
+        Assert.False(_settings.Store.Current.Connections.InboxToasts);
     }
 
     [Fact]

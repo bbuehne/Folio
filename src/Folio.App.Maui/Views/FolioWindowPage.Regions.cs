@@ -59,6 +59,7 @@ internal sealed partial class FolioWindowPage
         if (Has(_comments)) return FocusRegion.Comments;
         if (Has(_activity)) return FocusRegion.Activity;
         if (Has(_problems)) return FocusRegion.Problems;
+        if (Has(_inbox)) return FocusRegion.Inbox;
         return editor?.RegionOf(holder);
 
         bool Has(View? view) => view?.Handler?.PlatformView is UIView native && holder.IsDescendantOfView(native);
@@ -77,7 +78,7 @@ internal sealed partial class FolioWindowPage
 
     /// <summary>
     /// False for a part that cannot have the keyboard: the next one is tried. The tabs and the buttons of a notice are buttons of the Mac,
-    /// which take the keyboard only by the Mac's own keyboard navigation, and the inbox, which this app does not have yet, is not drawn.
+    /// which take the keyboard only by the Mac's own keyboard navigation.
     /// </summary>
     private bool GiveKeyboard(FocusRegion region, TabEditor? editor)
     {
@@ -99,6 +100,9 @@ internal sealed partial class FolioWindowPage
                 return true;
             case FocusRegion.Problems when _problems is { } problems:
                 problems.TakeKeyboard();
+                return true;
+            case FocusRegion.Inbox when _inbox is { } inbox:
+                inbox.TakeKeyboard();
                 return true;
             default:
                 return (region == FocusRegion.Preview || FocusRegions.IsPageRegion(region)) && editor?.Focus(region) == true;

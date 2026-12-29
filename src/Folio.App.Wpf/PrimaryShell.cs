@@ -134,7 +134,7 @@ internal sealed class PrimaryShell
         Display.DisplayHost? display = null,
         Folio.Core.Integration.WelcomeInstallInfo? install = null,
         bool firstRun = false,
-        SessionBridge.InboxHostBridge? inbox = null,
+        Folio.Core.SessionBridge.InboxHostBridge? inbox = null,
         OpenRequests.OpenRequestHostBridge? openRequests = null)
     {
         _firstRunInstall = firstRun ? install : null;

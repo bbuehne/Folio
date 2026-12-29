@@ -1,4 +1,4 @@
-// Where Folio's command is: the one place that knows the platform. A macOS port adds its app bundle here (ADR 0842, 0867).
+// Where Folio's command is: the one place that knows the platform (ADR 0867, 0902).
 import { isFullPath } from './text.ts'
 
 export type Places = {
@@ -12,8 +12,36 @@ export type Places = {
   missing: string
 }
 
-export const placesOf = (configured: string, localAppData: string | undefined): Places | { problem: string } => {
+/** The program inside Folio's app on a Mac. */
+const inApp = (app: string): string => `${app}/Contents/MacOS/Folio.App.Maui`
+
+/** On a Mac: there is no `folio` command, so only files are looked for. */
+const macPlacesOf = (path: string, home: string): Places | { problem: string } => {
+  if (path !== '' && !isFullPath(path)) {
+    return { problem: `The folioPath option needs the full path of Folio.app, not "${path}".` }
+  }
+
+  const app = path.replace(/\/+$/, '')
+
+  return {
+    files: path === '' ? [inApp('/Applications/Folio.app'), inApp(`${home}/Applications/Folio.app`)] : [app.endsWith('.app') ? inApp(app) : path],
+    command: null,
+    cwd: home,
+    missing:
+      path === '' ?
+        'Folio was not found. Put Folio in the Applications folder, or give the full path of Folio.app in the folioPath option.'
+      : `The folioPath option names ${path}, and Folio is not there.`,
+  }
+}
+
+/** Windows always has LOCALAPPDATA; a home folder that starts with a slash, without it, is a Mac's. */
+export const placesOf = (configured: string, localAppData: string | undefined, home?: string): Places | { problem: string } => {
   const path = configured.trim()
+
+  if (localAppData === undefined && home?.startsWith('/')) {
+    return macPlacesOf(path, home)
+  }
+
   const cwd = localAppData !== undefined && isFullPath(localAppData) ? localAppData : undefined
 
   if (path !== '') {

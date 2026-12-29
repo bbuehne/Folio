@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio on a Mac.
 
-Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Activity and Follow](#activity-and-follow) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
+Contents: [Open files](#open-files) · [Views](#views) · [LaTeX](#latex) · [When another program changes a file](#when-another-program-changes-a-file) · [Activity and Follow](#activity-and-follow) · [Local history](#local-history) · [Folders](#folders) · [Find and replace](#find-and-replace) · [Broken links and backlinks](#broken-links-and-backlinks) · [Review comments](#review-comments) · [Questions from Claude sessions](#questions-from-claude-sessions) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where Folio keeps its files](#where-folio-keeps-its-files) · [What has not been tried yet](#what-has-not-been-tried-yet)
 
 A **tab** is one open file. The **command palette** (Shift+Command+P) lists what the menus offer, with the keys: type part of a name, and press Return to run the command.
 
@@ -54,7 +54,7 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 
-**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history, the comments, the activity and the problems. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
+**From one part of the window to the next.** **Window > Focus Next Region** (F6) and **Window > Focus Previous Region** (Shift+F6) move the keyboard between the folder or Find in Files, the text, the rendered view, the outline, the history, the comments, the activity, the problems and the Inbox. A blue frame or the cursor shows where it is; an HTML page and a PDF show none.
 
 **Zoom.** Command+Plus and Command+Minus change the size in one tab, and Command+0 goes back.
 
@@ -211,6 +211,31 @@ The Up and Down keys go from comment to comment, Tab goes to the buttons, and Es
 - Save an untitled document before you comment on it. Files that usually hold secrets, such as `.env`, and files you left out of local history take no comments, because a comment keeps a copy of its passage.
 - Comments stay on this Mac until you delete them. Any program you run can read them there. The settings have **Delete All Comments** under Files. It removes the comments of every file, after asking.
 
+## Questions from Claude sessions
+
+Claude Code sessions with the `folio-link` mod can show their questions and tasks in Folio, and your answers go back to the session. The mod is in the folder `connectors/folio-link` of Folio's repository, with a description of how to set it up.
+
+**The first time, Folio asks you.** A bar at the top of the window you used last says "A Claude session asks to connect to Folio", with the name, the folder and the program that the session gives.
+
+- **Allow this session** lets this one in until it disconnects.
+- **Always allow Claude sessions** turns on **Claude sessions** in the settings, under Connections. Later sessions then connect without a question. Turning it off there ends every session.
+- **Deny** refuses it. Two minutes without an answer do the same.
+
+The bar never takes the keyboard, so what you type in a document answers nothing. Its buttons work a moment after it appears.
+
+**View > Inbox** (Control+Command+I) shows what the sessions ask, at the right of the window. The number in the menu, in the panel and on Folio's icon in the Dock says how many items wait, and the bottom line of the window says it in words.
+
+- Choose an answer, type one, or both. **Send** or Command+Return sends it. Return makes a new line.
+- **Claude went ahead assuming** means that the session did not wait. You can still answer. Folio then asks whether to send it as a correction.
+- Web addresses in an item are listed whole below its text. **Open in Browser** opens one; Folio opens none by itself. **Copy** copies an address, or a piece of text that is meant to be pasted.
+- Tab goes to the boxes and buttons, the Up and Down keys go from item to item, and Return on an item goes to its box. Escape closes the panel. What you were writing stays until you quit Folio or the item is gone.
+- **Show answered** lists your answers of the last 30 days. **Clear history** removes them, after asking.
+- When a session has ended, its items can no longer be answered here. **Dismiss** takes it out of the list.
+
+A session gets only what you choose or type, and only for its own items. It does not see your documents.
+
+**Notifications** are off. Turn on **Inbox notifications** in the settings to see a notification, without a sound, when something urgent waits while you are in another app. Before the first one macOS asks whether Folio may show them. A click on a notification brings Folio to the front with the item. If you refuse, the panel works as before, but macOS may leave out the number on the Dock icon too. You can change it in the Mac's own settings, under Notifications.
+
 ## Export, print and copy
 
 - **File > Export to HTML** writes one file with everything in it. It is there for Markdown and HTML.
@@ -230,6 +255,7 @@ The Up and Down keys go from comment to comment, Tab goes to the buttons, and Es
 | **Preview** | Your own stylesheet for rendered Markdown and CSV. |
 | **Privacy and security** | Scripts in HTML files, and the sites whose links open without asking. |
 | **Print and PDF** | Paper size, orientation, margins, colours, header and footer. |
+| **Connections** | Claude Code sessions, and notifications from the Inbox. |
 | **Keyboard** | The commands and their shortcuts. |
 | **About** | The version, and the settings file. |
 
@@ -276,6 +302,7 @@ The Up and Down keys go from comment to comment, Tab goes to the buttons, and Es
 | Add Comment | Control+Command+Y |
 | Activity | Control+Command+A |
 | Problems | Control+Command+M |
+| Inbox | Control+Command+I |
 | Next Change | F8 |
 | Previous Change | Shift+F8 |
 | Focus Next Region | F6 |
@@ -291,7 +318,7 @@ The Up and Down keys go from comment to comment, Tab goes to the buttons, and Es
 
 | What | Where |
 |---|---|
-| Settings, your stylesheet, unsaved text, local history, comments | `~/Library/Application Support/Folio` |
+| Settings, your stylesheet, unsaved text, local history, comments, answers in the Inbox | `~/Library/Application Support/Folio` |
 | Logs | `~/Library/Logs/Folio` |
 | What Folio can make or download again, with the LaTeX engine and compiled PDFs | `~/Library/Caches/Folio` |
 

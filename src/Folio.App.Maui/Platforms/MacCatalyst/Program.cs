@@ -1,8 +1,10 @@
+using Folio.App.Maui.Services;
 using Folio.Core.CommandLine;
 using Folio.Core.Diagnostics;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
 using Folio.Core.Paths;
+using Folio.Core.SessionBridge;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using UIKit;
@@ -14,9 +16,17 @@ public static class Program
     public static int Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        // Launch Services may add arguments of its own (-NS..., -psn_...); only paths are ours.
-        string[] files = [.. args.Where(a => !a.StartsWith('-') && (File.Exists(a) || Directory.Exists(a))).Select(Path.GetFullPath)];
-        AppPaths paths = AppPaths.FromEnvironment(null);
+        MacCommandLine line = MacCommandLine.Parse(args, Environment.CurrentDirectory);
+        if (line.Error is { } wrong)
+        {
+            Console.Error.WriteLine("folio: " + wrong);
+            return ExitCodes.UsageError;
+        }
+
+        if (line.Bridge is { } bridge) return MacSessionBridge.Run(bridge);
+
+        string[] files = [.. line.Paths.Where(a => File.Exists(a) || Directory.Exists(a)).Select(Path.GetFullPath)];
+        AppPaths paths = AppPaths.FromEnvironment(line.DataDir);
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio");
         log.LogInformation("Folio for Mac starting (pid {Pid}, files {Count}, dataDirOverride {Overridden})", Environment.ProcessId, files.Length, paths.IsOverridden);
@@ -24,13 +34,24 @@ public static class Program
         // macOS must not bring windows back by itself: Folio restores its own session (ADR 0100).
         NSUserDefaults.StandardUserDefaults.SetBool(false, "NSQuitAlwaysKeepsWindows");
 
-        var shell = new MacShell(paths, logging, files);
+        var inbox = new InboxHostBridge(); // before the server that needs its endpoint; a session waits until the shell attaches the Inbox
+        var shell = new MacShell(paths, logging, files, inbox);
         InstanceLaunch launch;
         try
         {
             // Two copies on one data folder would overwrite each other's unsaved text.
             launch = Task.Run(() => SingleInstance.StartAsync(
-                InstanceIdentity.ForCurrentProcess(paths), shell.HandleOpenRequestAsync, null, CancellationToken.None)).GetAwaiter().GetResult();
+                InstanceIdentity.ForCurrentProcess(paths),
+                shell.HandleOpenRequestAsync,
+                new SingleInstanceOptions
+                {
+                    Server = new InstanceServerOptions
+                    {
+                        ConnectionError = ex => log.LogWarning(ex, "A connection to another program failed"),
+                        Inbox = inbox.Endpoint,
+                    },
+                },
+                CancellationToken.None)).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is InstanceUnavailableException or IpcRemoteErrorException)
         {
@@ -38,6 +59,14 @@ public static class Program
             Console.Error.WriteLine("folio: " + ex.Message);
             logging.TryFlush(TimeSpan.FromSeconds(2));
             return ExitCodes.InstanceUnavailable;
+        }
+
+        if (!launch.IsPrimary && line.IsBackground)
+        {
+            log.LogInformation("Another Folio is running already; this one was only to be there for a Claude session");
+            Task.Run(() => launch.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+            logging.TryFlush(TimeSpan.FromSeconds(2));
+            return ExitCodes.Success;
         }
 
         if (!launch.IsPrimary)

@@ -148,7 +148,7 @@ internal static class Program
         var display = new Display.DisplayHost(logging.LoggerFactory.CreateLogger("Folio.Display"));
         // The inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): always offered by a primary; while connections.claudeSessions
         // is off a hello waits while Folio asks the person (ADR 0844 amendment); the gate follows the setting live.
-        var inbox = new SessionBridge.InboxHostBridge();
+        var inbox = new Folio.Core.SessionBridge.InboxHostBridge();
         // Connectors that ask to open a project file (ADR 0881): always offered; refused as "off" while connections.openRequests is off.
         var openRequests = new OpenRequests.OpenRequestHostBridge();
 

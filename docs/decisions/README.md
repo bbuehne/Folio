@@ -371,6 +371,8 @@ Status meanings:
 | [0900](0900-comments-panel-on-the-mac.md) | Review comments on the Mac | Accepted (revisit) | 2026-12-28 |
 | [0904](0904-keys-windows-drops-come-back.md) | Keys that Windows drops while the UI thread waits for a lock come back | Accepted (revisit) | 2026-12-28 |
 | [0901](0901-activity-panel-on-the-mac.md) | The Activity panel and Follow Changes on the Mac | Accepted (revisit) | 2026-12-28 |
+| [0902](0902-inbox-connection-on-the-mac.md) | The inbox connection on the Mac: a mode of the app's own program | Accepted (revisit) | 2026-12-28 |
+| [0903](0903-inbox-panel-on-the-mac.md) | The Inbox panel on the Mac | Accepted (revisit) | 2026-12-28 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

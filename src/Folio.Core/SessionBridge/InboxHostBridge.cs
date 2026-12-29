@@ -1,16 +1,15 @@
 using Folio.Core.Ipc;
-using Folio.Core.SessionBridge;
 
-namespace Folio.App.Wpf.SessionBridge;
+namespace Folio.Core.SessionBridge;
 
 /// <summary>
-/// The primary's side of the <c>inbox</c> pipe capability (ADR 0840 decision 7, ADR 0844). Like <see cref="Display.DisplayHost"/>
-/// it exists before the single-instance election, because the pipe server needs its <see cref="Endpoint"/>; a session's hello
+/// The primary's side of the <c>inbox</c> pipe capability (ADR 0840 decision 7, ADR 0844), for every shell (ADR 0902). It
+/// exists before the single-instance election, because the pipe server needs its <see cref="Endpoint"/>; a session's hello
 /// waits until <see cref="Attach"/> hands it the app's Inbox. The <see cref="Gate"/> (the <c>connections.claudeSessions</c>
 /// switch) is decided by the app once the settings are read; until then a hello waits too, so it is never accepted or refused
 /// on a guess. Every pipe check (current user, owner, elevation) stays in the instance server, unchanged.
 /// </summary>
-internal sealed class InboxHostBridge : IInboxHost
+public sealed class InboxHostBridge : IInboxHost
 {
     private readonly TaskCompletionSource<IInboxHost> _host = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

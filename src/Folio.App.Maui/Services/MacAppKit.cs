@@ -19,6 +19,7 @@ internal static partial class MacAppKit
     private const string ObjC = "/usr/lib/libobjc.dylib";
     private const nint ResponseOk = 1;
     private const nint CloseButton = 0;
+    private const nint InformationalRequest = 10; // one bounce; a critical one goes on until the user comes
     private const ulong KeyDownMask = 1 << 10;
     private const uint CoreEventClass = 0x61657674; // 'aevt'
     private const uint QuitApplication = 0x71756974; // 'quit'
@@ -162,6 +163,21 @@ internal static partial class MacAppKit
     }
 
     public static bool IsKey(nint window) => window != 0 && (byte)Send(window, "isKeyWindow") != 0;
+
+    /// <summary>The user is in Folio: one of its windows, or its menu bar, is in front.</summary>
+    public static bool IsActive => (byte)Send(Application(), "isActive") != 0;
+
+    /// <summary>The number on the icon in the Dock; none when empty.</summary>
+    public static void SetDockBadge(string text)
+    {
+        using NSString? label = text.Length > 0 ? new NSString(text) : null;
+        SendPointer(Send(Application(), "dockTile"), "setBadgeLabel:", label?.Handle ?? 0);
+    }
+
+    /// <summary>Does nothing while Folio is active. The answer is for <see cref="StopBounce"/>.</summary>
+    public static nint BounceDockIcon() => SendInt(Application(), "requestUserAttention:", InformationalRequest);
+
+    public static void StopBounce(nint request) => SendPointer(Application(), "cancelUserAttentionRequest:", request);
 
     /// <summary>Calls <paramref name="becameKey"/> each time <paramref name="window"/> gets the keyboard, until the observer is removed.</summary>
     public static NSObject ObserveKey(nint window, Action becameKey) => NSNotificationCenter.DefaultCenter.AddObserver(

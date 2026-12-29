@@ -1,4 +1,5 @@
 using Folio.App.Maui.Services;
+using Folio.ViewModels.Commands;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -45,6 +46,7 @@ public class AppDelegate : MauiUIApplicationDelegate
         {
             string id = Target(command).Id ?? string.Empty;
             command.Attributes = shell.CanRun(id) ? 0 : UIMenuElementAttributes.Disabled;
+            if (id == CommandIds.ViewInbox) command.Title = shell.InboxTitle;
             command.State = shell.IsOn(id) == true ? UIMenuElementState.On : UIMenuElementState.Off;
         }
     }

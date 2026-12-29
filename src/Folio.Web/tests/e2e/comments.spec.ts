@@ -252,7 +252,8 @@ test.describe('marks in the source view', () => {
 
   test('the margin for the glyphs is there only while there are comments', async ({ page }) => {
     await open(page);
-    const margin = async (): Promise<number> => (await page.locator('.monaco-editor .margin').first().boundingBox())?.width ?? 0;
+    // By its role too: where Monaco types into a textarea (WebKit), its cover gets the class while the margin is there.
+    const margin = async (): Promise<number> => (await page.locator('.monaco-editor .margin[role="presentation"]').boundingBox())?.width ?? 0;
     const before = await margin();
     await send(page);
     await expect.poll(margin).toBeGreaterThan(before + 10);

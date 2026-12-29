@@ -6,6 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DiffStatePayload, DocChangedPayload, DocOpenPayload, HelloResult, TextEdit, ViewMode, ViewStatePayload } from '../../src/bridge/protocol';
 import { DEFAULT_HELLO, openEditorPage, waitRendered } from './harness';
+import { nextControl } from './keys';
 
 /** `# Title`, then 100 one-line paragraphs: paragraph N is on line 2N + 1 (blocks are two lines apart). */
 const PARAGRAPHS = 100;
@@ -433,7 +434,7 @@ test.describe('the What changed bar and its diff', () => {
     await expect(bar(page)).toBeHidden();
   });
 
-  test('is reachable and usable from the keyboard', async ({ page }) => {
+  test('is reachable and usable from the keyboard', async ({ page, browserName }) => {
     await openEditorPage(page);
     await open(page);
     await reload(page, [replaceLine(lineOf(2), paragraphLength(2), 'Paragraph 2 rewritten.')]);
@@ -441,7 +442,7 @@ test.describe('the What changed bar and its diff', () => {
     await page.evaluate(() => {
       (document.activeElement as HTMLElement | null)?.blur();
     });
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(nextControl(browserName));
     await expect(page.locator('.folio-whatchanged-button[data-folio-whatchanged="open"]')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-kind', 'reload');

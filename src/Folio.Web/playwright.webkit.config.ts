@@ -3,9 +3,8 @@
  * It is Playwright's own WebKit build: close to the system's WKWebView, not the same. Run after `pnpm run build` with
  * `pnpm run test:e2e:webkit`; install the browser once with `pnpm exec playwright install webkit`.
  *
- * On 2026-12-29 two of about 505 failed on macOS: reload, "is reachable and usable from the keyboard", and issues, "from id to
- * id". WebKit on macOS does not stop at buttons and links with Tab by default. Whether the app's web view does is still to be
- * looked at in the app (folio-kgc.51).
+ * WebKit on macOS does not stop at links and buttons with Tab; Option+Tab does. The app's web view is the same (folio-kgc.51), so
+ * the tests press `nextControl` of tests/e2e/keys.ts there.
  */
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config';

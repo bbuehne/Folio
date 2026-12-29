@@ -52,7 +52,7 @@ Pictures (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) have only a picture view. Fo
 
 **HTML.** The bar above the page has Reload and Turn Scripts Off. Scripts run by default; you can change that in the settings.
 
-**Links.** A link to a web site in a Markdown document opens in your browser. In an HTML page or a PDF Folio shows the address first and asks.
+**Links.** A link to a web site in a Markdown document opens in your browser. In an HTML page or a PDF Folio shows the address first and asks. With the keyboard in a rendered Markdown document, Option+Tab goes to the next link, check box or button, and Shift+Option+Tab to the one before. Tab alone skips links and buttons.
 
 **Outline.** **View > Toggle Outline** (Control+Command+O) shows the headings of a Markdown or HTML document, or the sections of a LaTeX document, at the right of the text. A click goes to a heading. From the text, Option+Tab goes to the outline; there the arrow keys choose a heading and Return goes to it. For HTML and LaTeX Folio changes from Rendered to Split first.
 

@@ -5,6 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DocOpenPayload, ExportHtmlResult, IssueInfo } from '../../src/bridge/protocol';
 import { openEditorPage, waitRendered } from './harness';
+import { nextControl } from './keys';
 
 const TEXT = [
   '# Work on folio-a1',
@@ -113,7 +114,7 @@ test('the card goes when the pointer leaves', async ({ page }) => {
   await expect(card(page)).toBeHidden();
 });
 
-test('the keyboard goes from id to id', async ({ page }) => {
+test('the keyboard goes from id to id', async ({ page, browserName }) => {
   await open(page);
   await send(page);
   await expect.poll(async () => (await marked(page)).length).toBe(5);
@@ -147,7 +148,7 @@ test('the keyboard goes from id to id', async ({ page }) => {
   await expect(list).toBeFocused();
   await page.keyboard.press('Home');
   await expect(card(page)).toBeVisible();
-  await page.keyboard.press('Tab'); // on to the document's own link
+  await page.keyboard.press(nextControl(browserName)); // on to the document's own link
   await expect(page.locator('#folio-preview a[href="https://example.com/"]')).toBeFocused();
   await expect(card(page)).toBeHidden();
   await expect(page.locator('.folio-issue-ring')).toBeHidden();

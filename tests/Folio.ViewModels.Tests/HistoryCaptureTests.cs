@@ -34,7 +34,7 @@ public sealed class HistoryCaptureTests : IDisposable
             _source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, _settings.Store, NullLogger.Instance, _time, options: null, startReader: false);
         _t.App.AttachChangeMonitor(_service);
         AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
-        _real = HistoryStore.For(paths);
+        _real = HistoryStore.For(paths, clock: _time);
         _store = new WrappedStore(_real);
         _recorder = new HistoryRecorder(_store, clock: _time);
         _t.App.AttachHistory(_recorder);

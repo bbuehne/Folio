@@ -35,7 +35,7 @@ public sealed class HistoryPanelViewModelTests : IDisposable
     {
         _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
         AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
-        _store = HistoryStore.For(paths);
+        _store = HistoryStore.For(paths, clock: _time);
         _recorder = new HistoryRecorder(_store, clock: _time);
         _t.App.AttachHistory(_recorder);
         _t.Dispatcher.Deferred = true; // posts wait for SettleAsync: the recorder's worker never runs panel code

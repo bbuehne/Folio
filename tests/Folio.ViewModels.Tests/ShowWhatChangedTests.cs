@@ -30,7 +30,7 @@ public sealed class ShowWhatChangedTests : IDisposable
     {
         _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
         AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
-        _store = HistoryStore.For(paths);
+        _store = HistoryStore.For(paths, clock: _time);
         _recorder = new HistoryRecorder(_store, clock: _time);
         _t.App.AttachHistory(_recorder);
     }
@@ -86,6 +86,7 @@ public sealed class ShowWhatChangedTests : IDisposable
         await AgentWritesAsync(tab, "two\n", before: "one\n");
         await AgentWritesAsync(tab, "three\n", before: "two\n");
         _time.Advance(TimeSpan.FromHours(5));
+        await _recorder.WhenIdleAsync(Ct); // the hourly clean-up has run: these versions are not old by the clock that dated them
 
         await RunAsync();
 

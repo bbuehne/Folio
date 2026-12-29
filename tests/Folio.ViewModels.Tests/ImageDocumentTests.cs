@@ -248,7 +248,7 @@ public sealed class ImageDocumentTests
             source, t.Dispatcher, t.Dialogs, t.App.CloseTabFromNoticeAsync, settings.Store, NullLogger.Instance, time, options: null, startReader: false);
         t.App.AttachChangeMonitor(service);
         AppPaths paths = AppPaths.Resolve(t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
-        HistoryStore store = HistoryStore.For(paths);
+        HistoryStore store = HistoryStore.For(paths, clock: time);
         var recorder = new HistoryRecorder(store, clock: time);
         t.App.AttachHistory(recorder);
         DocumentTabViewModel tab = await OpenAsync(t, "shot.png", FakePng.Of(4, 4));

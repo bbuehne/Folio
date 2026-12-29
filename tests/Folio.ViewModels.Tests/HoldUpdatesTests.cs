@@ -41,7 +41,7 @@ public sealed class HoldUpdatesTests : IDisposable
             _source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, settings: null, NullLogger.Instance, _time, options: null, startReader: false);
         _t.App.AttachChangeMonitor(_service);
         _t.App.AttachKeptVersions(new KeptVersionStore(_t.Temp.File("kept")));
-        _history = HistoryStore.For(AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests")));
+        _history = HistoryStore.For(AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests")), clock: _time);
         _recorder = new HistoryRecorder(_history, clock: _time);
         _t.App.AttachHistory(_recorder);
     }

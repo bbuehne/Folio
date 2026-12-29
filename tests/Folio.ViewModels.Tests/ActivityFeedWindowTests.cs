@@ -520,7 +520,7 @@ public sealed class ActivityFeedShowChangesTests : IDisposable
         _t.App.ActivityTime = _time;
         _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
         AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
-        _recorder = new HistoryRecorder(HistoryStore.For(paths), clock: _time);
+        _recorder = new HistoryRecorder(HistoryStore.For(paths, clock: _time), clock: _time);
         _t.App.AttachHistory(_recorder);
     }
 

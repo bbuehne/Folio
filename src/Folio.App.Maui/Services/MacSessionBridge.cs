@@ -67,9 +67,7 @@ internal static class MacSessionBridge
 
         public static BackgroundFolio Start(string? dataDir, ILogger log)
         {
-            var info = new ProcessStartInfo("/usr/bin/open") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (string argument in MacCommandLine.OpenArguments(NSBundle.MainBundle.BundlePath, dataDir)) info.ArgumentList.Add(argument);
-            Process open = Process.Start(info) ?? throw new InvalidOperationException("macOS did not start /usr/bin/open.");
+            Process open = Process.Start(MacCommandLine.OpenCommand(NSBundle.MainBundle.BundlePath, dataDir)) ?? throw new InvalidOperationException("macOS did not start /usr/bin/open.");
             log.LogInformation("Folio bridge: no Folio is running; macOS was asked to start one in the background");
             return new BackgroundFolio(open);
         }

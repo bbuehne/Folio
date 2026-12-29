@@ -27,6 +27,16 @@ public sealed class MacBridgeRulesTests
         string bridge = File.ReadAllText(Path.Combine(App, "Services", "MacSessionBridge.cs"));
 
         Assert.DoesNotMatch(new Regex(@"Console\.(Write|Out|OpenStandard)[^;\n]*;"), bridge);
-        Assert.Contains("RedirectStandardOutput = true", bridge, StringComparison.Ordinal);
+    }
+
+    /// <summary>MacCommandLineTests check what that command is: its output is not the bridge's, and Folio gets an environment of its own.</summary>
+    [Fact]
+    public void The_bridge_starts_programs_only_with_the_command_from_Core()
+    {
+        string bridge = File.ReadAllText(Path.Combine(App, "Services", "MacSessionBridge.cs"));
+
+        Assert.Single(Regex.Matches(bridge, @"Process\.Start\("));
+        Assert.Contains("Process.Start(MacCommandLine.OpenCommand(", bridge, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ProcessStartInfo", bridge, StringComparison.Ordinal);
     }
 }

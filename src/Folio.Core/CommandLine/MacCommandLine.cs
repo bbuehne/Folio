@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Folio.Core.CommandLine;
 
 /// <summary>
@@ -70,14 +72,30 @@ public sealed class MacCommandLine
 
     /// <summary>
     /// The arguments for <c>/usr/bin/open</c> that start <paramref name="bundle"/> behind the window in use (<c>-g</c>) and as a program of
-    /// its own (<c>-n</c>): a running Folio with another data folder would otherwise only be woken. <c>open</c> passes on no environment, so
-    /// a data folder other than the default goes along as an option.
+    /// its own (<c>-n</c>): a running Folio with another data folder would otherwise only be woken. The environment does not go along
+    /// (<see cref="OpenCommand"/>), so a data folder other than the default is an option.
     /// </summary>
     public static IReadOnlyList<string> OpenArguments(string bundle, string? dataDir)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bundle);
         string[] start = ["-g", "-n", bundle, "--args", CommandLineParser.BackgroundPrimaryOption];
         return dataDir is null ? start : [.. start, CommandLineParser.DataDirOption, dataDir];
+    }
+
+    /// <summary>
+    /// How the bridge calls <c>/usr/bin/open</c> to start <paramref name="bundle"/>. <c>open</c> would hand its environment on to Folio. It gets
+    /// an empty one, so Folio starts with only the variables that macOS itself adds (ADR 0902).
+    /// </summary>
+    public static ProcessStartInfo OpenCommand(string bundle, string? dataDir)
+    {
+        var open = new ProcessStartInfo("/usr/bin/open", OpenArguments(bundle, dataDir))
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        open.Environment.Clear();
+        return open;
     }
 
     private static MacCommandLine Fail(string error) => new(null, null, [], false, error);

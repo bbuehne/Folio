@@ -46,7 +46,9 @@ Measured on Apple silicon, release builds in a scratch copy: from the start of t
    - `-n`, because a Folio with another data folder may be running, and `open` would only wake that one. If two sessions start one at
      the same moment, the lock decides (ADR 0041), and the second copy ends without a word to the first (`--background-primary`, as on Windows): a request without files
      would bring the first one to the front.
-   - `open` does not hand on the environment. A data folder other than the default is therefore passed as `--data-dir`, which the Mac app learns to read.
+   - Folio starts with its own environment. `open` would hand on the one it was started with, so the bridge gives it an empty one, and macOS adds its own variables: `HOME`, `USER`,
+     `LOGNAME`, `SHELL`, `TMPDIR`, `PATH` with only the system's folders, `SSH_AUTH_SOCK` and a few marks of its own (seen on macOS 27.2.1).
+     A data folder other than the default is passed as `--data-dir`, which the Mac app learns to read.
    - The bridge does not learn the new process's id from `open`. It waits for the server up to the shared limit of 30 seconds.
 8. **How a session finds it.** `folio-link` looks for `/Applications/Folio.app` and then `~/Applications/Folio.app`; its option `folioPath` names any other place. There is no `folio`
    command on the PATH yet: that belongs to the installer. The bridge runs in the user's home folder, never in the project's.

@@ -436,7 +436,8 @@ changes.whatChanged = new WhatChanged({
   host: container,
   openDiff: (docId, previousText) => diffView.openReload(docId, previousText),
   restoreFocus: () => {
-    editorPort.editor.focus();
+    if (layout.mode === 'rendered') layout.previewPane.focus();
+    else editorPort.editor.focus();
   },
 });
 

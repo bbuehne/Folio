@@ -70,6 +70,10 @@ export class WhatChanged implements HostChangeListener {
 
     this.#openButton.addEventListener('click', this.#onOpen);
     this.#dismissButton.addEventListener('click', this.#onDismiss);
+    // A press with the mouse leaves the keyboard where it is: WebKit would take it from the page and give it to nobody.
+    this.#bar.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
     this.#bar.addEventListener('keydown', this.#onKeyDown);
     this.#bar.addEventListener('mouseenter', this.#onEnter);
     this.#bar.addEventListener('mouseleave', this.#onLeave);

@@ -17,7 +17,8 @@
   or Split.", with the buttons **Go to Raw** and **Dismiss**.
 - **Go to Raw** runs the same command as View > Raw View and puts the keyboard in the text. What was typed before is not entered: the
   person typed it without seeing where.
-- **The note never takes the keyboard.** It is a status text for screen readers. It goes away with Dismiss, with Escape, when the view or
+- **The note never takes the keyboard,** also not when one of its buttons is clicked with the mouse (WebKit would leave the keyboard with
+  nobody then). The What changed bar does the same now, and gives the keyboard back to the view that is shown. The note is a status text for screen readers. It goes away with Dismiss, with Escape, when the view or
   the document changes, and 15 seconds after the last key, unless the pointer or the keyboard is on it.
 - **Escape hides the note first** and clears the change marks with the next press.
 - **No note** for keys that already do something (space, Enter, arrows, shortcuts), for an input method that is composing, in boxes of the
@@ -37,7 +38,9 @@
 - **Automated:** `typingNote.test.ts` (which keys, how long, the keyboard), `typingNote.spec.ts` in Edge (click and type, the button, Escape,
   the find bar, a log, read-only, Split), the accessibility audit in the four themes, and the host's list of commands a page may ask for.
 - **By eye:** pictures in the four themes, in forced colours and in a narrow window.
-- **Not tried:** a screen reader.
+- **In the Mac app, by the Mac session:** a click and a letter, Escape, Go to Raw with the mouse, also with the shortcut taken away; no note
+  for an HTML page and a read-only file. It found the lost keyboard after a click on Dismiss.
+- **Not tried:** a screen reader; the installed app on Windows.
 
 ## Platforms
 

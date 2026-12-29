@@ -116,3 +116,46 @@ test('no note in a read-only document, in Split, and after the view changed', as
   await page.keyboard.press('h');
   await expect(note(page)).toBeHidden();
 });
+
+test('Dismiss with the mouse leaves the keyboard in the page', async ({ page }) => {
+  await open(page);
+  await pane(page).focus();
+  await page.keyboard.press('h');
+  await note(page).getByRole('button', { name: 'Dismiss' }).hover();
+  await page.mouse.down();
+  await expect(pane(page)).toBeFocused(); // WebKit gives a pressed button no focus and takes it from the page
+  await page.mouse.up();
+  await expect(note(page)).toBeHidden();
+  await expect(pane(page)).toBeFocused();
+});
+
+test('the What changed bar gives the keyboard back to the rendered view, with the mouse and with the keyboard', async ({ page }) => {
+  await open(page);
+  const bar = page.locator('.folio-whatchanged');
+  const reload = async (baseVersion: number, text: string): Promise<void> => {
+    await page.evaluate(
+      ([v, t]) => window.__folioHost.request('doc.applyEdits', {
+        docId: 'd1', baseVersion: v, reason: 'reload', highlight: true, keepScroll: true,
+        edits: [{ range: { startLine: 1, startColumn: 3, endLine: 1, endColumn: 8 }, text: t }],
+      }),
+      [baseVersion, text] as const,
+    );
+    await expect(bar).toBeVisible();
+  };
+  const version = async (): Promise<number> => ((await page.evaluate(() => window.__folioHost.request('doc.getText', { docId: 'd1' }))).payload as { version: number }).version;
+
+  await pane(page).focus();
+  await reload(1, 'Other');
+  await bar.getByRole('button', { name: 'Dismiss' }).hover();
+  await page.mouse.down();
+  await expect(pane(page)).toBeFocused();
+  await page.mouse.up();
+  await expect(bar).toBeHidden();
+  await expect(pane(page)).toBeFocused();
+
+  await reload(await version(), 'Third');
+  await bar.getByRole('button', { name: 'Dismiss' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(bar).toBeHidden();
+  await expect(pane(page)).toBeFocused();
+});

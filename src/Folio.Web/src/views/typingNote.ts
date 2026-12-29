@@ -70,6 +70,10 @@ export class TypingNote {
     this.#note.append(this.#text, button('raw', 'Go to Raw', 'Show the text, to change it', this.#onRaw), button('dismiss', 'Dismiss', 'Hide this (Escape)', this.#onDismiss));
     // First in the page, like the What changed bar, so that Tab reaches it early.
     options.host.prepend(this.#note);
+    // A press with the mouse leaves the keyboard where it is: WebKit would take it from the page and give it to nobody.
+    this.#note.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
     this.#note.addEventListener('mouseenter', () => {
       this.#hovered = true;
     });

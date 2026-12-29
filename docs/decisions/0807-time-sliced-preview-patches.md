@@ -369,11 +369,11 @@ the sample left in the page, so Folio cannot prevent it. The files were read mom
 measures up to three times, each in a new renderer process, and one of them has to map nothing. Dropped fonts come and go; a style or
 script missing from the warm-up fails all three (tried with all scripts missing, and with bold italic missing).
 
-*(2026-12-29, after CI run 52616298280 mapped the four files again in all three attempts)* The spec no longer counts attempts. On
-a busy runner the browser drops those fonts most of the time, also without a full garbage collection: 14 of 18 renders on GitHub's
-Windows machines with four busy processes beside them, and none of 36 on calm ones. Now the page lays out one line of body text in
-the task that starts the render, which has the browser keep those fonts or get them back; the render must then map nothing, in one
-attempt. A second test forces a collection first. Each of seven gaps put into the warm-up for a trial fails both tests.
+*(2026-12-29, after CI run 52616298280 mapped the four files again in all three attempts)* On a busy runner the browser drops those
+fonts often, mostly without a full garbage collection in the trace; why is not known. The spec marked the start of the render in one
+call to the page and started it in the next. Now both happen in one task. On GitHub's Windows machines with four busy processes beside
+the browser, single attempts mapped files again in 46 of 75 runs before and in 3 of 75 after. The three attempts and the rule that one
+must map nothing stay. Laying out a line of body text first was tried and made no difference.
 
 **Result** (Edge, 4x, the 1.5 MiB document; two runs before, two after):
 | | Before | After |

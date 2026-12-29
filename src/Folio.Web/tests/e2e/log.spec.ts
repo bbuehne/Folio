@@ -297,4 +297,33 @@ test.describe('log view', () => {
     await expect(row).toHaveAttribute('data-folio-changed', 'true');
     await expect(row).toContainText('new line');
   });
+
+  test('Escape first empties the filter and keeps the change marks, then clears the marks', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, log(30));
+    const version = ((await request(page, 'doc.getText', { docId: 'd1' })).payload as { version: number }).version;
+    await request(page, 'doc.applyEdits', {
+      docId: 'd1',
+      baseVersion: version,
+      edits: [{ range: { startLine: 20, startColumn: 1, endLine: 20, endColumn: 1 }, text: 'new line\n' }],
+      reason: 'reload',
+      highlight: true,
+      keepScroll: true,
+    });
+    await settled(page);
+    const marked = page.locator(`${ROW}[data-folio-changed="true"]`);
+    const filter = page.getByRole('searchbox', { name: 'Filter lines' });
+    await filter.fill('new');
+    await expect(page.locator(SUMMARY)).toHaveText('1 of 31 lines');
+    await expect(marked).toHaveCount(1);
+
+    await filter.press('Escape');
+    await expect(filter).toHaveValue('');
+    await expect(page.locator(SUMMARY)).toHaveText('31 lines');
+    await expect(marked).toHaveCount(1);
+
+    await filter.press('Escape');
+    await expect(marked).toHaveCount(0);
+    await expect(filter).toBeFocused();
+  });
 });

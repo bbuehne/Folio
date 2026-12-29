@@ -189,7 +189,11 @@ export class LogView {
         e.preventDefault();
         this.#moveTo(this.#activePosition());
       } else if (e.key === 'Escape' && e.target instanceof HTMLInputElement && e.target.value !== '') {
-        e.stopPropagation(); // empties the box (the browser's own); the change marks stay
+        // Emptied here: Chromium would do it by itself for a search box, WebKit does not. The change marks stay.
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.value = '';
+        this.#filterChanged();
       }
     });
     this.#goToEnd.addEventListener('click', () => {

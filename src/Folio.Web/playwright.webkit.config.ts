@@ -3,14 +3,9 @@
  * It is Playwright's own WebKit build: close to the system's WKWebView, not the same. Run after `pnpm run build` with
  * `pnpm run test:e2e:webkit`; install the browser once with `pnpm exec playwright install webkit`.
  *
- * On 2026-12-23, with the Mac shortcuts (ADR 0871), 8 of about 495 failed on macOS, none because of the shortcut table:
- * - charts, "a runaway spec": the test's regular expression ends by itself in WebKit, so nothing has to be stopped.
- * - monaco, "theme.changed" and "settings.changed", and reload, "a reader scrolled away": they read Monaco's elements, which
- *   differ where it types into a textarea.
- * - reload, "is reachable and usable from the keyboard", and issues, "from id to id": WebKit on macOS does not stop at buttons
- *   and links with Tab by default. Whether the app's web view should is a question for the shell.
- * - log, Escape in the filter: the page relies on the browser to empty the box.
- * - image, an arrow key right after a zoom: timing.
+ * On 2026-12-29 two of about 505 failed on macOS: reload, "is reachable and usable from the keyboard", and issues, "from id to
+ * id". WebKit on macOS does not stop at buttons and links with Tab by default. Whether the app's web view does is still to be
+ * looked at in the app (folio-kgc.51).
  */
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config';

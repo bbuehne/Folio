@@ -372,8 +372,12 @@ test.describe('Vega and Vega-Lite charts', () => {
   test('a runaway spec is stopped by the time budget, becomes an error box, and the next chart still renders', async ({ page }) => {
     test.setTimeout(90_000);
     const env = await openEditorPage(page);
-    // A catastrophic regular expression: synchronous CPU work that only terminating the worker can stop.
-    const runaway = { width: 10, height: 10, signals: [{ name: 's', init: "test(regexp('(a+)+$'), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')" }], marks: [] };
+    // A catastrophic regular expression: synchronous CPU work that only terminating the worker can stop. For many rows, because
+    // WebKit gives up on each one after about half a second.
+    const runaway = {
+      width: 10, height: 10, marks: [],
+      data: [{ name: 'd', transform: [{ type: 'sequence', start: 0, stop: 1000 }, { type: 'formula', as: 'x', expr: "test(regexp('(a+)+$'), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!' + datum.data)" }] }],
+    };
     const started = Date.now();
     await open(page, [fence('vega', runaway), '\ntext\n'].join('\n'));
     const elapsed = Date.now() - started;

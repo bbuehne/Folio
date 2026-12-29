@@ -253,7 +253,8 @@ test.describe('follow end', () => {
   const LOG = Array.from({ length: 200 }, (_, i) => `line ${String(i + 1)}`).join('\n');
   // Monaco draws spaces as no-break spaces.
   const shown = async (page: Page): Promise<string> =>
-    (await page.locator('.monaco-editor .view-lines').innerText()).replaceAll(String.fromCharCode(160), ' ');
+    // Line by line: WebKit puts no line breaks between the lines, which Monaco places one by one.
+    (await page.locator('.monaco-editor .view-line').allInnerTexts()).join('\n').replaceAll(String.fromCharCode(160), ' ');
   /** Appends lines `added from` .. `added from+count-1` after the current last line (`line 200`, then `added from-1`). */
   const append = (from: number, count: number): TextEdit => {
     const lastLine = 200 + from - 1;

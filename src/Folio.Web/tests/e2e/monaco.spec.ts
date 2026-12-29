@@ -422,7 +422,7 @@ test.describe('editor page with a host', () => {
   test('theme.changed switches Monaco between light, dark and high contrast', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen(), 1);
-    const background = (): Promise<string> => page.locator('.monaco-editor .monaco-editor-background').evaluate((el) => getComputedStyle(el).backgroundColor);
+    const background = (): Promise<string> => page.locator('.monaco-editor .lines-content.monaco-editor-background').evaluate((el) => getComputedStyle(el).backgroundColor);
     const light = await background();
     await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'dark', accent: '#ff8800', reducedMotion: true }));
     await expect(page.locator('.monaco-editor')).toHaveClass(/vs-dark/);
@@ -443,15 +443,17 @@ test.describe('editor page with a host', () => {
     await openEditorPage(page);
     await open(page, docOpen({ content: `${'word '.repeat(400)}\nshort\n` }), 1);
     await expect(page.locator('.monaco-editor .minimap')).toBeHidden();
-    await expect(page.locator('.line-numbers').first()).toBeVisible();
+    // In the margin: where Monaco types into a textarea (WebKit), its cover has the same class.
+    const lineNumbers = page.locator('.monaco-editor .margin .line-numbers');
+    await expect(lineNumbers.first()).toBeVisible();
     await expect(page.locator('.view-line')).toHaveCount(3);
     await page.evaluate((s) => window.__folioHost.emit('settings.changed', { ...s, wordWrap: true, minimap: true, lineNumbers: false }), DEFAULT_HELLO.settings);
     await expect(page.locator('.monaco-editor .minimap')).toBeVisible();
-    await expect(page.locator('.line-numbers')).toHaveCount(0);
+    await expect(lineNumbers).toHaveCount(0);
     await expect.poll(() => page.locator('.view-line').count()).toBeGreaterThan(3);
     await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', wordWrap: false, lineNumbers: true }));
     await expect(page.locator('.view-line')).toHaveCount(3);
-    await expect(page.locator('.line-numbers').first()).toBeVisible();
+    await expect(lineNumbers.first()).toBeVisible();
   });
 
   test('multi-cursor: Alt+click adds a cursor and typing edits both lines in one event', async ({ page }) => {

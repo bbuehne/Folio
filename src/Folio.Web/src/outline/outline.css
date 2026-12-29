@@ -246,6 +246,12 @@ html[data-folio-theme='highContrastLight'] .folio-outline-toggle {
     border-color: ButtonText;
   }
 
+  /* Browsers drop gradients here, and the glyph is made of them. */
+  .folio-outline-glyph {
+    forced-color-adjust: none;
+    color: ButtonText;
+  }
+
   .folio-outline-item[aria-current='location'] {
     border-left-color: Highlight;
   }

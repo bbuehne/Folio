@@ -6,10 +6,13 @@ using static Folio.ViewModels.Tests.TestToken;
 
 namespace Folio.ViewModels.Tests;
 
-/// <summary>The user guide of Folio for Mac names only what the Mac has, by the names and keys it has there (ADR 0895). Runs on every platform.</summary>
+/// <summary>The user guide and Getting Started of Folio for Mac name only what the Mac has, by the names and keys it has there (ADR 0895). Runs on every platform.</summary>
 public sealed partial class MacUserGuideTests : IDisposable
 {
-    private static readonly string Guide = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "USER_GUIDE_MAC.md"));
+    private const string GuideName = "USER_GUIDE_MAC.md";
+    private const string StartName = "GETTING_STARTED_MAC.md";
+
+    private static readonly string Guide = Text(GuideName);
 
     /// <summary>What a menu shows that is not a command: a submenu.</summary>
     private static readonly string[] NotCommands = ["Open Recent"];
@@ -27,22 +30,27 @@ public sealed partial class MacUserGuideTests : IDisposable
     [GeneratedRegex(@"\]\(#(?<id>[^)]+)\)")]
     private static partial Regex Jump();
 
-    [Fact]
-    public void It_names_nothing_the_Mac_does_not_have()
+    [Theory]
+    [InlineData(GuideName)]
+    [InlineData(StartName)]
+    public void It_names_nothing_the_Mac_does_not_have(string name)
     {
+        string text = Text(name);
         string[] foreign =
         [
             "Windows Settings", "in Windows", "Windows'", "Explorer", "Ctrl", "Alt+", "AppData", "%", ".exe", "Recycle", "taskbar", "registry", "PATH",
-            "Quick Open", "Getting Started", "Git ", "MCP", "screenshots/",
+            "Quick Open", "Setup", "Tools >", "Git ", "MCP", "screenshots/",
         ];
-        Assert.All(foreign, word => Assert.DoesNotContain(word, Guide, StringComparison.Ordinal));
+        Assert.All(foreign, word => Assert.DoesNotContain(word, text, StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void Every_menu_item_is_a_command_with_the_keys_it_has()
+    [Theory]
+    [InlineData(GuideName, 30)]
+    [InlineData(StartName, 15)]
+    public void Every_menu_item_is_a_command_with_the_keys_it_has(string document, int atLeast)
     {
-        MatchCollection items = MenuItem().Matches(Guide);
-        Assert.True(items.Count > 30, $"{items.Count} menu items found");
+        MatchCollection items = MenuItem().Matches(Text(document));
+        Assert.True(items.Count > atLeast, $"{items.Count} menu items found");
         foreach (Match item in items)
         {
             string name = item.Groups["name"].Value;
@@ -99,6 +107,8 @@ public sealed partial class MacUserGuideTests : IDisposable
         Assert.True(command.ShownShortcut is not null, $"{command.DisplayName} has no shortcut");
         Assert.Equal(command.ShownShortcut!.Split('+').Order(StringComparer.Ordinal), shown);
     }
+
+    private static string Text(string name) => File.ReadAllText(Path.Combine(RepoRoot(), "docs", name));
 
     private static string RepoRoot()
     {

@@ -15,7 +15,7 @@ internal sealed class MacSettings(Application application, MacNotifications noti
     private static readonly HashSet<string> ForDocuments = new(StringComparer.Ordinal)
     {
         CommandIds.FileNew, CommandIds.FileNewWindow, CommandIds.FileOpen, CommandIds.FileOpenRecent, CommandIds.WorkspaceOpenFolder, CommandIds.WorkspaceOpenRecentFolder,
-        CommandIds.HelpUserGuide,
+        CommandIds.HelpUserGuide, CommandIds.HelpGettingStarted,
     };
 
     private SettingsWindow? _window;

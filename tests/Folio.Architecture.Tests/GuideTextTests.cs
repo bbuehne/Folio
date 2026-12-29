@@ -13,6 +13,7 @@ public class GuideTextTests
     [InlineData("USER_GUIDE.md")]
     [InlineData("USER_GUIDE_MAC.md")]
     [InlineData("GETTING_STARTED.md")]
+    [InlineData("GETTING_STARTED_MAC.md")]
     public void A_guide_has_no_control_characters_and_no_list_item_broken_in_two(string name)
     {
         string[] lines = File.ReadAllText(Path.Combine(ArchitectureRules.FindRepoRoot(), "docs", name)).ReplaceLineEndings("\n").Split('\n');

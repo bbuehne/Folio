@@ -18,7 +18,7 @@
 - **Help > User Guide** (Shift+Command+/, ADR 0871). It also works while the Settings window is in front: the document window comes forward.
 - **A test keeps the guide true** (`MacUserGuideTests`): each menu item it names is a command of that name, each key is the one the command
   has on a Mac, the settings pages are the Mac's, the jumps go to a heading, and words for what only Windows has do not occur.
-- **Getting Started is not offered on the Mac.** It is about Setup and Windows integration.
+- **Getting Started is not offered on the Mac.** It is about Setup and Windows integration. (Changed: see the addendum.)
 - When the guide cannot be shown, the message no longer names `Folio.exe` on a Mac. On Windows it is unchanged.
 
 ## Consequences
@@ -46,6 +46,16 @@
 
 - **One guide with both systems' keys:** every sentence would name two keys, and much of it would be about features one reader does not have.
 - **The Windows guide with the keys replaced while it is shown:** the keys would be right, the features still wrong.
+
+## Addendum (2026-12-29, folio-kgc.49): Getting Started
+
+- **`docs/GETTING_STARTED_MAC.md` is a page of its own,** for the same reason as the guide: the page for Windows names the keys and menus of
+  Windows, Setup, the PATH and Windows integration. It follows that page section by section, with what the Mac has.
+- It is in the app as `docs/GETTING_STARTED.md`, and **Help > Getting Started** opens it like the guide. `MacUserGuideTests` checks its menu
+  items, keys and words too. The page for Windows is unchanged.
+- **It does not open by itself.** On Windows it does after Setup, which the Mac does not have. Whether a first start on the Mac should show it
+  belongs to the installer.
+- Tried by hand: Help > Getting Started, with the Settings window open: the page opens in the document window, rendered and read-only.
 
 ## References
 

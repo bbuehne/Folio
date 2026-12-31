@@ -384,6 +384,12 @@ internal sealed class WindowEditorHost : IDisposable
         await editor.Tab.GetPageRegionsAsync().ConfigureAwait(true);
         await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
         await box.HandOverBehindAKeyAsync(() => box.HandOverAsync(editor.Session, CancellationToken.None)).ConfigureAwait(true);
+        // A key can get in between the end of a wait and this line. Left in the box, it would reach the page behind the next ones (ADR 0910).
+        for (int attempt = 0; box.Text.Length > 0 && attempt < EarlyKeysBox.MoveAttempts; attempt++)
+        {
+            await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
+        }
+
 
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnTaken(EditorWebView view) => taken.TrySetResult();

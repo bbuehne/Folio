@@ -29,7 +29,7 @@ internal sealed class EarlyKeysBox : TextBox
     private static readonly TimeSpan MoveWindow = TimeSpan.FromMilliseconds(25);
 
     /// <summary>How often a key is waited for when the page is slow: then the keyboard moves in any case.</summary>
-    private const int MoveAttempts = 4;
+    internal const int MoveAttempts = 4;
 
     private long _composingSince;
     private long _lastTyped;

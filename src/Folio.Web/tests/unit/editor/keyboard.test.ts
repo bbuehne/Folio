@@ -199,11 +199,23 @@ describe('installKeyboardRouter', () => {
       expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
       expect(ahead.splice(0)).toEqual(['file.new z']);
 
-      const now = vi.spyOn(performance, 'now').mockReturnValue(5000);
+      const pressed = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(5000);
       press('KeyN', { ctrlKey: true, key: 'n' });
-      now.mockReturnValue(5000 + HOLD_TYPING_MS);
+      pressed.mockReturnValue(5000 + HOLD_TYPING_MS);
       expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(true);
       expect(ahead).toEqual([]);
+    });
+
+    it('counts from when a key was pressed, not from when a page that stood still gets to it (folio-id3t)', () => {
+      const { ahead, setShortcuts } = install();
+      setShortcuts(table);
+      const now = vi.spyOn(performance, 'now').mockReturnValue(5000);
+      const pressed = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(5000);
+      press('KeyN', { ctrlKey: true, key: 'n' });
+      now.mockReturnValue(23000);
+      pressed.mockReturnValue(5120);
+      expect(press('KeyA', { key: 'a' }).reachedTarget).toBe(false);
+      expect(ahead).toEqual(['file.new a']);
     });
 
     it('does not start without the host asking for it', () => {

@@ -175,7 +175,8 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.isComposing) return;
-    if (held !== undefined && performance.now() >= held.until) held = undefined;
+    // When the key was pressed, not now: a page that stood still gets to its keys late, and they went into the document (folio-id3t).
+    if (held !== undefined && e.timeStamp >= held.until) held = undefined;
     const typed = held === undefined ? undefined : typedBy(e);
     if (held !== undefined && typed !== undefined) {
       e.preventDefault();
@@ -191,7 +192,7 @@ export function installKeyboardRouter(target: Window, options: KeyboardRouterOpt
     if (commandId !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (holding.has(chord)) held = { commandId, until: performance.now() + HOLD_TYPING_MS };
+      if (holding.has(chord)) held = { commandId, until: e.timeStamp + HOLD_TYPING_MS };
       options.onCommand(commandId);
       return;
     }

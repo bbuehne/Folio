@@ -48,6 +48,12 @@
 - When the command fails, what was typed in that second is lost.
 - An input method (Chinese, Japanese) that starts to compose in that moment still composes in the old page.
 
+## Addendum 2026-12-31: the second counts from the key press (folio-id3t)
+
+- On a very busy computer the page stood still for 18 s behind Ctrl+P. It then got to four keys that had been pressed within the second,
+  found the second over, and entered them in the document being left (runs 52942922427 and 52948212034).
+- The page now compares the times at which the shortcut and the key were pressed (`KeyboardEvent.timeStamp`).
+
 ## Platforms
 
 - **Logic:** which commands hold typing is in `EditorShortcuts`; the check of the event in `BridgeSession.TypedAhead`.

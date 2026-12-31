@@ -8,6 +8,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ### Fixed
 - A letter typed in the moment a new tab takes the keyboard gets lost less often. This was already rare, and it can still happen. (folio-6220)
+- On a very busy computer, letters typed right after the shortcut for New File, Go to File or the command palette no longer end up in the document you are leaving. (folio-id3t)
 
 ## [0.14.0] - 2026-12-31
 

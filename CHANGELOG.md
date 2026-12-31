@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- A letter typed in the moment a new tab takes the keyboard is no longer lost. This was rare, but it could happen at a normal typing pace. (folio-6220)
+
 ## [0.14.0] - 2026-12-31
 
 ### Added

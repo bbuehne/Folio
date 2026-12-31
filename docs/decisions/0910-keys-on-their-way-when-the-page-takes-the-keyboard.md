@@ -23,13 +23,20 @@
 - It ends as soon as something of the shell has the keyboard: such a key is meant for that. It ends too when the box is removed.
 - Enter, Backspace and Tab count when the key is pressed. Their characters are left alone, because the box has acted on the key already.
 - Shortcuts, arrows and the like are not taken.
+- While somebody is typing, the keyboard moves right behind a key: then the next one is some time away, and hardly any key falls into the
+  moment of the move. `HandOverBehindAKeyAsync` waits for a key (at most 300 ms), gives the page the text and waits for its answer. When the
+  last key is more than 25 ms ago by then, it waits for another one, four times at most. Nobody waits when nothing was typed for 500 ms.
+- Right before the move the box is looked at once more. A key that got in after the last answer goes to the page first.
 
 ## Consequences
 
 - A letter whose character comes just behind the change of the keyboard reaches the document.
 - **Known:** it can still arrive behind the next keys. With a key every 8 ms on an overloaded runner, 1 of 3 such letters did (run 52951064198).
-  At a person's pace, 40 ms and more between keys, that is much less likely, but it has not been measured. The window test compares the text now.
-- **Not covered (folio-6220):** 3 of the 14 letters got lost another way. No thread of Folio sees the key, and the page sees it go up but not
+  The window test compares the text now.
+- Measured at a person's pace (a key every 40 ms or more, busy runner, run 52964142545). Without the move behind a key, 11 of 1162 tabs had a key
+  in the critical moment: 10 were rescued, 1 was lost. With it there was none in 1086 tabs, and no letter was out of order.
+- The page gets the keyboard a few keys later than before. The text goes to it all the time, so nobody sees that.
+- **Rarer, but not covered:** 3 of the 14 letters got lost another way. No thread of Folio sees the key, and the page sees it go up but not
   down. It is probably dropped in the browser, between its window getting the system focus and its page getting it. Not proven.
 - **Not covered (folio-zt17):** once, a run of 11 letters behind New File. That is a gap in ADR 0904.
 - The unit tests post the messages themselves. Only `KeyboardFollowsTabTests` on the CI runner types real keys.
@@ -47,8 +54,9 @@
 ## Alternatives considered
 
 - **Taking the keyboard only when no key is waiting:** a key can be pressed right after the look at the queue, so it only makes the loss rarer.
-- **Taking the keyboard right behind a key, when the next one is some time away:** would make both kinds of loss rarer at a person's pace. Kept
-  for folio-6220.
+- **Moving behind a key without waiting for the page's answer:** tried first (run 52957473958). About 50 of 1348 tabs had a letter in the wrong
+  place: the page entered its own next key in front of text it had not got to yet.
+- **Without the last look at the box:** 5 of 1707 tabs had two letters swapped (run 52961015383), with and without the move behind a key.
 - **Sending the late message on to the browser's window:** it belongs to another process, and its input does not come through such messages alone.
 
 ## References

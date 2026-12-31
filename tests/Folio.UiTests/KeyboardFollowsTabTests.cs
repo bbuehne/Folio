@@ -181,6 +181,16 @@ public class KeyboardFollowsTabTests
             string shown = string.Empty;
             bool whole = Retry.WhileFalse(() => (shown = isNew ? Caret() : Preview()) == expected, TimeSpan.FromSeconds(10), Poll).Result;
             string keyboard = RegionFocusTests.RegionOf(app) ?? "no region";
+            if (whole && isNew)
+            {
+                // The caret does not tell two letters that changed places (ADR 0910).
+                string kept = string.Empty;
+                if (!Retry.WhileFalse(() => (kept = NewestUnsavedText(workspace)).EndsWith($": '{text}'.", StringComparison.Ordinal), TimeSpan.FromSeconds(10), Poll).Result)
+                {
+                    problems.Add($"{what}: the new tab {active} has all characters, but not in this order: '{text}'.{kept}");
+                }
+            }
+
             if (!whole) problems.Add($"{what}: the new tab {active} shows '{shown}' instead of '{expected}', typed after {typedAfter.TotalSeconds:0.0} s. The keyboard is in {keyboard}.{(isNew ? NewestUnsavedText(workspace) : string.Empty)}");
             if (untouched is null || !FolioApp.HasVisibleChild(WaitForTab(untouched), "DirtyMarker")) return;
             WaitForTab(untouched).Patterns.SelectionItem.Pattern.Select();

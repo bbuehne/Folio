@@ -113,6 +113,19 @@ internal sealed class EarlyKeysBox : TextBox
         }
     }
 
+    /// <summary>
+    /// Gives <paramref name="session"/>'s page what is in the box without waiting for anything, unlike <see cref="HandOverAsync"/>: the page has
+    /// the keyboard already, and a wait of 20 ms was enough for the next two keys to get in front (ADR 0910).
+    /// </summary>
+    public void GiveNow(BridgeSession session)
+    {
+        string text = Text;
+        if (text.Length == 0 || _composingSince != 0) return; // HandOverAsync waits for the end of a composition
+        Clear();
+        HeldTyping.Reset(this);
+        _ = session.TypeAsync(text, CancellationToken.None);
+    }
+
     /// <summary>Nothing for a screen reader: the editor, a moment later, is what the user is in.</summary>
     protected override AutomationPeer? OnCreateAutomationPeer() => null;
 }

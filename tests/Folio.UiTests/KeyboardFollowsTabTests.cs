@@ -109,8 +109,10 @@ public class KeyboardFollowsTabTests
         {
             before = StartInTheEditorOf(number);
             NewFile();
-            TypeSlowly("words typed at a normal pace");
-            Expect($"New File, typed at a normal pace, before{number}", "words typed at a normal pace", before);
+            // A text of its own each time: the check of the order reads the newest copy on disk, which may still be the one of the tab before.
+            string text = $"words {number} typed at a normal pace";
+            TypeSlowly(text);
+            Expect($"New File, typed at a normal pace, before{number}", text, before);
         }
 
         // Typed behind Ctrl+P: the box of Quick Open gets it. Behind Enter there: the chosen file, whose tab is open already.

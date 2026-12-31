@@ -130,7 +130,7 @@ internal sealed partial class DroppedKeys : IDisposable, DroppedKeys.IMessageFil
     }
 
     /// <summary>What the key types, with the keys that are down at this moment; null when it is not a character, empty when it is to be forgotten.</summary>
-    private static string? TextOf(in MSG message)
+    internal static string? TextOf(in MSG message)
     {
         int key = (int)message.wParam;
         if (key is Shift or Control or Alt or CapsLock or NumLock or ScrollLock or LeftWindows or RightWindows) return string.Empty;

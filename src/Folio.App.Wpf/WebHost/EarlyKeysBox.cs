@@ -4,6 +4,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Folio.ViewModels.Editor;
 
@@ -20,6 +21,7 @@ internal sealed class EarlyKeysBox : TextBox
 
     private long _composingSince;
     private DroppedKeys? _droppedKeys;
+    private LateKeys? _lateKeys;
 
     public EarlyKeysBox()
     {
@@ -37,7 +39,12 @@ internal sealed class EarlyKeysBox : TextBox
         Visibility = Visibility.Collapsed;
         TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => _composingSince = Stopwatch.GetTimestamp());
         AddHandler(PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => _composingSince = 0), handledEventsToo: true);
-        GotKeyboardFocus += (_, _) => _droppedKeys ??= new DroppedKeys();
+        Unloaded += (_, _) => EndLateKeys(); // nobody empties the box any more
+        GotKeyboardFocus += (_, _) =>
+        {
+            EndLateKeys();
+            _droppedKeys ??= new DroppedKeys();
+        };
         LostKeyboardFocus += (_, _) =>
         {
             if (_droppedKeys is not { } keys) return;
@@ -45,8 +52,20 @@ internal sealed class EarlyKeysBox : TextBox
             string text = keys.TakeText();
             keys.Dispose();
             Enter(text);
+            // Keys pressed here that are still on their way (ADR 0910). HandOverAsync gives them to the page.
+            EndLateKeys();
+            if (PresentationSource.FromVisual(this) is HwndSource { Handle: var window }) _lateKeys = new LateKeys(window, ShellHasKeyboard, Enter);
         };
     }
+
+    private void EndLateKeys()
+    {
+        _lateKeys?.Dispose();
+        _lateKeys = null;
+    }
+
+    /// <summary>An element of the shell has the keyboard: not nobody, and not the frame of a page.</summary>
+    private static bool ShellHasKeyboard() => Keyboard.FocusedElement is not (null or WebViewHostWindow);
 
     /// <summary>Enters <paramref name="text"/> at the caret, as typing would: '\b' takes back the character before it.</summary>
     internal void Enter(string text)

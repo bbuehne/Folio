@@ -26,7 +26,9 @@
 
 ## Consequences
 
-- A letter whose character comes just behind the change of the keyboard reaches the document. ORDER
+- A letter whose character comes just behind the change of the keyboard reaches the document.
+- **Known:** it can still arrive behind the next keys. With a key every 8 ms on an overloaded runner, 1 of 3 such letters did (run 52951064198).
+  At a person's pace, 40 ms and more between keys, that is much less likely, but it has not been measured. The window test compares the text now.
 - **Not covered (folio-6220):** 3 of the 14 letters got lost another way. No thread of Folio sees the key, and the page sees it go up but not
   down. It is probably dropped in the browser, between its window getting the system focus and its page getting it. Not proven.
 - **Not covered (folio-zt17):** once, a run of 11 letters behind New File. That is a gap in ADR 0904.

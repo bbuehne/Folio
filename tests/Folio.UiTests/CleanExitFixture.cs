@@ -32,12 +32,22 @@ internal static partial class AppExit
 {
     private const uint WmClose = 0x0010;
 
+    /// <summary>
+    /// The folder for a memory snapshot of a Folio that closes slowly (folio-pvb0): CI sets it and uploads the files. Unset, as on
+    /// a person's machine, none is written: a snapshot holds everything the process has in memory and is hundreds of MB.
+    /// </summary>
+    private const string DumpFolderVariable = "FOLIO_UITEST_DUMP_DIR";
+
+    /// <summary>A Folio that still runs this long after its windows were asked to close is waiting for something.</summary>
+    private static readonly TimeSpan SlowExit = TimeSpan.FromSeconds(5);
+
     /// <summary>Asks the windows of <paramref name="process"/> to close until it ends. False when it still runs after <paramref name="timeout"/>.</summary>
     public static bool TryClose(Process process, TimeSpan timeout, out string openWindows)
     {
         openWindows = string.Empty;
         long start = Stopwatch.GetTimestamp();
         var asked = new Dictionary<nint, long>();
+        string? dumpFolder = Environment.GetEnvironmentVariable(DumpFolderVariable);
         while (!process.HasExited)
         {
             if (Stopwatch.GetElapsedTime(start) > timeout)
@@ -56,11 +66,42 @@ internal static partial class AppExit
                 }
             }
 
+            if (!string.IsNullOrEmpty(dumpFolder) && Stopwatch.GetElapsedTime(start) > SlowExit)
+            {
+                long dumpStart = Stopwatch.GetTimestamp();
+                Console.WriteLine($"Folio {process.Id} closes slowly; {SaveDump(process, dumpFolder)}");
+                timeout += Stopwatch.GetElapsedTime(dumpStart); // Folio stands still meanwhile
+                dumpFolder = null; // one is enough
+            }
+
             process.WaitForExit(100);
         }
 
         return true;
     }
+
+    /// <summary>Writes a snapshot of the memory of <paramref name="process"/> into <paramref name="folder"/>. Says what came of it; never throws.</summary>
+    internal static string SaveDump(Process process, string folder)
+    {
+        try
+        {
+            string path = Path.Combine(Directory.CreateDirectory(folder).FullName, $"Folio_{process.Id}_slow-exit.dmp");
+            using FileStream file = File.Create(path);
+            return MiniDumpWriteDump(process.Handle, (uint)process.Id, file.SafeFileHandle, MiniDumpWithFullMemory, 0, 0, 0)
+                ? $"snapshot: {path}"
+                : $"no snapshot: error 0x{Marshal.GetLastPInvokeError():X8}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return $"no snapshot: {ex.Message}"; // for example, it has ended after all
+        }
+    }
+
+    private const uint MiniDumpWithFullMemory = 0x2;
+
+    [LibraryImport("dbghelp.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MiniDumpWriteDump(nint process, uint processId, SafeHandle file, uint type, nint exception, nint userStream, nint callback);
 
     private static List<nint> ShownWindows(int processId)
     {

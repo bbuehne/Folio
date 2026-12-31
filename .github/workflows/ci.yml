@@ -189,6 +189,8 @@ jobs:
         # The LaTeX window tests copy the Tectonic the unit-test step installed (same data dir, cached above): LatexPdfUiTests.
         env:
           FOLIO_REAL_FOCUS_TESTS: "1"
+          # A memory snapshot of a Folio that closes slowly goes here (folio-pvb0), uploaded with the hang dumps.
+          FOLIO_UITEST_DUMP_DIR: ${{ github.workspace }}/TestResults/slow-exit
           FOLIO_LATEX_REAL_TESTS: "1"
           FOLIO_LATEX_TEST_DATA_DIR: ${{ runner.temp }}/folio-latex-data
         run: >
@@ -219,6 +221,7 @@ jobs:
           path: |
             TestResults/**/*_hang.dmp
             TestResults/**/*_hang.log
+            TestResults/**/*_slow-exit.dmp
           if-no-files-found: ignore
           retention-days: 14
 

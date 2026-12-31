@@ -42,6 +42,10 @@ Rules every test here follows:
   - `FolioApp` sets modest UIA timeouts (connection 5 s, transaction 30 s). That is a backstop, not a substitute
     for scoping. There is deliberately no retry wrapper around UIA calls.
 
+- A Folio that does not close within 5 seconds at the end of a test is waiting for something (folio-pvb0). With `FOLIO_UITEST_DUMP_DIR`
+  set, as on CI, a snapshot of its memory goes into that folder (`Folio_<id>_slow-exit.dmp`, in the artifact `hang-dumps`). Look at it with
+  `dotnet-dump analyze <file>` and `clrstack -all`. It is off elsewhere: a snapshot holds everything Folio has in memory.
+
 ## M1 feature to test map (folio-72m.13)
 
 | M1 feature (SPEC) | Test |

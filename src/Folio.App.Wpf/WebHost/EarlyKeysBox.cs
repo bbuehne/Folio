@@ -25,6 +25,12 @@ internal sealed class EarlyKeysBox : TextBox
     /// <summary>How long the next key of somebody who types is waited for.</summary>
     private static readonly TimeSpan NextKeyLimit = TimeSpan.FromMilliseconds(300);
 
+    /// <summary>The keyboard moves within this time after a key: the next one is then still some time away.</summary>
+    private static readonly TimeSpan MoveWindow = TimeSpan.FromMilliseconds(25);
+
+    /// <summary>How often a key is waited for when the page is slow: then the keyboard moves in any case.</summary>
+    private const int MoveAttempts = 4;
+
     private long _composingSince;
     private long _lastTyped;
     private DroppedKeys? _droppedKeys;
@@ -138,9 +144,25 @@ internal sealed class EarlyKeysBox : TextBox
     }
 
     /// <summary>
-    /// Completes right behind the next key of somebody who is typing, when the key after it is some time away: the moment to move the
-    /// keyboard, because a key pressed in the few milliseconds of the move can get lost (ADR 0910). At once when nobody is typing, and
-    /// after <see cref="NextKeyLimit"/> in any case.
+    /// Completes when the page has all of the text (<paramref name="handOver"/> gives it the text and waits for its answer) and the last key
+    /// was only just pressed: the moment to move the keyboard, because a key pressed in the few milliseconds of the move can get lost (ADR
+    /// 0910). The answer has to be waited for: the page enters a key of its own in front of text it has not yet got to.
+    /// </summary>
+    public async Task HandOverBehindAKeyAsync(Func<Task> handOver)
+    {
+        for (int attempt = 0; attempt < MoveAttempts; attempt++)
+        {
+            await BehindAKeyAsync().ConfigureAwait(true);
+            await handOver().ConfigureAwait(true);
+            if (_lastTyped == 0) return;
+            TimeSpan since = Stopwatch.GetElapsedTime(_lastTyped);
+            if (since <= MoveWindow || since > TypingPause) return;
+        }
+    }
+
+    /// <summary>
+    /// Completes right behind the next key of somebody who is typing. At once when nobody is typing, and after
+    /// <see cref="NextKeyLimit"/> in any case.
     /// </summary>
     public async Task BehindAKeyAsync()
     {

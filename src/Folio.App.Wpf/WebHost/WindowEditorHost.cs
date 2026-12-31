@@ -383,8 +383,7 @@ internal sealed class WindowEditorHost : IDisposable
         editor.Tab.FocusPageRegion(FocusRegion.Editor);
         await editor.Tab.GetPageRegionsAsync().ConfigureAwait(true);
         await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
-        await box.BehindAKeyAsync().ConfigureAwait(true);
-        box.GiveNow(editor.Session);
+        await box.HandOverBehindAKeyAsync(() => box.HandOverAsync(editor.Session, CancellationToken.None)).ConfigureAwait(true);
 
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnTaken(EditorWebView view) => taken.TrySetResult();

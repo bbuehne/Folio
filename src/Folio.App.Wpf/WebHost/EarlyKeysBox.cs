@@ -19,7 +19,14 @@ internal sealed class EarlyKeysBox : TextBox
     /// <summary>A composition that was given up tells nobody, so the text is taken after this long in any case.</summary>
     private static readonly TimeSpan CompositionLimit = TimeSpan.FromSeconds(5);
 
+    /// <summary>Somebody whose last key is longer ago than this is not in the middle of typing.</summary>
+    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long the next key of somebody who types is waited for.</summary>
+    private static readonly TimeSpan NextKeyLimit = TimeSpan.FromMilliseconds(300);
+
     private long _composingSince;
+    private long _lastTyped;
     private DroppedKeys? _droppedKeys;
     private LateKeys? _lateKeys;
 
@@ -42,6 +49,10 @@ internal sealed class EarlyKeysBox : TextBox
         Visibility = Visibility.Collapsed;
         TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => _composingSince = Stopwatch.GetTimestamp());
         AddHandler(PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => _composingSince = 0), handledEventsToo: true);
+        TextChanged += (_, _) =>
+        {
+            if (Text.Length > 0) _lastTyped = Stopwatch.GetTimestamp();
+        };
         Unloaded += (_, _) => EndLateKeys(); // nobody empties the box any more
         GotKeyboardFocus += (_, _) =>
         {
@@ -124,6 +135,31 @@ internal sealed class EarlyKeysBox : TextBox
         Clear();
         HeldTyping.Reset(this);
         _ = session.TypeAsync(text, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Completes right behind the next key of somebody who is typing, when the key after it is some time away: the moment to move the
+    /// keyboard, because a key pressed in the few milliseconds of the move can get lost (ADR 0910). At once when nobody is typing, and
+    /// after <see cref="NextKeyLimit"/> in any case.
+    /// </summary>
+    public async Task BehindAKeyAsync()
+    {
+        if (_lastTyped == 0 || Stopwatch.GetElapsedTime(_lastTyped) > TypingPause) return;
+        var typed = new TaskCompletionSource();
+        void OnTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (Text.Length > 0) typed.TrySetResult();
+        }
+
+        TextChanged += OnTextChanged;
+        try
+        {
+            await Task.WhenAny(typed.Task, Task.Delay(NextKeyLimit)).ConfigureAwait(true);
+        }
+        finally
+        {
+            TextChanged -= OnTextChanged;
+        }
     }
 
     /// <summary>Nothing for a screen reader: the editor, a moment later, is what the user is in.</summary>

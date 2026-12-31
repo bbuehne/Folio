@@ -23,6 +23,9 @@ internal sealed class EarlyKeysBox : TextBox
     private DroppedKeys? _droppedKeys;
     private LateKeys? _lateKeys;
 
+    /// <summary>A key that was on its way when the box lost the keyboard is in the box now (ADR 0910).</summary>
+    public event Action? LateKeyEntered;
+
     public EarlyKeysBox()
     {
         Width = 1;
@@ -54,8 +57,14 @@ internal sealed class EarlyKeysBox : TextBox
             Enter(text);
             // Keys pressed here that are still on their way (ADR 0910). HandOverAsync gives them to the page.
             EndLateKeys();
-            if (PresentationSource.FromVisual(this) is HwndSource { Handle: var window }) _lateKeys = new LateKeys(window, ShellHasKeyboard, Enter);
+            if (PresentationSource.FromVisual(this) is HwndSource { Handle: var window }) _lateKeys = new LateKeys(window, ShellHasKeyboard, EnterLate);
         };
+    }
+
+    private void EnterLate(string text)
+    {
+        Enter(text);
+        LateKeyEntered?.Invoke();
     }
 
     private void EndLateKeys()

@@ -386,7 +386,10 @@ internal sealed class WindowEditorHost : IDisposable
 
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnTaken(EditorWebView view) => taken.TrySetResult();
+        // At once: the next key goes to the page itself, and this one belongs in front of it (ADR 0910).
+        void OnLateKey() => _ = box.HandOverAsync(editor.Session, CancellationToken.None);
         editor.View.PageGotFocus += OnTaken;
+        box.LateKeyEntered += OnLateKey;
         try
         {
             if (Keyboard.PassToPage(box)) await Task.WhenAny(taken.Task, Task.Delay(PageFocusLimit)).ConfigureAwait(true);
@@ -397,6 +400,7 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         await box.HandOverAsync(editor.Session, CancellationToken.None).ConfigureAwait(true);
+        box.LateKeyEntered -= OnLateKey;
         if (!_disposed && box.IsKeyboardFocused) Keyboard.MoveToActivePage(); // the page did not take it
     }
 

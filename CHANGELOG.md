@@ -6,6 +6,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
 ### Added
 - When you type in the rendered view, a short note now says that it is for reading, with a button that goes to Raw. Before, nothing happened. HTML pages and PDFs do not show it. (folio-u9nm)
 
@@ -453,6 +455,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.14.0]: https://github.com/bbuehne/Folio/releases/tag/v0.14.0
 [0.13.7]: https://github.com/bbuehne/Folio/releases/tag/v0.13.7
 [0.13.6]: https://github.com/bbuehne/Folio/releases/tag/v0.13.6
 [0.13.5]: https://github.com/bbuehne/Folio/releases/tag/v0.13.5
